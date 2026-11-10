@@ -47,6 +47,11 @@ nombre de la ciudad porque `Usuario.sede` guarda ese texto y el conteo de usuari
 nombre hasta que HU-019 lo convierta en llave foránea. Con las cuentas de arriba, Duitama cuenta
 3 usuarios, Tunja 1 y Sogamoso 0. La semilla de sedes corre antes que la de usuarios.
 
+## Catálogos simples (HU-006)
+
+`apps/parametros/seed.py` siembra las 10 coberturas, 6 motivos de estado de póliza, 4 estados
+de siniestro y 5 tipos de afiliación del prototipo. No contienen datos personales.
+
 ## Regla para adelante
 
 1. Ningún dato real de clientes entra al repositorio, ni en código, ni en fixtures, ni en capturas
