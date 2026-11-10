@@ -5,8 +5,10 @@
  * saber, por ejemplo, cuánto dura el bloqueo de RN-2 en este entorno.
  */
 
-export const PUERTO_SPA = 5180;
-export const PUERTO_API = 8010;
+// Se pueden cambiar con AMER_E2E_PUERTO_SPA / AMER_E2E_PUERTO_API para correr varias suites a
+// la vez (p. ej. en worktrees distintos) sin que choquen los servidores.
+export const PUERTO_SPA = Number(process.env.AMER_E2E_PUERTO_SPA ?? 5180);
+export const PUERTO_API = Number(process.env.AMER_E2E_PUERTO_API ?? 8010);
 export const URL_BASE = `http://localhost:${PUERTO_SPA}`;
 
 /**
