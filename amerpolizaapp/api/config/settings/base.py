@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.usuarios",
     "apps.sedes",
+    "apps.parametros",
 ]
 
 MIDDLEWARE = [

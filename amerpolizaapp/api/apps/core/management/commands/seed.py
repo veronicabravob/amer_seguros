@@ -24,7 +24,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 # Agrega aquí la app de cada épica nueva, en orden de dependencia.
-ORDEN_APPS = ["sedes", "usuarios", "catalogos", "clientes", "polizas", "comisiones"]
+ORDEN_APPS = ["sedes", "usuarios", "catalogos", "parametros", "clientes", "polizas", "comisiones"]
 
 
 def _tiene_semilla(app: str) -> bool:
