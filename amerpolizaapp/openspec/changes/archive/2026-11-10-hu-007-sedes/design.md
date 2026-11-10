@@ -133,8 +133,8 @@ mantendrá la misma regla.
 `.rowact`, `.actbtn`, `.empty`, `components/ui/Modal`, `components/ui/Switch`, `.field`, `.lbl`,
 `.req`, `.inp`, `.hint`, `.login-err`. Ninguna clase nueva.
 
-`data-testid`: `sede-fila`, `sede-principal`, `sede-usuarios`, `sede-buscador`, `btn-crear-sede`,
-`btn-guardar-sede`, `sede-editar`, `sede-eliminar`, `sede-error`, `sede-<campo>`,
+`data-testid`: `sede-fila`, `sede-fila-nombre`, `sede-principal`, `sede-usuarios`, `sede-buscador`, `btn-crear-sede`,
+`btn-guardar-sede`, `sede-editar`, `sede-eliminar`, `sede-error`, `sede-eliminar-error`, `btn-confirmar-eliminar-sede`, `sede-<campo>`,
 `sede-<campo>-error`.
 
 ## Risks / Trade-offs
