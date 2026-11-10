@@ -1,7 +1,8 @@
 """Renovación de la cookie de sesión.
 
-Si al JWT le queda menos del margen configurado y la sesión sigue viva, se reemite. Así la
-caducidad efectiva es la inactividad de RN-3 y no la vigencia del JWT.
+Cada vez que la petición actualiza `ultimo_uso` (como mucho una vez por minuto) se reemiten
+el JWT y la cookie con 8 h más. Así la caducidad efectiva es la inactividad de RN-3 y no la
+vigencia del JWT emitido en el login.
 """
 
 from . import services

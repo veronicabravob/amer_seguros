@@ -307,6 +307,32 @@ def test_el_logout_no_reemite_la_cookie(client, usuario):
     assert respuesta.cookies[COOKIE].value == ""
 
 
+def test_la_peticion_que_renueva_ultimo_uso_reemite_la_cookie(client, usuario):
+    """Uso a las 2 h de la emisión: la cookie y el JWT vuelven a durar 8 h desde ahora."""
+    emitido = timezone.now() - timedelta(hours=2)
+    _, sesion = services.emitir_token(usuario)
+    SesionToken.objects.filter(pk=sesion.pk).update(ultimo_uso=emitido)
+    token = jwt.encode(
+        {
+            "sub": str(usuario.pk),
+            "jti": str(sesion.jti),
+            "iat": int(emitido.timestamp()),
+            "exp": int((emitido + settings.SESION_INACTIVIDAD).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = token
+
+    respuesta = client.get("/api/auth/me")
+
+    assert respuesta.status_code == 200
+    cookie = respuesta.cookies[COOKIE]
+    assert cookie["max-age"] == int(settings.SESION_INACTIVIDAD.total_seconds())
+    datos = jwt.decode(cookie.value, settings.SECRET_KEY, algorithms=["HS256"])
+    assert datos["exp"] >= int((timezone.now() + timedelta(hours=7, minutes=59)).timestamp())
+
+
 # --- 4.6 cabeceras ------------------------------------------------------------
 
 

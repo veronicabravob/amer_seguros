@@ -42,6 +42,19 @@ class SesionActiva:
 # --- Emisión y validación ----------------------------------------------------
 
 
+def _firmar(usuario_id, jti, ahora: datetime) -> str:
+    return jwt.encode(
+        {
+            "sub": str(usuario_id),
+            "jti": str(jti),
+            "iat": int(ahora.timestamp()),
+            "exp": int((ahora + settings.SESION_INACTIVIDAD).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm=ALGORITMO,
+    )
+
+
 def emitir_token(usuario: Usuario, user_agent: str = "") -> tuple[str, SesionToken]:
     """Emite un JWT y registra su sesión, que es lo que permite revocarlo."""
     ahora = timezone.now()
@@ -52,36 +65,16 @@ def emitir_token(usuario: Usuario, user_agent: str = "") -> tuple[str, SesionTok
         ultimo_uso=ahora,
         user_agent=(user_agent or "")[:255],
     )
-    token = jwt.encode(
-        {
-            "sub": str(usuario.pk),
-            "jti": str(jti),
-            "iat": int(ahora.timestamp()),
-            "exp": int((ahora + settings.SESION_INACTIVIDAD).timestamp()),
-        },
-        settings.SECRET_KEY,
-        algorithm=ALGORITMO,
-    )
-    return token, sesion
+    return _firmar(usuario.pk, jti, ahora), sesion
 
 
-def reemitir_token(sesion: SesionToken) -> str:
+def reemitir_token(sesion: SesionToken, ahora: datetime | None = None) -> str:
     """Renueva la vigencia del JWT de una sesión viva, conservando su `jti`.
 
-    Es lo que convierte el `exp` absoluto del JWT en la caducidad por inactividad de RN-3:
-    mientras la sesión se use, el token se renueva antes de vencer.
+    Se llama cada vez que se escribe `ultimo_uso`, así que el `exp` del JWT acompaña a la
+    inactividad de RN-3 (`ultimo_uso` + 8 h) y nunca vence antes que la sesión.
     """
-    ahora = timezone.now()
-    return jwt.encode(
-        {
-            "sub": str(sesion.usuario_id),
-            "jti": str(sesion.jti),
-            "iat": int(ahora.timestamp()),
-            "exp": int((ahora + settings.SESION_INACTIVIDAD).timestamp()),
-        },
-        settings.SECRET_KEY,
-        algorithm=ALGORITMO,
-    )
+    return _firmar(sesion.usuario_id, sesion.jti, ahora or timezone.now())
 
 
 def validar_token(token: str, ahora: datetime | None = None) -> SesionActiva:
@@ -92,9 +85,18 @@ def validar_token(token: str, ahora: datetime | None = None) -> SesionActiva:
         raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION)
 
     try:
-        datos = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITMO])
-    except jwt.PyJWTError as exc:
+        # `exp` se comprueba a mano contra `ahora` para que todo el servicio use un solo reloj.
+        datos = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[ALGORITMO],
+            options={"require": ["exp", "jti", "sub"], "verify_exp": False},
+        )
+        expira_en = datetime.fromtimestamp(int(datos["exp"]), tz=UTC)
+    except (jwt.PyJWTError, ValueError, TypeError, OverflowError) as exc:
         raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION) from exc
+    if expira_en <= ahora:
+        raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION)
 
     try:
         jti = uuid.UUID(str(datos.get("jti")))
@@ -116,15 +118,17 @@ def validar_token(token: str, ahora: datetime | None = None) -> SesionActiva:
     if ahora - sesion.ultimo_uso > settings.SESION_INACTIVIDAD:
         raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION)
 
-    # Amortiguación: como mucho un UPDATE por minuto (design.md D1).
+    # Amortiguación: como mucho un UPDATE por minuto (design.md D1). Cada vez que se
+    # escribe `ultimo_uso` se reemite el token, para que su `exp` siga a la inactividad.
+    reemitir = False
     if ahora - sesion.ultimo_uso > settings.SESION_AMORTIGUACION_USO:
         sesion.ultimo_uso = ahora
         sesion.save(update_fields=["ultimo_uso"])
-    else:
-        sesion.ultimo_uso = ahora
+        reemitir = True
 
-    expira_en = datetime.fromtimestamp(datos["exp"], tz=UTC)
-    reemitir = (expira_en - ahora) < settings.SESION_MARGEN_REEMISION
+    # Red de seguridad: un token a punto de vencer se renueva aunque no toque escribir.
+    if (expira_en - ahora) < settings.SESION_MARGEN_REEMISION:
+        reemitir = True
 
     return SesionActiva(usuario=sesion.usuario, sesion=sesion, reemitir=reemitir)
 
