@@ -4,8 +4,11 @@ Nunca se devuelve el modelo crudo: `UsuarioOut` fija exactamente qué sale, y po
 contraseña ni su hash pueden escaparse en una respuesta.
 """
 
+from django.conf import settings
 from ninja import Schema
 from pydantic import Field
+
+from .permisos import secciones_de
 
 
 class LoginIn(Schema):
@@ -22,6 +25,17 @@ class UsuarioOut(Schema):
     sede: str
     estado: str
     iniciales: str
+    # HU-002: nombre de la agencia (barra superior) y secciones que el rol puede ver (menú).
+    agencia: str
+    permisos: list[str]
+
+    @staticmethod
+    def resolve_agencia(obj) -> str:
+        return settings.AGENCIA_NOMBRE
+
+    @staticmethod
+    def resolve_permisos(obj) -> list[str]:
+        return secciones_de(obj)
 
 
 class LoginOut(Schema):

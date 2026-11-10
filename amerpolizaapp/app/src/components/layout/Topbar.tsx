@@ -1,11 +1,14 @@
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { useSesion } from '../../context/useSesion';
 
+const AGENCIA_POR_DEFECTO = 'AMER Seguros';
+
 export default function Topbar() {
   const { search, setSearch } = useGlobalSearch();
   const { usuario } = useSesion();
-  // La sede de quien inició sesión; si el dato no llega, el nombre de la agencia.
-  const sede = usuario?.sede?.trim() ? usuario.sede : 'AMER SEGUROS';
+  // HU-002 CA-4: el nombre de la agencia viene de /api/auth/me; la sede (HU-001) lo acompaña.
+  const agencia = usuario?.agencia?.trim() || AGENCIA_POR_DEFECTO;
+  const sede = usuario?.sede?.trim() ?? '';
 
   return (
     <header className="topbar">
@@ -28,11 +31,12 @@ export default function Topbar() {
         </svg>
         <span className="dot" />
       </button>
-      <div className="orgpill" data-testid="topbar-sede">
+      <div className="orgpill">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01" />
         </svg>
-        {sede}
+        <span data-testid="topbar-agencia">{agencia}</span>
+        {sede && <span data-testid="topbar-sede">· {sede}</span>}
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M2 4l4 4 4-4" />
         </svg>

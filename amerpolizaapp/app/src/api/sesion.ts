@@ -1,6 +1,12 @@
-/** Llamadas de sesión (HU-001). */
+/** Llamadas de sesión (HU-001) y datos de navegación del usuario (HU-002). */
 
 import { pedir } from './client';
+
+/**
+ * Secciones de la aplicación que un rol puede ver (HU-002). Las calcula el backend con la
+ * matriz provisional de `apps/usuarios/permisos.py` hasta que HU-020 la haga configurable.
+ */
+export type Seccion = 'dashboard' | 'clientes' | 'polizas' | 'configuracion';
 
 export type UsuarioSesion = {
   nombre: string;
@@ -9,6 +15,10 @@ export type UsuarioSesion = {
   sede: string;
   estado: string;
   iniciales: string;
+  /** Nombre de la agencia, para la barra superior. */
+  agencia: string;
+  /** Secciones visibles para el rol, en el orden del menú. */
+  permisos: Seccion[];
 };
 
 /** El token viaja sólo en la cookie HttpOnly: el cuerpo trae únicamente al usuario. */
