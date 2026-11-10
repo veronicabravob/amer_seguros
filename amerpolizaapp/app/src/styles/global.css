@@ -334,3 +334,6 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .side-salir{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:transparent;color:var(--side-txt);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .side-salir:hover{background:rgba(255,255,255,.08);color:#fff}
 .side-salir svg{width:16px;height:16px}
+.sesion-estado{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 22px;background:var(--bg)}
+.sesion-estado-box{width:100%;max-width:400px;display:flex;flex-direction:column;align-items:stretch}
+.sesion-estado-box .btn-pri{justify-content:center}

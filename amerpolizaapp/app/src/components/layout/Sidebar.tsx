@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { useSesion } from '../../context/SesionContext';
+import { useSesion } from '../../context/useSesion';
 
 function navClass({ isActive }: { isActive: boolean }) {
   return `nav-item${isActive ? ' active' : ''}`;
