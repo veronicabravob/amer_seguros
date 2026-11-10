@@ -1,4 +1,4 @@
-import { useGlobalSearch } from '../../context/SearchContext';
+import { useGlobalSearch } from '../../context/useGlobalSearch';
 
 export default function Topbar() {
   const { search, setSearch } = useGlobalSearch();
