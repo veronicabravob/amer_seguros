@@ -1,4 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import {
+  PUERTO_API,
+  PUERTO_SPA,
+  URL_BASE,
+  VENTANA_BLOQUEO_SEG,
+} from './e2e/apoyo/entorno';
 
 /**
  * Pruebas funcionales end-to-end de AMER Pólizas.
@@ -7,10 +13,7 @@ import { defineConfig, devices } from '@playwright/test';
  * cookie de sesión viaje igual que en el navegador de una persona.
  */
 
-const PUERTO_SPA = 5180;
-const PUERTO_API = 8010;
-const SEGUNDOS_BLOQUEO = 20;
-export const URL_BASE = `http://localhost:${PUERTO_SPA}`;
+export { URL_BASE };
 
 export default defineConfig({
   testDir: './e2e/specs',
@@ -33,29 +36,35 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      // Base de datos nueva en cada corrida: así el bloqueo de RN-2 de una corrida
-      // anterior no se filtra a la siguiente.
-      command: `uv run python -c "import pathlib; pathlib.Path('db.e2e.sqlite3').unlink(missing_ok=True)" && uv run python manage.py migrate --noinput && uv run python manage.py seed && uv run python manage.py runserver 127.0.0.1:${PUERTO_API} --noreload`,
+      // Base de datos nueva en cada corrida (ver e2e/apoyo/reset-db.mjs): así el bloqueo
+      // de RN-2 de una corrida anterior no se filtra a la siguiente.
+      command:
+        'node ../e2e/apoyo/reset-db.mjs' +
+        ' && uv run python manage.py migrate --noinput' +
+        ' && uv run python manage.py seed' +
+        ` && uv run python manage.py runserver 127.0.0.1:${PUERTO_API} --noreload`,
       cwd: 'api',
       url: `http://127.0.0.1:${PUERTO_API}/api/docs`,
-      reuseExistingServer: !process.env.CI,
+      // Nunca se reutiliza: un API ya levantado tendría otra base y otra ventana de bloqueo.
+      reuseExistingServer: false,
       timeout: 120_000,
       env: {
         AMER_DB: 'e2e',
-        // La ventana real de RN-2 son 15 minutos (base.py, fijada por las pruebas
-        // unitarias). Aquí se acorta para poder comprobar que el bloqueo vence.
-        AMER_VENTANA_BLOQUEO_SEGUNDOS: String(SEGUNDOS_BLOQUEO),
+        AMER_VENTANA_BLOQUEO_SEGUNDOS: String(VENTANA_BLOQUEO_SEG),
       },
     },
     {
       command: `npm run dev -- --port ${PUERTO_SPA} --strictPort`,
       cwd: 'app',
       url: URL_BASE,
-      reuseExistingServer: !process.env.CI,
+      // Tampoco la SPA: necesita el puerto del API y el mínimo de revalidación de abajo.
+      reuseExistingServer: false,
       timeout: 120_000,
       env: {
         AMER_API_PUERTO: String(PUERTO_API),
-        AMER_VENTANA_BLOQUEO_SEGUNDOS: String(SEGUNDOS_BLOQUEO),
+        // Sin mínimo entre revalidaciones de la sesión (30 s por defecto): así CA-3 y RN-3
+        // no dependen de cuánto tardó el paso anterior. El mínimo lo cubre Vitest.
+        VITE_REVALIDAR_SESION_MS: '0',
       },
     },
   ],

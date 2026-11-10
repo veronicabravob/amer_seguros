@@ -9,8 +9,6 @@
 import { expect, test } from '@playwright/test';
 import { CUENTAS, ingresar } from '../apoyo/sesion';
 
-const CAPTURAS = 'e2e/evidencia/capturas';
-
 type Medidas = { radio: string; alto: string; familia: string };
 
 async function medirInput(page: import('@playwright/test').Page, selector: string) {
@@ -26,7 +24,7 @@ async function medirInput(page: import('@playwright/test').Page, selector: strin
 
 test('la pantalla de ingreso usa los mismos radios, alturas y tipografía que una existente', async ({
   page,
-}) => {
+}, testInfo) => {
   // Pantalla nueva.
   await page.goto('/login');
   await expect(page.getByTestId('login-enviar')).toBeVisible();
@@ -36,7 +34,7 @@ test('la pantalla de ingreso usa los mismos radios, alturas y tipografía que un
     .locator('.card')
     .first()
     .evaluate((el) => getComputedStyle(el).borderRadius);
-  await page.screenshot({ path: `${CAPTURAS}/hu-001-cotejo-login.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('hu-001-cotejo-login.png'), fullPage: true });
 
   // Pantalla existente de referencia: el formulario de cliente nuevo.
   await ingresar(page, CUENTAS.administradora.correo);
@@ -49,7 +47,7 @@ test('la pantalla de ingreso usa los mismos radios, alturas y tipografía que un
     .locator('.card')
     .first()
     .evaluate((el) => getComputedStyle(el).borderRadius);
-  await page.screenshot({ path: `${CAPTURAS}/hu-001-cotejo-existente.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('hu-001-cotejo-existente.png'), fullPage: true });
 
   expect(inputLogin).toEqual(inputExistente);
   expect(botonLogin.radio).toBe(botonExistente.radio);
@@ -73,7 +71,7 @@ test('el panel de la izquierda usa el mismo degradado que la barra lateral', asy
   expect(degradadoLogin).toBe(degradadoBarra);
 });
 
-test('la pantalla de ingreso se ve bien en un teléfono', async ({ page }) => {
+test('la pantalla de ingreso se ve bien en un teléfono', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto('/login');
@@ -84,5 +82,5 @@ test('la pantalla de ingreso se ve bien en un teléfono', async ({ page }) => {
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(desbordaHorizontal).toBe(false);
-  await page.screenshot({ path: `${CAPTURAS}/hu-001-cotejo-telefono.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('hu-001-cotejo-telefono.png'), fullPage: true });
 });

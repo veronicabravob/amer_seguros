@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { policies, TOTAL_POLIZAS } from '../../data/mockData';
 import { toPolicyRow } from '../../data/helpers';
-import { useGlobalSearch } from '../../context/SearchContext';
+import { useGlobalSearch } from '../../context/useGlobalSearch';
 import Chips from '../../components/ui/Chips';
 
 type StatusKey = 'all' | 'vigente' | 'vencer' | 'vencida' | 'nueva';

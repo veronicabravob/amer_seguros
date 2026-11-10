@@ -28,7 +28,10 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.SinCacheApiMiddleware",
+    # Después de SinCache para que el 403 de CSRF también salga con `no-store`.
+    "apps.usuarios.middleware.ProteccionCsrfMiddleware",
     "apps.usuarios.middleware.ReemisionSesionMiddleware",
 ]
 
@@ -56,6 +59,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # La transacción toma el candado de escritura al empezar: es lo que hace atómico el
+        # bloqueo por intentos (RN-2) en SQLite, que no tiene `SELECT ... FOR UPDATE`.
+        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
 
@@ -92,12 +98,24 @@ SESION_COOKIE_NOMBRE = "sesion"
 # En desarrollo la SPA llega por el proxy de Vite, mismo origen: no hace falta Secure.
 SESION_COOKIE_SECURE = True
 SESION_COOKIE_SAMESITE = "Lax"
+# `Authorization: Bearer` sólo se acepta con DEBUG o si esto es True (configuración de pruebas).
+# En producción la única vía de la sesión es la cookie HttpOnly.
+SESION_ACEPTAR_BEARER = False
+
+# Nadie puede enmarcar la aplicación (clickjacking).
+X_FRAME_OPTIONS = "DENY"
+
+# Publicar `/api/docs` y `/api/openapi.json`. Producción lo apaga (prod.py); lo lee
+# `config/api.py` al construir la instancia de Ninja.
+API_DOCS_HABILITADOS = True
 # Días que se conservan las sesiones revocadas o caducadas antes de purgarlas.
 SESION_RETENCION_DIAS = 30
 
-# RN-2: 5 intentos fallidos del mismo correo bloquean 15 minutos.
+# RN-2: 5 intentos fallidos del mismo correo en 15 minutos bloquean 15 minutos, contados
+# desde el 5.º fallo.
 INGRESO_MAX_INTENTOS = 5
 INGRESO_VENTANA_BLOQUEO = timedelta(minutes=15)
+INGRESO_DURACION_BLOQUEO = timedelta(minutes=15)
 
 # RN-1: longitud mínima de la contraseña.
 PASSWORD_LONGITUD_MINIMA = 8
