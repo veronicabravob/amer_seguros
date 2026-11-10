@@ -15,6 +15,7 @@ if os.environ.get("AMER_DB"):
 # esta llave sólo existe en la configuración de desarrollo, nunca en la de producción.
 if os.environ.get("AMER_VENTANA_BLOQUEO_SEGUNDOS"):
     INGRESO_VENTANA_BLOQUEO = timedelta(seconds=int(os.environ["AMER_VENTANA_BLOQUEO_SEGUNDOS"]))
+    INGRESO_DURACION_BLOQUEO = INGRESO_VENTANA_BLOQUEO
 
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]

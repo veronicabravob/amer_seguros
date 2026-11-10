@@ -6,6 +6,7 @@ from django.contrib.auth.models import PermissionsMixin
 from django.contrib.auth.password_validation import MinimumLengthValidator
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 def normalizar_correo(correo: str) -> str:
@@ -163,7 +164,9 @@ class IntentoIngreso(models.Model):
 
     correo_normalizado = models.EmailField("correo", max_length=254)
     exito = models.BooleanField("éxito", default=False)
-    creado_en = models.DateTimeField("creado en", auto_now_add=True)
+    # `default` y no `auto_now_add`: el servicio fija la marca con el mismo `ahora` con el
+    # que decide el bloqueo, para que conteo y bloqueo usen exactamente el mismo reloj.
+    creado_en = models.DateTimeField("creado en", default=timezone.now)
     ip = models.GenericIPAddressField("IP", null=True, blank=True)
 
     class Meta:
@@ -175,3 +178,31 @@ class IntentoIngreso(models.Model):
     def __str__(self):
         resultado = "éxito" if self.exito else "fallo"
         return f"{self.correo_normalizado} · {resultado}"
+
+
+class ControlIngreso(models.Model):
+    """Una fila por correo: el candado y el estado del bloqueo de RN-2.
+
+    Comprobar el bloqueo, registrar el intento y decidir si bloquear se hace con esta fila
+    tomada con `select_for_update` (PostgreSQL) o con la transacción `IMMEDIATE` de SQLite,
+    de modo que dos intentos simultáneos del mismo correo no pueden saltarse el límite.
+
+    `bloqueado_desde` es el momento del 5.º fallo: el bloqueo dura desde ahí, no desde el
+    primer fallo de la ventana.
+    """
+
+    correo_normalizado = models.EmailField("correo", max_length=254, unique=True)
+    bloqueado_desde = models.DateTimeField("bloqueado desde", null=True, blank=True)
+    actualizado_en = models.DateTimeField("actualizado en", auto_now=True)
+
+    class Meta:
+        verbose_name = "control de ingreso"
+        verbose_name_plural = "controles de ingreso"
+
+    def __str__(self):
+        return self.correo_normalizado
+
+    def bloqueo_vigente(self, ahora) -> bool:
+        if self.bloqueado_desde is None:
+            return False
+        return ahora < self.bloqueado_desde + settings.INGRESO_DURACION_BLOQUEO

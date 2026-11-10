@@ -112,13 +112,16 @@ def test_login_de_cuenta_inactiva_responde_403(client, usuario_inactivo):
 
 
 def test_login_bloqueado_responde_429(client, usuario):
-    for _ in range(5):
-        _login(client, password="mala")
+    """RN-2: cuatro fallos dan 401 y el quinto ya responde 429."""
+    for _ in range(4):
+        assert _login(client, password="mala").status_code == 401
 
-    respuesta = _login(client)
+    quinto = _login(client, password="mala")
 
-    assert respuesta.status_code == 429
-    assert respuesta.json()["mensaje"] == "Demasiados intentos. Intenta de nuevo en 15 minutos"
+    assert quinto.status_code == 429
+    assert quinto.json()["codigo"] == "demasiados_intentos"
+    assert quinto.json()["mensaje"] == "Demasiados intentos. Intenta de nuevo en 15 minutos"
+    assert _login(client).status_code == 429
 
 
 def test_el_login_no_exige_sesion(client, usuario):

@@ -56,6 +56,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # La transacción toma el candado de escritura al empezar: es lo que hace atómico el
+        # bloqueo por intentos (RN-2) en SQLite, que no tiene `SELECT ... FOR UPDATE`.
+        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
 
@@ -95,9 +98,11 @@ SESION_COOKIE_SAMESITE = "Lax"
 # Días que se conservan las sesiones revocadas o caducadas antes de purgarlas.
 SESION_RETENCION_DIAS = 30
 
-# RN-2: 5 intentos fallidos del mismo correo bloquean 15 minutos.
+# RN-2: 5 intentos fallidos del mismo correo en 15 minutos bloquean 15 minutos, contados
+# desde el 5.º fallo.
 INGRESO_MAX_INTENTOS = 5
 INGRESO_VENTANA_BLOQUEO = timedelta(minutes=15)
+INGRESO_DURACION_BLOQUEO = timedelta(minutes=15)
 
 # RN-1: longitud mínima de la contraseña.
 PASSWORD_LONGITUD_MINIMA = 8
