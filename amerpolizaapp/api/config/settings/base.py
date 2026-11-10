@@ -29,6 +29,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "apps.core.middleware.SinCacheApiMiddleware",
+    # Después de SinCache para que el 403 de CSRF también salga con `no-store`.
+    "apps.usuarios.middleware.ProteccionCsrfMiddleware",
     "apps.usuarios.middleware.ReemisionSesionMiddleware",
 ]
 

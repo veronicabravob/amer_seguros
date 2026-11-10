@@ -15,6 +15,7 @@ from apps.usuarios.schemas import UsuarioOut
 PASSWORD = "Amer2026*demo"
 CORREO = "laura.gomez@amerseguros.com"
 COOKIE = settings.SESION_COOKIE_NOMBRE
+SOLICITUD = {"X-AMER-Solicitud": "1"}
 
 
 def _login(client, correo=CORREO, password=PASSWORD):
@@ -22,6 +23,7 @@ def _login(client, correo=CORREO, password=PASSWORD):
         "/api/auth/login",
         data=json.dumps({"correo": correo, "password": password}),
         content_type="application/json",
+        headers=SOLICITUD,
     )
 
 
@@ -226,7 +228,7 @@ def test_me_no_devuelve_la_contrasena(client, usuario):
 def test_logout_responde_200_y_borra_la_cookie(client, usuario):
     _login(client)
 
-    respuesta = client.post("/api/auth/logout")
+    respuesta = client.post("/api/auth/logout", content_type="application/json", headers=SOLICITUD)
 
     assert respuesta.status_code == 200
     assert respuesta.cookies[COOKIE].value == ""
@@ -340,7 +342,11 @@ def test_la_peticion_que_renueva_ultimo_uso_reemite_la_cookie(client, usuario):
 def test_las_respuestas_del_api_no_se_guardan_en_cache(client, usuario, ruta):
     _login(client)
 
-    respuesta = client.get(ruta) if ruta.endswith("me") else client.post(ruta)
+    respuesta = (
+        client.get(ruta)
+        if ruta.endswith("me")
+        else client.post(ruta, content_type="application/json", headers=SOLICITUD)
+    )
 
     assert respuesta["Cache-Control"] == "no-store"
 
