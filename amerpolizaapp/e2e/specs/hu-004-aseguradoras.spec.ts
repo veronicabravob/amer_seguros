@@ -186,6 +186,7 @@ test.describe('Requirement · Edición de una aseguradora', () => {
     const aseguradora = await crearAseguradoraPorApi(page);
     await page.goto(LISTADO);
     await buscar(page, aseguradora.nombre);
+    await expect(page.getByTestId('aseguradora-fila')).toHaveCount(1);
 
     await page.getByTestId('aseguradora-editar').click();
     await expect(page.getByTestId('campo-nombre')).toHaveValue(aseguradora.nombre);
@@ -194,6 +195,7 @@ test.describe('Requirement · Edición de una aseguradora', () => {
 
     await expect(page).toHaveURL(new RegExp(`${LISTADO}$`));
     await buscar(page, aseguradora.nombre);
+    await expect(page.getByTestId('aseguradora-fila')).toHaveCount(1);
     await expect(page.getByTestId('aseguradora-telefono')).toHaveText('+57 601 555 0101');
   });
 });

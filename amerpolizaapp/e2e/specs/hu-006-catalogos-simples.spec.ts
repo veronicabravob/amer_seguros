@@ -100,15 +100,20 @@ test.describe('Requirement · Creación de un elemento del catálogo', () => {
   }
 
   test('@regresion RN · un rol distinto de Administrador no puede crear', async ({ page }) => {
-    await abrir(page, COBERTURAS, CUENTAS.asesor.correo);
-    const nombre = `Asesor ${sufijo()}`;
+    // Desde HU-002 la pantalla ya no se le muestra a un asesor; además, el API rechaza el alta
+    // aunque se intente directamente con su sesión.
+    await page.goto('/login');
+    await ingresar(page, CUENTAS.asesor.correo);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto(COBERTURAS.ruta);
+    await expect(page.getByTestId('sin-permiso')).toBeVisible();
 
-    const respuesta = await crear(page, COBERTURAS, nombre);
-
+    const respuesta = await page.request.post(`/api/parametros/${COBERTURAS.recurso}`, {
+      headers: { 'X-AMER-Solicitud': '1' },
+      data: { nombre: `Asesor ${sufijo()}` },
+    });
     expect(respuesta.status()).toBe(403);
-    await expect(page.getByTestId('cobertura-error')).toBeVisible();
-    await page.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(fila(page, COBERTURAS, nombre)).toHaveCount(0);
+    expect((await respuesta.json()).codigo).toBe('sin_permiso');
   });
 });
 

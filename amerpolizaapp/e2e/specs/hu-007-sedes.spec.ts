@@ -65,15 +65,29 @@ test.describe('Requirement · Registro de sede', () => {
   });
 
   test('@regresion RN · un rol distinto de Administrador no puede crear sedes', async ({ page }) => {
-    await abrirSedes(page, CUENTAS.asesor.correo);
+    // Desde HU-002 la pantalla ya no se le muestra a un asesor; además, el API rechaza el alta
+    // aunque se intente directamente con su sesión.
+    await page.goto('/login');
+    await ingresar(page, CUENTAS.asesor.correo);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto('/configuracion/sedes');
+    await expect(page.getByTestId('sin-permiso')).toBeVisible();
+    await expect(page.getByTestId('btn-crear-sede')).toHaveCount(0);
+
     const nombre = `Asesor ${sufijo()}`;
-
-    const respuesta = await crearSedeDesdeLaPantalla(page, { nombre });
-
+    const respuesta = await page.request.post('/api/sedes', {
+      headers: { 'X-AMER-Solicitud': '1' },
+      data: {
+        nombre,
+        correo: 'sede.e2e@amerseguros.com',
+        telefono: '+57 (608) 700 1999',
+        direccion: 'Cll 1 # 2-3',
+        ciudad: 'Paipa',
+        es_principal: false,
+      },
+    });
     expect(respuesta.status()).toBe(403);
-    await expect(page.getByTestId('sede-error')).toBeVisible();
-    await page.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(fila(page, nombre)).toHaveCount(0);
+    expect((await respuesta.json()).codigo).toBe('sin_permiso');
   });
 });
 
