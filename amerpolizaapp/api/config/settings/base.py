@@ -97,6 +97,9 @@ SESION_COOKIE_NOMBRE = "sesion"
 # En desarrollo la SPA llega por el proxy de Vite, mismo origen: no hace falta Secure.
 SESION_COOKIE_SECURE = True
 SESION_COOKIE_SAMESITE = "Lax"
+# `Authorization: Bearer` sólo se acepta con DEBUG o si esto es True (configuración de pruebas).
+# En producción la única vía de la sesión es la cookie HttpOnly.
+SESION_ACEPTAR_BEARER = False
 # Días que se conservan las sesiones revocadas o caducadas antes de purgarlas.
 SESION_RETENCION_DIAS = 30
 

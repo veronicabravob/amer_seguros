@@ -26,7 +26,7 @@ def login(request, data: LoginIn, response: HttpResponse):
     usuario = services.autenticar(data.correo, data.password, ip=_ip(request))
     token, _ = services.emitir_token(usuario, user_agent=request.headers.get("User-Agent", ""))
     fijar_cookie(response, token)
-    return Status(200, {"token": token, "usuario": usuario})
+    return Status(200, {"usuario": usuario})
 
 
 @router.post(

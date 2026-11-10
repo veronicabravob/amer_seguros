@@ -47,15 +47,51 @@ def test_el_login_no_devuelve_la_contrasena_en_el_cuerpo(client, usuario):
 # --- 4.2 login ----------------------------------------------------------------
 
 
-def test_login_correcto_devuelve_token_y_usuario(client, usuario):
+def test_login_correcto_devuelve_el_usuario(client, usuario):
     respuesta = _login(client)
     cuerpo = respuesta.json()
 
     assert respuesta.status_code == 200
-    assert cuerpo["token"]
     assert cuerpo["usuario"]["nombre"] == "Laura Gómez"
+    assert cuerpo["usuario"]["correo"] == CORREO
     assert cuerpo["usuario"]["rol"] == "Administrador"
     assert cuerpo["usuario"]["sede"] == "Duitama"
+    assert cuerpo["usuario"]["estado"] == "Activo"
+
+
+def test_el_login_no_devuelve_el_token_en_el_cuerpo(client, usuario):
+    """El token sólo viaja en la cookie HttpOnly: un script de la SPA no debe poder leerlo."""
+    respuesta = _login(client)
+    token = respuesta.cookies[COOKIE].value
+
+    assert set(respuesta.json()) == {"usuario"}
+    assert token not in respuesta.content.decode()
+
+
+def test_fuera_de_desarrollo_y_pruebas_el_bearer_no_autentica(client, usuario, settings):
+    settings.DEBUG = False
+    settings.SESION_ACEPTAR_BEARER = False
+    token, _ = services.emitir_token(usuario)
+
+    respuesta = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert respuesta.status_code == 401
+
+
+def test_en_desarrollo_el_bearer_autentica(client, usuario, settings):
+    settings.DEBUG = True
+    settings.SESION_ACEPTAR_BEARER = False
+    token, _ = services.emitir_token(usuario)
+
+    respuesta = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert respuesta.status_code == 200
+
+
+def test_produccion_no_acepta_bearer():
+    from config.settings import base
+
+    assert base.SESION_ACEPTAR_BEARER is False
 
 
 def test_login_correcto_fija_la_cookie_de_sesion(client, usuario):

@@ -22,7 +22,8 @@ class UsuarioOut(Schema):
 
 
 class LoginOut(Schema):
-    token: str
+    """El token NO va en el cuerpo: sólo viaja en la cookie `HttpOnly` (design.md D2)."""
+
     usuario: UsuarioOut
 
 
