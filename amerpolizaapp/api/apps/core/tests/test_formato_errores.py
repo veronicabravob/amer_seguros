@@ -2,6 +2,7 @@
 
 import pytest
 
+from apps.core.schemas import ErrorOut
 from config.api import MANEJADORES, api
 
 
@@ -104,8 +105,27 @@ def test_ruta_inexistente_del_api_real_responde_404_con_formato(cliente_api, db)
     respuesta = cliente_api.get("/api/auth/no-existe")
 
     assert respuesta.status_code == 404
+    assert respuesta.json() == {
+        "codigo": "no_encontrado",
+        "mensaje": "El recurso solicitado no existe",
+        "campo": None,
+    }
+
+
+def test_fuera_del_api_el_404_es_el_de_django(cliente_api, db):
+    respuesta = cliente_api.get("/otra-cosa")
+
+    assert respuesta.status_code == 404
+    assert respuesta["Content-Type"].startswith("text/html")
 
 
 def test_la_instancia_real_tiene_todos_los_manejadores():
     for clase, manejador in MANEJADORES:
         assert api._exception_handlers[clase] is manejador
+
+
+def test_el_esquema_comun_describe_el_cuerpo_de_error(cliente):
+    cuerpo = cliente.get("/api/errores/validacion").json()
+
+    assert ErrorOut(**cuerpo).campo == "nombre"
+    assert ErrorOut(codigo="x", mensaje="y").detalle is None
