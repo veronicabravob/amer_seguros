@@ -56,9 +56,9 @@ export default function Sidebar() {
       </nav>
       <div className="side-foot" data-testid="side-usuario">
         <div className="avatar">{usuario?.iniciales ?? ''}</div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#fff' }}>{usuario?.nombre}</div>
-          <div style={{ fontSize: 11, color: 'var(--side-txt2)' }}>{usuario?.rol}</div>
+        <div className="side-quien">
+          <div className="side-nom">{usuario?.nombre}</div>
+          <div className="side-rol">{usuario?.rol}</div>
         </div>
         <button
           type="button"
