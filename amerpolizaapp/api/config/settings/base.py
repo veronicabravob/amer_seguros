@@ -28,6 +28,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.SinCacheApiMiddleware",
     # Después de SinCache para que el 403 de CSRF también salga con `no-store`.
     "apps.usuarios.middleware.ProteccionCsrfMiddleware",
@@ -100,6 +101,13 @@ SESION_COOKIE_SAMESITE = "Lax"
 # `Authorization: Bearer` sólo se acepta con DEBUG o si esto es True (configuración de pruebas).
 # En producción la única vía de la sesión es la cookie HttpOnly.
 SESION_ACEPTAR_BEARER = False
+
+# Nadie puede enmarcar la aplicación (clickjacking).
+X_FRAME_OPTIONS = "DENY"
+
+# Publicar `/api/docs` y `/api/openapi.json`. Producción lo apaga (prod.py); lo lee
+# `config/api.py` al construir la instancia de Ninja.
+API_DOCS_HABILITADOS = True
 # Días que se conservan las sesiones revocadas o caducadas antes de purgarlas.
 SESION_RETENCION_DIAS = 30
 
