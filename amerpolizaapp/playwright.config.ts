@@ -29,7 +29,8 @@ export default defineConfig({
   use: {
     baseURL: URL_BASE,
     // Evidencia obligatoria del gate de entrega.
-    video: 'on',
+    // AMER_E2E_SIN_VIDEO=1 apaga el video (p. ej. con poco disco); el gate de épica lo exige.
+    video: process.env.AMER_E2E_SIN_VIDEO ? 'off' : 'on',
     screenshot: 'on',
     trace: 'retain-on-failure',
   },
