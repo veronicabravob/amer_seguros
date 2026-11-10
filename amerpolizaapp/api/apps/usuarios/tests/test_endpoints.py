@@ -289,8 +289,92 @@ def test_logout_no_toca_la_otra_sesion_del_mismo_usuario(client, usuario):
     assert respuesta.status_code == 200
 
 
-def test_logout_sin_sesion_responde_401(client, db):
-    assert client.post("/api/auth/logout").status_code == 401
+def _logout(client, **extra):
+    return client.post(
+        "/api/auth/logout", content_type="application/json", headers=SOLICITUD, **extra
+    )
+
+
+def test_logout_sin_sesion_responde_200_y_borra_la_cookie(client, db):
+    """Cerrar sesión es idempotente: sin sesión no hay nada que cerrar, pero no es un error."""
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+
+
+def test_logout_con_una_cookie_invalida_responde_200_y_la_borra(client, db):
+    client.cookies[COOKIE] = "no-es-un-token"
+
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+
+
+def test_logout_con_la_sesion_caducada_responde_200_borra_la_cookie_y_la_revoca(client, usuario):
+    token, sesion = services.emitir_token(usuario)
+    SesionToken.objects.filter(pk=sesion.pk).update(ultimo_uso=timezone.now() - timedelta(hours=9))
+    client.cookies[COOKIE] = token
+
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+    assert SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+def test_logout_con_el_jwt_vencido_revoca_igual_la_sesion(client, usuario):
+    _, sesion = services.emitir_token(usuario)
+    vencido = jwt.encode(
+        {
+            "sub": str(usuario.pk),
+            "jti": str(sesion.jti),
+            "iat": int((timezone.now() - timedelta(hours=9)).timestamp()),
+            "exp": int((timezone.now() - timedelta(hours=1)).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = vencido
+
+    assert _logout(client).status_code == 200
+    assert SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+def test_logout_con_un_token_de_firma_ajena_no_revoca_nada(client, usuario):
+    _, sesion = services.emitir_token(usuario)
+    ajeno = jwt.encode(
+        {"sub": str(usuario.pk), "jti": str(sesion.jti), "exp": 9999999999},
+        "otra-clave-distinta-de-al-menos-32-bytes",
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = ajeno
+
+    assert _logout(client).status_code == 200
+    assert not SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+# --- 4.1 bis: límites de la entrada del login ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("correo", "password"),
+    [("a" * 246 + "@amer.com", PASSWORD), (CORREO, "x" * 129)],
+)
+def test_el_login_rechaza_entradas_demasiado_largas_con_422(client, usuario, correo, password):
+    assert len(correo) > 254 or len(password) > 128
+
+    respuesta = _login(client, correo=correo, password=password)
+
+    assert respuesta.status_code == 422
+
+
+def test_el_login_acepta_los_largos_maximos(client, db):
+    respuesta = _login(client, correo="a" * 244 + "@amer.com", password="x" * 128)
+
+    assert len("a" * 244 + "@amer.com") == 253
+    assert respuesta.status_code == 401
 
 
 # --- 4.5 reemisión de la cookie ----------------------------------------------

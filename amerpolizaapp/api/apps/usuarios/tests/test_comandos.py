@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.usuarios import services
 from apps.usuarios.management.commands.seed import PASSWORD_DEMO
-from apps.usuarios.models import SesionToken, Usuario
+from apps.usuarios.models import ControlIngreso, IntentoIngreso, SesionToken, Usuario
 
 
 def _seed():
@@ -121,6 +121,31 @@ def test_admite_otro_plazo_de_retencion(usuario):
     call_command("purgar_sesiones", "--dias", "2", stdout=StringIO())
 
     assert not SesionToken.objects.filter(pk=sesion.pk).exists()
+
+
+def test_borra_los_intentos_de_ingreso_viejos_y_conserva_los_recientes(db):
+    services.registrar_intento("vieja@amerseguros.com", exito=False)
+    services.registrar_intento("reciente@amerseguros.com", exito=False)
+    IntentoIngreso.objects.filter(correo_normalizado="vieja@amerseguros.com").update(
+        creado_en=timezone.now() - timedelta(days=40)
+    )
+
+    call_command("purgar_sesiones", stdout=StringIO())
+
+    restantes = set(IntentoIngreso.objects.values_list("correo_normalizado", flat=True))
+    assert restantes == {"reciente@amerseguros.com"}
+
+
+def test_borra_los_controles_de_ingreso_sin_uso_reciente(db):
+    viejo = ControlIngreso.objects.create(correo_normalizado="vieja@amerseguros.com")
+    reciente = ControlIngreso.objects.create(correo_normalizado="reciente@amerseguros.com")
+    ControlIngreso.objects.filter(pk=viejo.pk).update(
+        actualizado_en=timezone.now() - timedelta(days=40)
+    )
+
+    call_command("purgar_sesiones", stdout=StringIO())
+
+    assert list(ControlIngreso.objects.values_list("pk", flat=True)) == [reciente.pk]
 
 
 def test_informa_cuantas_borro(usuario):

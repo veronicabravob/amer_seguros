@@ -138,14 +138,40 @@ def cerrar_sesion(jti) -> None:
     SesionToken.objects.filter(jti=jti, revocado_en__isnull=True).update(revocado_en=timezone.now())
 
 
+def cerrar_sesion_por_token(token: str | None) -> None:
+    """Revoca la sesión del token si su firma es válida, aunque esté vencido o caducado.
+
+    Para el cierre de sesión idempotente: un token basura o de firma ajena no hace nada.
+    """
+    if not token:
+        return
+    try:
+        datos = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[ALGORITMO],
+            options={"require": ["jti"], "verify_exp": False},
+        )
+        jti = uuid.UUID(str(datos["jti"]))
+    except (jwt.PyJWTError, ValueError, TypeError):
+        return
+    cerrar_sesion(jti)
+
+
 def purgar_sesiones(dias: int | None = None) -> int:
-    """Borra sesiones revocadas o caducadas hace más de `dias`. Devuelve cuántas borró."""
+    """Borra sesiones revocadas o caducadas hace más de `dias`. Devuelve cuántas borró.
+
+    De paso borra los intentos de ingreso y los controles de bloqueo igual de viejos: RN-2
+    sólo mira los últimos 15 minutos, así que no hace falta conservarlos más.
+    """
     dias = settings.SESION_RETENCION_DIAS if dias is None else dias
     corte = timezone.now() - timedelta(days=dias)
     borradas, _ = SesionToken.objects.filter(revocado_en__lt=corte).delete()
     caducadas, _ = SesionToken.objects.filter(
         revocado_en__isnull=True, ultimo_uso__lt=corte
     ).delete()
+    IntentoIngreso.objects.filter(creado_en__lt=corte).delete()
+    ControlIngreso.objects.filter(actualizado_en__lt=corte).delete()
     return borradas + caducadas
 
 
