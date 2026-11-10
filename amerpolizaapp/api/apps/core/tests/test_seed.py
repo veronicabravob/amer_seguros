@@ -114,7 +114,8 @@ def test_informa_lo_que_hizo(db):
     salida = _seed()
 
     assert "usuarios: cuentas creadas 4" in salida
-    assert "Semilla aplicada (usuarios)" in salida
+    assert "Semilla aplicada (" in salida
+    assert "usuarios" in salida.rsplit("Semilla aplicada", 1)[1]
 
 
 # --- protección --------------------------------------------------------------------------
@@ -215,6 +216,8 @@ def test_una_semilla_sin_sembrar_es_un_error(db, apps_falsas):
         _seed()
 
 
-def test_el_orden_real_empieza_por_usuarios():
-    assert comando_seed.ORDEN_APPS[0] == "usuarios"
-    assert comando_seed.apps_con_semilla()[0] == "usuarios"
+def test_el_orden_real_siembra_las_sedes_antes_que_los_usuarios():
+    # HU-007: los usuarios llevan el nombre de su sede, así que las sedes van primero.
+    assert comando_seed.ORDEN_APPS[:2] == ["sedes", "usuarios"]
+    reales = comando_seed.apps_con_semilla()
+    assert reales.index("sedes") < reales.index("usuarios")
