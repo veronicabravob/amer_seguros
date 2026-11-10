@@ -114,7 +114,8 @@ def test_informa_lo_que_hizo(db):
     salida = _seed()
 
     assert "usuarios: cuentas creadas 4" in salida
-    assert "Semilla aplicada (usuarios)" in salida
+    # Otras apps (catálogos…) también siembran: basta con que usuarios vaya primero.
+    assert "Semilla aplicada (usuarios" in salida
 
 
 # --- protección --------------------------------------------------------------------------

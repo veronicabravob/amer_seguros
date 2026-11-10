@@ -25,8 +25,8 @@ DIAN.
 
 #### Scenario: El NIT se guarda normalizado
 
-- **WHEN** el administrador escribe el NIT sólo con dígitos (por ejemplo `9001234567`)
-- **THEN** el sistema guarda y muestra el NIT como `900.123.456-7`
+- **WHEN** el administrador escribe el NIT sólo con dígitos (por ejemplo `9001234568`)
+- **THEN** el sistema guarda y muestra el NIT como `900.123.456-8`
 
 #### Scenario: NIT con dígito de verificación incorrecto
 
