@@ -25,6 +25,7 @@ from django.http import Http404
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 
+from apps.catalogos.api import aseguradoras_router, ramos_router
 from apps.core.excepciones import ReglaDeNegocio
 from apps.usuarios.api import router as auth_router
 from apps.usuarios.auth import sesion
@@ -42,6 +43,8 @@ api = NinjaAPI(
 )
 
 api.add_router("/auth", auth_router)
+api.add_router("/aseguradoras", aseguradoras_router)
+api.add_router("/ramos", ramos_router)
 
 
 def _error(request, estado: int, codigo: str, mensaje: str, campo=None, detalle=None):
