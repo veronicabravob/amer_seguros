@@ -73,12 +73,77 @@ describe('el formulario', () => {
 
     expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
   });
+
+  it('no anuncia una longitud mínima de contraseña', async () => {
+    await montarSinSesion();
+
+    expect(screen.queryByText(/Mínimo 8 caracteres/)).not.toBeInTheDocument();
+  });
+
+  it('muestra un estado de carga mientras averigua si hay sesión', () => {
+    vi.mocked(fetch).mockReturnValue(new Promise(() => {}));
+
+    montar();
+
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando');
+  });
+});
+
+describe('campos obligatorios', () => {
+  it('sin correo ni contraseña avisa en cada campo y no llama al API', async () => {
+    await montarSinSesion();
+    vi.mocked(fetch).mockClear();
+
+    await userEvent.click(screen.getByTestId('login-enviar'));
+
+    expect(screen.getByTestId('login-correo-error')).toHaveTextContent('Escribe tu correo');
+    expect(screen.getByTestId('login-password-error')).toHaveTextContent(
+      'Escribe tu contraseña',
+    );
+    expect(screen.getByTestId('login-correo')).toHaveAttribute('aria-invalid', 'true');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('un correo de sólo espacios cuenta como vacío', async () => {
+    await montarSinSesion();
+    vi.mocked(fetch).mockClear();
+
+    await userEvent.type(screen.getByTestId('login-correo'), '   ');
+    await userEvent.type(screen.getByTestId('login-password'), 'algo');
+    await userEvent.click(screen.getByTestId('login-enviar'));
+
+    expect(screen.getByTestId('login-correo-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-password-error')).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('sin contraseña no llama al API', async () => {
+    await montarSinSesion();
+    vi.mocked(fetch).mockClear();
+
+    await userEvent.type(screen.getByTestId('login-correo'), 'laura.gomez@amerseguros.com');
+    await userEvent.click(screen.getByTestId('login-enviar'));
+
+    expect(screen.getByTestId('login-password-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-correo-error')).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('al completar los campos el aviso desaparece en el siguiente intento', async () => {
+    await montarSinSesion();
+    await userEvent.click(screen.getByTestId('login-enviar'));
+    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { usuario: laura }));
+
+    await ingresar();
+
+    expect(await screen.findByText('tablero')).toBeInTheDocument();
+  });
 });
 
 describe('ingreso correcto (CA-1)', () => {
   it('lleva al tablero', async () => {
     await montarSinSesion();
-    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { token: 'jwt', usuario: laura }));
+    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { usuario: laura }));
 
     await ingresar();
 
@@ -87,7 +152,7 @@ describe('ingreso correcto (CA-1)', () => {
 
   it('envía el correo y la contraseña al backend', async () => {
     await montarSinSesion();
-    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { token: 'jwt', usuario: laura }));
+    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { usuario: laura }));
 
     await ingresar();
 
@@ -204,7 +269,7 @@ describe('tras un error', () => {
 describe('vuelta a la ruta pedida (CA-4)', () => {
   it('regresa a la pantalla que se había intentado abrir', async () => {
     await montarSinSesion({ desde: { pathname: '/polizas' } });
-    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { token: 'jwt', usuario: laura }));
+    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { usuario: laura }));
 
     await ingresar();
 
@@ -213,7 +278,7 @@ describe('vuelta a la ruta pedida (CA-4)', () => {
 
   it('sin ruta previa, va al tablero', async () => {
     await montarSinSesion();
-    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { token: 'jwt', usuario: laura }));
+    vi.mocked(fetch).mockResolvedValueOnce(respuesta(200, { usuario: laura }));
 
     await ingresar();
 

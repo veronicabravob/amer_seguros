@@ -1,4 +1,4 @@
-:root{--brand:#0A5C8A;--brand-d:#07456A;--brand-t:#E4F0F6;--teal:#0FA6B8;--teal-t:#E0F5F7;--ink:#0C2233;--ink2:#3D5266;--mut:#6E869B;--line:#E3EAF0;--line2:#EDF2F6;--bg:#F4F8FB;--card:#FFFFFF;--grn:#0C8A62;--grn-t:#E2F1EB;--amb:#B07A1E;--amb-t:#F6EEDF;--red:#C1455A;--red-t:#F6E7EB;--vio:#0FA6B8;--vio-t:#E0F5F7;--side-1:#082A42;--side-2:#06263C;--side-grad:linear-gradient(180deg,var(--side-1) 0%,var(--side-2) 100%);--side-txt:#C6D3E6;--side-txt2:#7f93b3}
+:root{--brand:#0A5C8A;--brand-d:#07456A;--brand-t:#E4F0F6;--teal:#0FA6B8;--teal-t:#E0F5F7;--ink:#0C2233;--ink2:#3D5266;--mut:#6E869B;--line:#E3EAF0;--line2:#EDF2F6;--bg:#F4F8FB;--card:#FFFFFF;--grn:#0C8A62;--grn-t:#E2F1EB;--amb:#B07A1E;--amb-t:#F6EEDF;--red:#C1455A;--red-t:#F6E7EB;--vio:#0FA6B8;--vio-t:#E0F5F7;--side-1:#082A42;--side-2:#06263C;--side-grad:linear-gradient(180deg,var(--side-1) 0%,var(--side-2) 100%);--side-txt:#C6D3E6;--side-txt2:#7f93b3;--side-hi:#fff;--side-borde:rgba(255,255,255,.14);--side-hover:rgba(255,255,255,.08)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:var(--brand);text-decoration:none}a:hover{color:var(--brand-d)}
 .mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
@@ -331,6 +331,12 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
   .login-hero-t{font-size:21px}
   .login-hero-s,.login-hero-f{display:none}
 }
-.side-salir{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:transparent;color:var(--side-txt);display:flex;align-items:center;justify-content:center;cursor:pointer}
-.side-salir:hover{background:rgba(255,255,255,.08);color:#fff}
+.side-salir{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid var(--side-borde);background:transparent;color:var(--side-txt);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.side-salir:hover{background:var(--side-hover);color:var(--side-hi)}
 .side-salir svg{width:16px;height:16px}
+.sesion-estado{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 22px;background:var(--bg)}
+.sesion-estado-box{width:100%;max-width:400px;display:flex;flex-direction:column;align-items:stretch}
+.sesion-estado-box .btn-pri{justify-content:center}
+.side-quien{min-width:0;flex:1}
+.side-nom{font-size:12.5px;font-weight:600;color:var(--side-hi)}
+.side-rol{font-size:11px;color:var(--side-txt2)}
