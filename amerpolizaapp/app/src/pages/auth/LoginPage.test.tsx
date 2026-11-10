@@ -14,6 +14,8 @@ const laura = {
   sede: 'Duitama',
   estado: 'Activo',
   iniciales: 'LG',
+  agencia: 'AMER Seguros',
+  permisos: ['dashboard', 'clientes', 'polizas', 'configuracion'],
 };
 
 function respuesta(estado: number, cuerpo: unknown) {

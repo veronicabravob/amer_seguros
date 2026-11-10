@@ -1,4 +1,4 @@
-/** La barra superior muestra la sede de quien inició sesión. */
+/** La barra superior muestra la agencia (HU-002) y la sede de quien inició sesión. */
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,8 @@ const laura: UsuarioSesion = {
   sede: 'Duitama',
   estado: 'Activo',
   iniciales: 'LG',
+  agencia: 'AMER Seguros',
+  permisos: ['dashboard', 'clientes', 'polizas', 'configuracion'],
 };
 
 function montar(usuario: UsuarioSesion | null) {
@@ -37,15 +39,28 @@ function montar(usuario: UsuarioSesion | null) {
 }
 
 describe('Topbar', () => {
-  it('muestra la sede del usuario de la sesión', () => {
+  it('HU-002 CA-4 · muestra el nombre de la agencia de la sesión', () => {
+    montar(laura);
+
+    expect(screen.getByTestId('topbar-agencia')).toHaveTextContent('AMER Seguros');
+  });
+
+  it('muestra la sede del usuario junto a la agencia', () => {
     montar(laura);
 
     expect(screen.getByTestId('topbar-sede')).toHaveTextContent('Duitama');
   });
 
-  it('sin sede conocida muestra el nombre de la agencia', () => {
-    montar({ ...laura, sede: '' });
+  it('sin sede conocida sólo se ve la agencia', () => {
+    montar({ ...laura, sede: '  ' });
 
-    expect(screen.getByTestId('topbar-sede')).toHaveTextContent('AMER SEGUROS');
+    expect(screen.getByTestId('topbar-agencia')).toHaveTextContent('AMER Seguros');
+    expect(screen.queryByTestId('topbar-sede')).not.toBeInTheDocument();
+  });
+
+  it('sin agencia en la sesión usa el nombre por defecto', () => {
+    montar({ ...laura, agencia: '' });
+
+    expect(screen.getByTestId('topbar-agencia')).toHaveTextContent('AMER Seguros');
   });
 });
