@@ -36,6 +36,9 @@ api = NinjaAPI(
     version="1.0.0",
     description="API de la agencia. Toda petición sin sesión válida responde 401.",
     auth=sesion,
+    # En producción la documentación interactiva y el esquema no se publican.
+    docs_url="/docs" if settings.API_DOCS_HABILITADOS else None,
+    openapi_url="/openapi.json" if settings.API_DOCS_HABILITADOS else None,
 )
 
 api.add_router("/auth", auth_router)

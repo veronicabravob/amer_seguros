@@ -5,11 +5,14 @@ contraseña ni su hash pueden escaparse en una respuesta.
 """
 
 from ninja import Schema
+from pydantic import Field
 
 
 class LoginIn(Schema):
-    correo: str
-    password: str
+    # Límites para no hacer trabajo inútil (Argon2 sobre megabytes) con entradas absurdas:
+    # 254 es el máximo de un correo (RFC 5321) y 128 sobra para cualquier contraseña real.
+    correo: str = Field(max_length=254)
+    password: str = Field(max_length=128)
 
 
 class UsuarioOut(Schema):
@@ -22,7 +25,8 @@ class UsuarioOut(Schema):
 
 
 class LoginOut(Schema):
-    token: str
+    """El token NO va en el cuerpo: sólo viaja en la cookie `HttpOnly` (design.md D2)."""
+
     usuario: UsuarioOut
 
 
