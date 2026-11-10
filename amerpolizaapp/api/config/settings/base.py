@@ -119,3 +119,8 @@ INGRESO_DURACION_BLOQUEO = timedelta(minutes=15)
 
 # RN-1: longitud mínima de la contraseña.
 PASSWORD_LONGITUD_MINIMA = 8
+
+# --- Navegación (HU-002) -----------------------------------------------------
+# Nombre de la agencia que muestra la barra superior (llega en `GET /api/auth/me`).
+# Un solo valor mientras no haya multi-agencia (design.md D3 de hu-002-navegacion).
+AGENCIA_NOMBRE = "AMER Seguros"
