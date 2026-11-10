@@ -21,8 +21,9 @@ dan realismo al catálogo), ciudades, ramos, coberturas y todos los valores mone
 ## Cuentas de demostración (HU-001)
 
 `cd api && python manage.py seed` crea estas cuentas. **Son ficticias**: no corresponden a
-ninguna persona real y sólo sirven para desarrollo, demostración y pruebas E2E. El comando se
-niega a ejecutarse con la configuración de producción.
+ninguna persona real y sólo sirven para desarrollo, demostración y pruebas E2E. El comando sólo
+corre con `DEBUG` (configuración de desarrollo) o con `AMER_PERMITIR_SEED=1`. Es idempotente y
+orquesta la semilla de cada app (`apps/<app>/seed.py`, ver `apps/core/management/commands/seed.py`).
 
 | Correo | Nombre | Rol | Sede | Estado |
 |---|---|---|---|---|
@@ -31,7 +32,8 @@ niega a ejecutarse con la configuración de producción.
 | `julian.castro@amerseguros.com` | Julián Castro | Cobros | Duitama | Activo |
 | `paula.ruiz@amerseguros.com` | Paula Ruiz | Recepción | Duitama | **Inactivo** |
 
-Contraseña de todas: `Amer2026*demo` (se puede cambiar con `--password`). La cuenta de Paula
+Contraseña de todas: `Amer2026*demo`. Volver a correr `seed` no cambia la contraseña de una
+cuenta que ya existe; `seed --limpiar` borra las cuentas de demo y las recrea con ella. La cuenta de Paula
 Ruiz está inactiva a propósito: es la que permite probar el CA-3 de la HU-001.
 
 > Estas credenciales sólo valen para las bases de datos locales y de prueba. En cualquier

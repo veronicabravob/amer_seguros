@@ -1,85 +1,17 @@
-"""Tareas 4.7 y 4.8 — los comandos `seed` y `purgar_sesiones`."""
+"""Tarea 4.8 — el comando `purgar_sesiones`.
+
+Las pruebas del `seed` (tarea 4.7) viven ahora con el orquestador, en
+`apps/core/tests/test_seed.py`.
+"""
 
 from datetime import timedelta
 from io import StringIO
 
-import pytest
 from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.utils import timezone
 
 from apps.usuarios import services
-from apps.usuarios.management.commands.seed import PASSWORD_DEMO
-from apps.usuarios.models import SesionToken, Usuario
-
-
-def _seed():
-    call_command("seed", stdout=StringIO())
-
-
-# --- 4.7 seed -----------------------------------------------------------------
-
-
-def test_crea_las_cuatro_cuentas(db):
-    _seed()
-
-    assert Usuario.objects.count() == 4
-
-
-def test_crea_una_cuenta_por_rol(db):
-    _seed()
-
-    roles = set(Usuario.objects.values_list("rol", flat=True))
-    assert roles == {"Administrador", "Asesor comercial", "Cobros", "Recepción"}
-
-
-def test_incluye_la_cuenta_inactiva_para_probar_ca3(db):
-    _seed()
-
-    paula = Usuario.objects.por_correo("paula.ruiz@amerseguros.com")
-    assert paula.estado == Usuario.Estado.INACTIVO
-
-
-def test_las_cuentas_ingresan_con_la_contrasena_documentada(db):
-    _seed()
-
-    usuario = services.autenticar("laura.gomez@amerseguros.com", PASSWORD_DEMO)
-
-    assert usuario.nombre == "Laura Gómez"
-
-
-def test_ejecutarlo_dos_veces_no_duplica_usuarios(db):
-    _seed()
-    _seed()
-
-    assert Usuario.objects.count() == 4
-
-
-def test_la_segunda_ejecucion_repone_los_datos_cambiados(db):
-    _seed()
-    laura = Usuario.objects.por_correo("laura.gomez@amerseguros.com")
-    laura.sede = "Sogamoso"
-    laura.save()
-
-    _seed()
-
-    laura.refresh_from_db()
-    assert laura.sede == "Duitama"
-
-
-def test_se_niega_a_correr_en_produccion(db, settings):
-    settings.DEBUG = False
-    settings.SETTINGS_MODULE = "config.settings.prod"
-
-    with pytest.raises(CommandError, match="producción"):
-        call_command("seed", stdout=StringIO())
-
-
-def test_admite_otra_contrasena(db):
-    call_command("seed", "--password", "OtraClave*2026", stdout=StringIO())
-
-    assert services.autenticar("carlos.rincon@amerseguros.com", "OtraClave*2026")
-
+from apps.usuarios.models import SesionToken
 
 # --- 4.8 purgar_sesiones ------------------------------------------------------
 
