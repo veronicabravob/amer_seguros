@@ -11,8 +11,8 @@ export type UsuarioSesion = {
   iniciales: string;
 };
 
-type LoginOut = {
-  token: string;
+/** El token viaja sólo en la cookie HttpOnly: el cuerpo trae únicamente al usuario. */
+export type LoginOut = {
   usuario: UsuarioSesion;
 };
 
@@ -32,7 +32,18 @@ export function logout(): Promise<{ mensaje: string }> {
   });
 }
 
-export function me(): Promise<UsuarioSesion> {
-  // Al arrancar la SPA no se sabe si hay sesión: un 401 aquí es la respuesta normal.
-  return pedir<UsuarioSesion>('/auth/me', { silenciarSinSesion: true });
+/**
+ * Consulta la sesión vigente.
+ *
+ * Por defecto un 401 se calla: al arrancar la SPA no se sabe si hay sesión y un 401 es la
+ * respuesta normal. Para revalidar una sesión que se creía viva se pasa
+ * `avisarSiNoHaySesion: true`, de modo que el 401 vacíe la sesión y lleve a /login.
+ */
+export function me(
+  opciones: { signal?: AbortSignal; avisarSiNoHaySesion?: boolean } = {},
+): Promise<UsuarioSesion> {
+  return pedir<UsuarioSesion>('/auth/me', {
+    signal: opciones.signal,
+    silenciarSinSesion: !opciones.avisarSiNoHaySesion,
+  });
 }
