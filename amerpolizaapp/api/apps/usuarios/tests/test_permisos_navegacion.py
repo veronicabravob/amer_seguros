@@ -22,9 +22,7 @@ def test_hu002_ca5_administrador_ve_todas_las_secciones():
     assert secciones_del_rol(Usuario.Rol.ADMINISTRADOR) == TODAS
 
 
-@pytest.mark.parametrize(
-    "rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION]
-)
+@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
 def test_hu002_ca5_los_demas_roles_no_ven_configuracion(rol):
     assert secciones_del_rol(rol) == SIN_CONFIGURACION
 
