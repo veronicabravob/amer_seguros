@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/layout/AppShell';
 import RutaProtegida from './components/auth/RutaProtegida';
+import RutaConPermiso from './components/auth/RutaConPermiso';
 import LoginPage from './pages/auth/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import PolizasListPage from './pages/polizas/PolizasListPage';
@@ -32,22 +33,27 @@ function App() {
 
       <Route element={<RutaProtegida />}>
         <Route element={<AppShell />}>
+          {/* HU-002: con sesión, la raíz y cualquier ruta desconocida llevan a /dashboard. */}
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<DashboardPage />} />
 
-          <Route path="polizas">
+          {/* Cada sección detrás de su permiso: sin él se responde "No tienes permiso". */}
+          <Route path="dashboard" element={<RutaConPermiso seccion="dashboard" />}>
+            <Route index element={<DashboardPage />} />
+          </Route>
+
+          <Route path="polizas" element={<RutaConPermiso seccion="polizas" />}>
             <Route index element={<PolizasListPage />} />
             <Route path="nueva" element={<PolizaCreatePage />} />
             <Route path=":id" element={<PolizaDetailPage />} />
           </Route>
 
-          <Route path="clientes">
+          <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
             <Route index element={<ClientesListPage />} />
             <Route path="nuevo" element={<ClienteFormPage />} />
             <Route path=":id" element={<ClienteDetailPage />} />
           </Route>
 
-          <Route path="configuracion">
+          <Route path="configuracion" element={<RutaConPermiso seccion="configuracion" />}>
             <Route index element={<ConfigPanelPage />} />
             <Route path="usuarios">
               <Route index element={<UsuariosListPage />} />
