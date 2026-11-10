@@ -6,9 +6,9 @@ import pytest
 from django.core.management import call_command
 
 from apps.catalogos import seed
-from apps.catalogos.models import Aseguradora
+from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
 from apps.catalogos.nit import normalizar_nit
-from apps.catalogos.seed import ASEGURADORAS
+from apps.catalogos.seed import ASEGURADORAS, RAMOS
 
 
 @pytest.fixture(autouse=True)
@@ -65,3 +65,55 @@ def test_sembrar_repone_los_datos_cambiados(db):
     allianz = Aseguradora.objects.get(nit="860.026.182-5")
     assert allianz.nombre == "Allianz Seguros"
     assert allianz.activa is True
+
+
+# --- ramos (HU-005 D12) -------------------------------------------------------------------
+
+
+def test_siembra_los_diez_ramos_del_prototipo(db):
+    salida = _seed()
+
+    assert Ramo.objects.filter(activo=True).count() == 10
+    assert "catalogos: ramos creados 10" in salida
+
+
+@pytest.mark.parametrize(("principal", "subramo", "nit", "mas", "iva"), RAMOS)
+def test_cada_ramo_tiene_su_principal_y_su_mas_n(db, principal, subramo, nit, mas, iva):
+    _seed()
+
+    ramo = Ramo.objects.get(ramo_principal=principal, subramo=subramo)
+    comisiones = list(ramo.comisiones.all())
+    assert comisiones[0].aseguradora.nit == nit
+    assert len(comisiones) - 1 == min(mas, 9)
+    assert ramo.calcular_iva_gastos is iva
+
+
+def test_los_ramos_no_se_duplican(db):
+    _seed()
+    total = ComisionRamo.objects.count()
+
+    salida = _seed()
+
+    assert Ramo.objects.count() == 10
+    assert ComisionRamo.objects.count() == total
+    assert "ramos creados 0 · actualizados 10" in salida
+
+
+def test_limpiar_borra_los_ramos_y_respeta_aseguradoras_con_ramos_propios(db, usuario_admin):
+    from apps.catalogos import services
+
+    _seed()
+    allianz = Aseguradora.objects.get(nit="860.026.182-5")
+    services.crear_ramo(
+        usuario_admin,
+        {
+            "ramo_principal": Ramo.Principal.SALUD,
+            "subramo": "Propio",
+            "comisiones": [{"aseguradora_id": allianz.pk, "pct": "10"}],
+        },
+    )
+
+    seed.limpiar(StringIO())
+
+    assert list(Ramo.objects.values_list("subramo", flat=True)) == ["Propio"]
+    assert list(Aseguradora.objects.all()) == [allianz]

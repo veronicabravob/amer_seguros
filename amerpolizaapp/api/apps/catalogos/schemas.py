@@ -45,3 +45,73 @@ class AseguradoraOut(Schema):
 
 class EstadoAseguradoraIn(Schema):
     activa: bool
+
+
+# --- ramos (HU-005) -----------------------------------------------------------------------
+
+
+class ComisionIn(Schema):
+    aseguradora_id: int
+    pct: Decimal
+    gastos_defecto: Decimal = Decimal("0.00")
+
+
+class RamoIn(Schema):
+    """`comisiones` reemplaza por completo las del ramo; el orden define la principal."""
+
+    ramo_principal: str = Field(max_length=40)
+    subramo: str = Field(max_length=120)
+    calcular_iva_gastos: bool = False
+    mostrar_mapa_oportunidad: bool = True
+    comisiones: list[ComisionIn] = []
+
+
+class ComisionOut(Schema):
+    aseguradora_id: int
+    aseguradora_nombre: str
+    aseguradora_pct_iva: Decimal
+    aseguradora_activa: bool
+    pct: Decimal
+    gastos_defecto: Decimal
+
+    @staticmethod
+    def resolve_aseguradora_nombre(obj):
+        return obj.aseguradora.nombre
+
+    @staticmethod
+    def resolve_aseguradora_pct_iva(obj):
+        return obj.aseguradora.pct_iva
+
+    @staticmethod
+    def resolve_aseguradora_activa(obj):
+        return obj.aseguradora.activa
+
+
+class RamoOut(Schema):
+    id: int
+    ramo_principal: str
+    subramo: str
+    calcular_iva_gastos: bool
+    mostrar_mapa_oportunidad: bool
+    activo: bool
+    creado_en: datetime
+    comisiones: list[ComisionOut]
+    aseguradora_principal: str | None
+    adicionales: int
+
+    @staticmethod
+    def resolve_comisiones(obj):
+        return list(obj.comisiones.all())
+
+    @staticmethod
+    def resolve_aseguradora_principal(obj):
+        comisiones = list(obj.comisiones.all())
+        return comisiones[0].aseguradora.nombre if comisiones else None
+
+    @staticmethod
+    def resolve_adicionales(obj):
+        return max(len(obj.comisiones.all()) - 1, 0)
+
+
+class EstadoRamoIn(Schema):
+    activo: bool
