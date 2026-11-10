@@ -39,6 +39,14 @@ Ruiz está inactiva a propósito: es la que permite probar el CA-3 de la HU-001.
 > Estas credenciales sólo valen para las bases de datos locales y de prueba. En cualquier
 > entorno real las cuentas las crea un administrador (HU-019) con contraseñas propias.
 
+## Sedes de demostración (HU-007)
+
+`apps/sedes/seed.py` siembra las tres sedes del prototipo con sus datos ya anonimizados:
+**Duitama** (principal; el prototipo la llama "Principal"), **Tunja** y **Sogamoso**. Se usa el
+nombre de la ciudad porque `Usuario.sede` guarda ese texto y el conteo de usuarios se calcula por
+nombre hasta que HU-019 lo convierta en llave foránea. Con las cuentas de arriba, Duitama cuenta
+3 usuarios, Tunja 1 y Sogamoso 0. La semilla de sedes corre antes que la de usuarios.
+
 ## Regla para adelante
 
 1. Ningún dato real de clientes entra al repositorio, ni en código, ni en fixtures, ni en capturas
