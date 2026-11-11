@@ -1,39 +1,151 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { sedes } from '../../data/mockData';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { erroresPorCampo } from '../../api/aseguradoras';
+import { listarSedes } from '../../api/sedes';
+import {
+  cambiarEstadoUsuario,
+  crearUsuario,
+  editarUsuario,
+  formularioDe,
+  obtenerUsuario,
+  PERFILES,
+  USUARIO_VACIO,
+  validarUsuario,
+  type Perfil,
+  type UsuarioFormulario,
+} from '../../api/usuarios';
+import { useConsulta } from '../../api/useConsulta';
 import Switch from '../../components/ui/Switch';
 
+type Campo = keyof UsuarioFormulario;
+
+/**
+ * HU-019 — alta y edición de una cuenta (`/configuracion/usuarios/nuevo[?id=N]`).
+ *
+ * El Administrador define la contraseña (design D2); en la edición es opcional. Activar y
+ * desactivar una cuenta existente es una acción aparte (CA-5, CA-6).
+ */
 export default function UsuarioFormPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const idTexto = params.get('id');
+  const id = idTexto !== null && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
+  const editando = id !== null;
+  const back = () => navigate('/configuracion/usuarios');
 
-  const [nombres, setNombres] = useState('');
-  const [apellidos, setApellidos] = useState('');
-  const [correo, setCorreo] = useState('');
-  const [celular, setCelular] = useState('');
-  const [genero, setGenero] = useState('Femenino');
-  const [nacimiento, setNacimiento] = useState('');
-
-  const [perfil, setPerfil] = useState('');
-  const [sede, setSede] = useState(sedes[0]?.name ?? '');
+  const [valores, setValores] = useState<UsuarioFormulario>(USUARIO_VACIO);
   const [activa, setActiva] = useState(true);
-  const [autoriza, setAutoriza] = useState(false);
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [autoPassword, setAutoPassword] = useState(true);
+  const sedes = useConsulta((signal) => listarSedes('', signal), []);
+  const carga = useConsulta((signal) => obtenerUsuario(id ?? 0, signal), [id], {
+    activa: editando,
+  });
 
-  function goBack() {
-    navigate('/configuracion/usuarios');
-  }
+  useEffect(() => {
+    if (carga.datos === null) return;
+    setValores(formularioDe(carga.datos));
+    setActiva(carga.datos.activo);
+  }, [carga.datos]);
 
-  function submit() {
-    navigate('/configuracion/usuarios');
+  const cambiar = (campo: Campo, valor: string) => {
+    setValores((v) => ({ ...v, [campo]: valor }));
+    setErrores((previos) => {
+      const siguientes = { ...previos };
+      delete siguientes[campo];
+      // La confirmación depende de la contraseña: cambiar una limpia el error de la otra.
+      if (campo === 'password') delete siguientes.password_confirmacion;
+      return siguientes;
+    });
+  };
+
+  const guardar = async () => {
+    setErrorGeneral(null);
+    const previos = validarUsuario(valores, { creando: !editando });
+    if (Object.keys(previos).length > 0) {
+      setErrores(previos);
+      return;
+    }
+    setEnviando(true);
+    try {
+      if (id !== null) await editarUsuario(id, valores);
+      else await crearUsuario(valores, activa);
+      back();
+    } catch (fallo) {
+      const porCampo = erroresPorCampo(fallo);
+      setErrores(porCampo);
+      if (Object.keys(porCampo).length === 0) {
+        setErrorGeneral(fallo instanceof Error ? fallo.message : 'No se pudo guardar');
+      }
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const alternarEstado = async () => {
+    if (id === null) return;
+    setErrorGeneral(null);
+    setEnviando(true);
+    try {
+      const actualizado = await cambiarEstadoUsuario(id, !activa);
+      setActiva(actualizado.activo);
+    } catch (fallo) {
+      setErrorGeneral(fallo instanceof Error ? fallo.message : 'No se pudo cambiar el estado');
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const error = (campo: Campo) =>
+    errores[campo] ? (
+      <span className="hint err" role="alert" data-testid={`error-${campo}`}>
+        {errores[campo]}
+      </span>
+    ) : null;
+
+  const input = (
+    campo: Campo,
+    etiqueta: string,
+    placeholder: string,
+    opciones: { req?: boolean; tipo?: string } = {},
+  ) => (
+    <div className="field" key={campo}>
+      <label className="lbl" htmlFor={`usr-${campo}`}>
+        {etiqueta} {opciones.req && <span className="req">*</span>}
+      </label>
+      <input
+        id={`usr-${campo}`}
+        className={`inp${errores[campo] ? ' err' : ''}`}
+        type={opciones.tipo ?? 'text'}
+        placeholder={placeholder}
+        value={valores[campo]}
+        onChange={(e) => cambiar(campo, e.target.value)}
+        aria-invalid={errores[campo] ? true : undefined}
+        autoComplete={opciones.tipo === 'password' ? 'new-password' : 'off'}
+        data-testid={`campo-${campo}`}
+      />
+      {error(campo)}
+    </div>
+  );
+
+  if (editando && carga.error !== null) {
+    return (
+      <>
+        <div className="det-back" onClick={back}>
+          Volver a usuarios
+        </div>
+        <div className="card empty" data-testid="usuario-error">
+          {carga.error.message}
+        </div>
+      </>
+    );
   }
 
   return (
     <>
-      <div className="det-back" onClick={goBack}>
+      <div className="det-back" onClick={back}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M19 12H5M12 19l-7-7 7-7" />
         </svg>
@@ -42,19 +154,47 @@ export default function UsuarioFormPage() {
 
       <div className="cf-bar">
         <div>
-          <div className="h1" style={{ fontSize: 19 }}>Nuevo usuario</div>
-          <div className="psub" style={{ marginTop: 2 }}>Crea una cuenta de acceso para el equipo</div>
+          <div className="h1" style={{ fontSize: 19 }}>
+            {editando ? 'Editar usuario' : 'Nuevo usuario'}
+          </div>
+          <div className="psub" style={{ marginTop: 2 }} data-testid="usuario-subtitulo">
+            {editando
+              ? `Cuenta ${activa ? 'activa' : 'inactiva'} · datos, perfil y acceso`
+              : 'Crea una cuenta de acceso para el equipo'}
+          </div>
         </div>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-gh" type="button" onClick={goBack}>Cancelar</button>
-        <button className="btn btn-gh" type="button">Guardar borrador</button>
-        <button className="btn btn-pri" type="button" onClick={submit}>
+        <button className="btn btn-gh" type="button" onClick={back}>Cancelar</button>
+        {editando && (
+          <button
+            className="btn"
+            type="button"
+            onClick={alternarEstado}
+            disabled={enviando || carga.cargando}
+            data-testid="btn-estado-usuario"
+          >
+            {activa ? 'Desactivar' : 'Activar'}
+          </button>
+        )}
+        <button
+          className="btn btn-pri"
+          type="button"
+          onClick={guardar}
+          disabled={enviando || (editando && carga.cargando)}
+          data-testid="btn-guardar-usuario"
+        >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
             <path d="M20 6L9 17l-5-5" />
           </svg>
-          Crear usuario
+          {editando ? 'Guardar cambios' : 'Crear usuario'}
         </button>
       </div>
+
+      {errorGeneral !== null && (
+        <div className="login-err" role="alert" data-testid="usuario-error">
+          {errorGeneral}
+        </div>
+      )}
 
       <div className="cf-grid">
         <div className="card fsec">
@@ -67,39 +207,14 @@ export default function UsuarioFormPage() {
             </div>
             <div>
               <div className="fsec-t">Datos principales</div>
-              <div className="fsec-d">Identificación de la persona</div>
+              <div className="fsec-d">Identificación y contacto de la persona</div>
             </div>
           </div>
           <div className="fsec-b">
             <div className="fgrid">
-              <div className="field">
-                <label className="lbl">Nombres <span className="req">*</span></label>
-                <input className="inp" placeholder="Nombres" value={nombres} onChange={(e) => setNombres(e.target.value)} />
-              </div>
-              <div className="field">
-                <label className="lbl">Apellidos <span className="req">*</span></label>
-                <input className="inp" placeholder="Apellidos" value={apellidos} onChange={(e) => setApellidos(e.target.value)} />
-              </div>
-              <div className="field">
-                <label className="lbl">Correo <span className="req">*</span></label>
-                <input className="inp" placeholder="correo@amerseguros.com" value={correo} onChange={(e) => setCorreo(e.target.value)} />
-              </div>
-              <div className="field">
-                <label className="lbl">Celular</label>
-                <input className="inp" placeholder="+57" value={celular} onChange={(e) => setCelular(e.target.value)} />
-              </div>
-              <div className="field">
-                <label className="lbl">Género</label>
-                <select className="inp" value={genero} onChange={(e) => setGenero(e.target.value)}>
-                  <option>Femenino</option>
-                  <option>Masculino</option>
-                  <option>Otro</option>
-                </select>
-              </div>
-              <div className="field">
-                <label className="lbl">Fecha de nacimiento</label>
-                <input className="inp" type="date" value={nacimiento} onChange={(e) => setNacimiento(e.target.value)} />
-              </div>
+              {input('nombre', 'Nombre completo', 'Nombres y apellidos', { req: true })}
+              {input('correo', 'Correo', 'correo@amerseguros.com', { req: true, tipo: 'email' })}
+              {input('telefono', 'Celular', '+57')}
             </div>
           </div>
         </div>
@@ -120,32 +235,50 @@ export default function UsuarioFormPage() {
           <div className="fsec-b">
             <div className="fgrid">
               <div className="field">
-                <label className="lbl">Perfil <span className="req">*</span></label>
-                <select className="inp" value={perfil} onChange={(e) => setPerfil(e.target.value)}>
+                <label className="lbl" htmlFor="usr-rol">Perfil <span className="req">*</span></label>
+                <select
+                  id="usr-rol"
+                  className={`inp${errores.rol ? ' err' : ''}`}
+                  value={valores.rol}
+                  onChange={(e) => cambiar('rol', e.target.value as Perfil | '')}
+                  aria-invalid={errores.rol ? true : undefined}
+                  data-testid="campo-rol"
+                >
                   <option value="">Seleccionar…</option>
-                  <option>Administrador</option>
-                  <option>Asesor comercial</option>
-                  <option>Cobros</option>
-                  <option>Recepción</option>
-                </select>
-              </div>
-              <div className="field">
-                <label className="lbl">Sede <span className="req">*</span></label>
-                <select className="inp" value={sede} onChange={(e) => setSede(e.target.value)}>
-                  {sedes.map((s) => (
-                    <option key={s.name}>{s.name}</option>
+                  {PERFILES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
                   ))}
                 </select>
+                {error('rol')}
+              </div>
+              <div className="field">
+                <label className="lbl" htmlFor="usr-sede_id">Sede <span className="req">*</span></label>
+                <select
+                  id="usr-sede_id"
+                  className={`inp${errores.sede_id ? ' err' : ''}`}
+                  value={valores.sede_id}
+                  onChange={(e) => cambiar('sede_id', e.target.value)}
+                  aria-invalid={errores.sede_id ? true : undefined}
+                  data-testid="campo-sede_id"
+                >
+                  <option value="">Seleccionar…</option>
+                  {(sedes.datos ?? []).map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.nombre}
+                    </option>
+                  ))}
+                </select>
+                {error('sede_id')}
               </div>
             </div>
-            <div className="trow" style={{ marginTop: 6 }}>
-              <span className="trow-l">Cuenta activa</span>
-              <Switch on={activa} onToggle={() => setActiva((v) => !v)} />
-            </div>
-            <div className="trow" style={{ borderBottom: 'none' }}>
-              <span className="trow-l">Autoriza tratamiento de datos</span>
-              <Switch on={autoriza} onToggle={() => setAutoriza((v) => !v)} />
-            </div>
+            {!editando && (
+              <div className="trow" style={{ marginTop: 6, borderBottom: 'none' }}>
+                <span className="trow-l">Cuenta activa</span>
+                <Switch on={activa} onToggle={() => setActiva((v) => !v)} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -159,42 +292,22 @@ export default function UsuarioFormPage() {
             </div>
             <div>
               <div className="fsec-t">Autenticación</div>
-              <div className="fsec-d">Credenciales de ingreso</div>
+              <div className="fsec-d">
+                {editando
+                  ? 'Deja la contraseña vacía para conservar la actual'
+                  : 'Mínimo 8 caracteres, con letras y números'}
+              </div>
             </div>
           </div>
           <div className="fsec-b">
             <div className="fgrid">
-              <div className="field">
-                <label className="lbl">Nombre de usuario <span className="req">*</span></label>
-                <input className="inp" placeholder="usuario" value={username} onChange={(e) => setUsername(e.target.value)} />
-              </div>
+              {input('nombre_usuario', 'Nombre de usuario', 'usuario', { req: true })}
               <div className="field" />
-              <div className="field">
-                <label className="lbl">Contraseña {!autoPassword && <span className="req">*</span>}</label>
-                <input
-                  className="inp"
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={autoPassword}
-                />
-              </div>
-              <div className="field">
-                <label className="lbl">Confirmar contraseña {!autoPassword && <span className="req">*</span>}</label>
-                <input
-                  className="inp"
-                  type="password"
-                  placeholder="••••••••"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  disabled={autoPassword}
-                />
-              </div>
-            </div>
-            <div className="trow" style={{ borderBottom: 'none', marginTop: 4 }}>
-              <span className="trow-l">Generar contraseña automáticamente y enviar por correo</span>
-              <Switch on={autoPassword} onToggle={() => setAutoPassword((v) => !v)} />
+              {input('password', 'Contraseña', '••••••••', { req: !editando, tipo: 'password' })}
+              {input('password_confirmacion', 'Confirmar contraseña', '••••••••', {
+                req: !editando,
+                tipo: 'password',
+              })}
             </div>
           </div>
         </div>
