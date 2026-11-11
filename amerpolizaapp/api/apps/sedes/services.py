@@ -7,7 +7,7 @@
 
 from django.db import transaction
 from django.db.models import Count, IntegerField, OuterRef, QuerySet, Subquery, Value
-from django.db.models.functions import Coalesce, Lower
+from django.db.models.functions import Coalesce
 
 from apps.core.busqueda import buscar, normalizar
 from apps.core.excepciones import ReglaDeNegocio
@@ -22,26 +22,22 @@ CAMPOS_EDITABLES = ("nombre", "correo", "telefono", "direccion", "ciudad")
 
 # --- conteo de usuarios (D3) ---------------------------------------------------------------
 #
-# Mientras `Usuario.sede` sea texto, un usuario pertenece a la sede cuyo nombre coincide sin
-# distinguir mayúsculas. HU-019 lo convertirá en ForeignKey: entonces estas dos funciones
-# pasan a `sede.usuarios.count()` / `Count("usuarios")` y nada más cambia.
-
-
-def _usuarios_de(nombre: str) -> QuerySet:
-    return Usuario.objects.filter(sede__iexact=nombre)
+# Desde HU-019 `Usuario.sede` es llave foránea: el conteo y el borrado protegido usan la
+# relación, y renombrar una sede ya no toca a los usuarios.
 
 
 def contar_usuarios(sede: Sede) -> int:
-    """Usuarios asignados a la sede (calculado, nunca almacenado)."""
-    return _usuarios_de(sede.nombre).count()
+    """Usuarios asignados a la sede, activos o no (calculado, nunca almacenado)."""
+    return Usuario.objects.filter(sede=sede).count()
 
 
 def _anotar_usuarios(queryset: QuerySet) -> QuerySet:
+    # Subconsulta y no `Count` con JOIN: así el conteo no se multiplica si el queryset ya
+    # trae otras uniones.
     conteo = (
-        Usuario.objects.annotate(sede_minusculas=Lower("sede"))
-        .filter(sede_minusculas=Lower(OuterRef("nombre")))
+        Usuario.objects.filter(sede=OuterRef("pk"))
         .order_by()
-        .values("sede_minusculas")
+        .values("sede")
         .annotate(total=Count("pk"))
         .values("total")
     )
@@ -108,7 +104,6 @@ def editar_sede(usuario, sede_id: int, datos: dict) -> Sede:
             "es_principal",
         )
 
-    nombre_anterior = sede.nombre
     antes = {campo: getattr(sede, campo) for campo in CAMPOS_EDITABLES}
     for campo in CAMPOS_EDITABLES:
         setattr(sede, campo, datos.get(campo, ""))
@@ -116,10 +111,6 @@ def editar_sede(usuario, sede_id: int, datos: dict) -> Sede:
     if quiere_principal:
         _quitar_principal(excepto_id=sede.pk)
     guardar(sede, usuario)
-
-    if sede.nombre != nombre_anterior:
-        # D3: mientras Usuario.sede sea texto, el renombre se propaga para no perder el conteo.
-        _usuarios_de(nombre_anterior).update(sede=sede.nombre)
 
     registrar_evento(
         usuario,

@@ -9,6 +9,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from apps.core.management.commands import seed as comando_seed
+from apps.sedes.models import Sede
 from apps.usuarios import services
 from apps.usuarios.models import IntentoIngreso, Usuario
 from apps.usuarios.seed import PASSWORD_DEMO
@@ -68,13 +69,13 @@ def test_ejecutarlo_dos_veces_no_duplica_usuarios(db):
 def test_la_segunda_ejecucion_repone_los_datos_cambiados(db):
     _seed()
     laura = Usuario.objects.por_correo("laura.gomez@amerseguros.com")
-    laura.sede = "Sogamoso"
+    laura.sede = Sede.objects.get(nombre="Sogamoso")
     laura.save()
 
     _seed()
 
     laura.refresh_from_db()
-    assert laura.sede == "Duitama"
+    assert laura.sede.nombre == "Duitama"
 
 
 def test_no_sobrescribe_la_contrasena_de_una_cuenta_existente(db):

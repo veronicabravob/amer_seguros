@@ -17,6 +17,8 @@ import json
 import pytest
 from django.test import Client
 
+from apps.core.busqueda import normalizar
+from apps.sedes.models import Sede
 from apps.usuarios.models import Usuario
 
 PASSWORD = "Amer2026*demo"
@@ -49,12 +51,49 @@ class ClienteApi(Client):
         return super().delete(path, data, content_type=content_type, **extra)
 
 
+def sede_por_nombre(sede):
+    """`Sede` tal cual, o la sede existente con ese nombre (sin mayúsculas ni acentos).
+
+    Si no existe ninguna sede con ese nombre devuelve `None`: las fixtures no crean sedes por
+    su cuenta para no alterar las pruebas de HU-007 (la primera sede creada queda principal).
+    """
+    if sede is None or isinstance(sede, Sede):
+        return sede
+    return Sede.objects.filter(nombre_normalizado=normalizar(sede)).first()
+
+
+@pytest.fixture
+def crear_sede(db):
+    """Fábrica de sedes: `crear_sede("Tunja")` devuelve la existente o crea una mínima.
+
+    La primera sede que se crea queda principal (RN-1 de HU-007).
+    """
+
+    def _crear(nombre="Duitama", **extra):
+        existente = sede_por_nombre(nombre)
+        if existente is not None:
+            return existente
+        datos = {
+            "correo": f"{normalizar(nombre).replace(' ', '')}@amerseguros.com",
+            "telefono": "+57 (608) 700 1000",
+            "direccion": "Cra 1 # 2-3",
+            "ciudad": nombre,
+            "es_principal": not Sede.objects.exists(),
+            **extra,
+        }
+        return Sede.objects.create(nombre=nombre, **datos)
+
+    return _crear
+
+
 @pytest.fixture
 def crear_usuario(db):
+    """Fábrica de usuarios. `sede` admite una `Sede` o su nombre (ver `sede_por_nombre`)."""
+
     def _crear(correo="laura.gomez@amerseguros.com", password=PASSWORD, **extra):
         extra.setdefault("nombre", "Laura Gómez")
         extra.setdefault("rol", Usuario.Rol.ADMINISTRADOR)
-        extra.setdefault("sede", "Duitama")
+        extra["sede"] = sede_por_nombre(extra.get("sede", "Duitama"))
         extra.setdefault("estado", Usuario.Estado.ACTIVO)
         return Usuario.objects.create_user(correo=correo, password=password, **extra)
 

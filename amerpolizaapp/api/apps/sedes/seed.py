@@ -1,11 +1,10 @@
 """Semilla de sedes: las tres oficinas del prototipo (`app/src/data/mockData.ts`).
 
 Datos ya anonimizados (direcciones y teléfonos ficticios, ver `docs/DATOS.md`). La sede que el
-prototipo llama "Principal" se registra con el nombre de su ciudad, **Duitama**, porque es el
-texto que llevan los usuarios de demostración en `Usuario.sede` y el conteo de usuarios se
-calcula por nombre mientras HU-019 no lo convierta en llave foránea (design D3).
+prototipo llama "Principal" se registra con el nombre de su ciudad, **Duitama**.
 
-Corre antes que la semilla de usuarios (`ORDEN_APPS`).
+Corre antes que la semilla de usuarios (`ORDEN_APPS`): desde HU-019 `Usuario.sede` es llave
+foránea y la semilla de usuarios busca aquí su sede por nombre.
 """
 
 from apps.sedes.models import Sede
@@ -57,6 +56,12 @@ def sembrar(stdout) -> None:
 
 
 def limpiar(stdout) -> None:
-    """Borra las sedes de demostración."""
-    borradas, _ = Sede.objects.filter(nombre__in=[s["nombre"] for s in SEDES]).delete()
+    """Borra las sedes de demostración que ya no tienen usuarios.
+
+    Corre después de `usuarios.limpiar` (orden inverso). Una sede que conserva cuentas creadas
+    desde la aplicación no se borra: `Usuario.sede` la protege (HU-019 D4).
+    """
+    borradas, _ = Sede.objects.filter(
+        nombre__in=[s["nombre"] for s in SEDES], usuarios_asignados__isnull=True
+    ).delete()
     stdout.write(f"sedes: registros borrados {borradas}")

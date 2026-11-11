@@ -2,7 +2,7 @@
 
 ### Requirement: Bloqueo de cuenta inactiva
 
-El sistema DEBE negar el ingreso a una cuenta en estado `Inactivo` aunque las credenciales sean
+El sistema DEBE (MUST) negar el ingreso a una cuenta en estado `Inactivo` aunque las credenciales sean
 correctas, respondiendo con el mensaje "Tu cuenta está inactiva, contacta al administrador", y NO
 DEBE emitir token.
 
