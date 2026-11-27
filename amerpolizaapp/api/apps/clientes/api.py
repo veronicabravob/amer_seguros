@@ -147,7 +147,7 @@ def obtener(request, cliente_id: int):
 )
 @requiere_permiso("clientes.ver")
 def polizas(request, cliente_id: int):
-    return services.polizas_del_cliente(services.obtener_cliente(cliente_id))
+    return services.polizas_del_cliente(services.obtener_cliente(cliente_id), request.auth)
 
 
 @router.get(

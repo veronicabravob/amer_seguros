@@ -2,10 +2,10 @@
 
 Puntos de extensión para pólizas (design D3 de hu-008)
 -----------------------------------------------------
-Las pólizas llegan con E4/E5. Mientras tanto, todo lo que dependa de ellas pasa por las
-funciones de la sección "pólizas del cliente", que hoy devuelven 0 o vacío. Cuando exista
-`Poliza`, sólo cambia el cuerpo de esas funciones (pólizas donde el cliente es tomador **o**
-asegurado); el resto del módulo, el API y la pantalla no se enteran.
+Todo lo que depende de las pólizas pasa por las funciones de la sección "pólizas del cliente"
+(pólizas donde el cliente es tomador **o** asegurado). Desde HU-012 (design D6) consultan el
+modelo `apps.polizas.models.Poliza` (sólo el modelo: los servicios de pólizas importan este
+módulo, no al revés).
 """
 
 import math
@@ -13,13 +13,15 @@ from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, IntegerField, Q, QuerySet, Value
+from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.core.busqueda import buscar, normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
+from apps.polizas.models import Poliza
 
 from .documentos import MENSAJE_OBLIGATORIO, normalizar_documento
 from .models import Cliente, documento_para_buscar
@@ -32,16 +34,27 @@ TAM_MAXIMO = 100
 
 
 def contar_polizas(cliente: Cliente) -> int:
-    """Pólizas asociadas al cliente (tomador o asegurado). Hoy 0: no existen pólizas."""
-    return 0
+    """Pólizas asociadas al cliente (tomador o asegurado), en cualquier estado."""
+    return Poliza.objects.de_cliente(cliente).count()
 
 
 def anotar_conteo_polizas(queryset: QuerySet) -> QuerySet:
     """Anota `polizas` en cada cliente en la misma consulta (RN-1 de HU-008, sin N+1).
 
-    Hoy `Value(0)`; con E4/E5 pasa a una `Subquery` con `Count` sobre las pólizas.
+    Subconsulta y no `Count` con JOIN: una póliza donde el cliente es tomador y asegurado a la
+    vez cuenta una sola vez.
     """
-    return queryset.annotate(polizas=Value(0, output_field=IntegerField()))
+    conteo = (
+        Poliza.objects.filter(Q(cliente=OuterRef("pk")) | Q(asegurado=OuterRef("pk")))
+        .order_by()
+        .annotate(uno=Value(1))
+        .values("uno")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return queryset.annotate(
+        polizas=Coalesce(Subquery(conteo, output_field=IntegerField()), Value(0))
+    )
 
 
 # --- consultas ------------------------------------------------------------------------------
@@ -411,13 +424,33 @@ def obtener_cliente(cliente_id: int) -> Cliente:
     return anotar_conteo_polizas(_base()).get(pk=cliente_id)
 
 
-def polizas_del_cliente(cliente: Cliente) -> list[dict]:
+def polizas_del_cliente(cliente: Cliente, usuario=None) -> list[dict]:
     """Pólizas donde el cliente es tomador **o** asegurado (HU-010 RN-1, design D2).
 
-    Punto de extensión: hoy `[]` porque no existen pólizas. Con E4/E5 devuelve, más recientes
-    primero, `{id, numero, ramo, aseguradora, prima, estado}` (contrato `PolizaClienteOut`).
+    Más recientes primero, con el contrato `PolizaClienteOut`: `prima` es la prima anual con
+    IVA y `estado`, el estado de vigencia calculado hoy (HU-012 design D6). Con `usuario`, sólo
+    las que ese usuario puede abrir (alcance por sede de HU-012 D4).
     """
-    return []
+    from apps.polizas import services as polizas
+
+    dia = polizas.hoy()
+    base = Poliza.objects.all() if usuario is None else polizas.polizas_visibles(usuario)
+    consulta = (
+        base.de_cliente(cliente)
+        .select_related("ramo", "aseguradora")
+        .order_by("-fecha_expedicion", "-id")
+    )
+    return [
+        {
+            "id": p.pk,
+            "numero": p.numero,
+            "ramo": polizas.nombre_ramo(p.ramo),
+            "aseguradora": p.aseguradora.nombre,
+            "prima": p.prima_total,
+            "estado": polizas.vigencia.calcular(p, dia).estado,
+        }
+        for p in consulta
+    ]
 
 
 def actividad_del_cliente(cliente: Cliente, limite: int = LIMITE_ACTIVIDAD) -> list[Bitacora]:
@@ -473,19 +506,13 @@ TRANSICIONES = {
 
 
 def contar_polizas_emitidas(cliente: Cliente) -> int:
-    """Pólizas emitidas del cliente (tomador o asegurado), en cualquier estado (CA-2).
-
-    Punto de extensión: hoy 0 porque no existen pólizas; lo implementa E4/E5.
-    """
-    return 0
+    """Pólizas emitidas del cliente (tomador o asegurado), en cualquier estado (CA-2)."""
+    return contar_polizas(cliente)
 
 
 def contar_polizas_vigentes(cliente: Cliente) -> int:
-    """Pólizas vigentes del cliente (CA-4), con la definición de vigencia de HU-012 RN-1.
-
-    Punto de extensión: hoy 0 porque no existen pólizas; lo implementa E4/E5.
-    """
-    return 0
+    """Pólizas en vigor del cliente (CA-4): `estado = Vigente` y no vencidas (HU-012 RN-1)."""
+    return Poliza.objects.de_cliente(cliente).en_vigor().count()
 
 
 def _plural(n: int, singular: str, plural: str) -> str:

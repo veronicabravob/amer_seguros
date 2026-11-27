@@ -1,0 +1,343 @@
+/** HU-012 — listado de pólizas conectado al API. */
+
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState, type ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as api from '../../api/polizas';
+import { SearchContext } from '../../context/useGlobalSearch';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
+import PolizasListPage from './PolizasListPage';
+
+vi.mock('../../api/polizas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/polizas')>()),
+  listarPolizas: vi.fn(),
+}));
+
+function filaPoliza(id: number, extra: Partial<api.PolizaFila> = {}): api.PolizaFila {
+  return {
+    id,
+    numero: `POL-${id}`,
+    tipo: 'Individual',
+    riesgo: 'Placa KLM-482',
+    cliente_id: 10 + id,
+    cliente: `Cliente ${id} SAS`,
+    documento: '900.611.470-2',
+    aseguradora_id: 1,
+    aseguradora: 'Allianz Seguros',
+    ramo_id: 2,
+    ramo: 'Autos/Vehículos · Livianos',
+    prima_total: '14880000.00',
+    fecha_inicio: '2025-02-01',
+    fecha_fin: '2027-02-01',
+    estado: 'Vigente',
+    estado_vigencia: 'Vigente',
+    dias_restantes: 245,
+    avance: 52,
+    etiqueta_dias: '245 días restantes',
+    nueva: false,
+    renovacion: false,
+    asesor: 'Laura Gómez',
+    ...extra,
+  };
+}
+
+function pagina(resultados: api.PolizaFila[], extra: Partial<api.PaginaPolizas> = {}): api.PaginaPolizas {
+  return {
+    resultados,
+    total: resultados.length,
+    total_agencia: 12,
+    pagina: 1,
+    tam: 25,
+    paginas: 1,
+    conteos: { todas: 12, vigente: 7, por_vencer: 3, vencida: 2, nueva: 3 },
+    aseguradoras: [
+      { id: 1, nombre: 'Allianz Seguros' },
+      { id: 3, nombre: 'Berkley International Seguros' },
+    ],
+    ramos: [
+      { id: 2, nombre: 'Autos/Vehículos · Livianos' },
+      { id: 4, nombre: 'Cumplimiento' },
+    ],
+    ...extra,
+  };
+}
+
+function Detalle() {
+  const { state } = useLocation();
+  return (
+    <div>
+      detalle {useParams().id} desde {(state as { desde?: string } | null)?.desde}
+    </div>
+  );
+}
+
+function UbicacionActual() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="ubicacion">{pathname + search}</div>;
+}
+
+let fijarBusqueda: (valor: string) => void = () => {};
+
+function ConBusqueda({ children }: { children: ReactNode }) {
+  const [search, setSearch] = useState('');
+  fijarBusqueda = setSearch;
+  return <SearchContext.Provider value={{ search, setSearch }}>{children}</SearchContext.Provider>;
+}
+
+function montar(rol = 'Asesor comercial', ruta = '/polizas') {
+  return render(
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <ConBusqueda>
+        <MemoryRouter initialEntries={[ruta]}>
+          <Routes>
+            <Route
+              path="/polizas"
+              element={
+                <>
+                  <PolizasListPage />
+                  <UbicacionActual />
+                </>
+              }
+            />
+            <Route path="/polizas/:id" element={<Detalle />} />
+          </Routes>
+        </MemoryRouter>
+      </ConBusqueda>
+    </ConSesion>,
+  );
+}
+
+const ultimaLlamada = () => vi.mocked(api.listarPolizas).mock.calls.at(-1)?.[0];
+
+beforeEach(() => {
+  vi.mocked(api.listarPolizas)
+    .mockReset()
+    .mockResolvedValue(
+      pagina([
+        filaPoliza(1, { numero: '994-0024-14', nueva: true }),
+        filaPoliza(2, {
+          numero: '100-0575-31',
+          estado_vigencia: 'Por vencer',
+          dias_restantes: 12,
+          avance: 96,
+          etiqueta_dias: 'Vence en 12 días',
+          renovacion: true,
+        }),
+        filaPoliza(3, {
+          numero: 'AUT-4451-08',
+          estado_vigencia: 'Vencida',
+          dias_restantes: -26,
+          avance: 100,
+          etiqueta_dias: 'Vencida hace 26 días',
+        }),
+      ]),
+    );
+});
+
+describe('HU-012 · listado de pólizas', () => {
+  it('CA-1 · cada fila muestra estado, barra de avance y días', async () => {
+    montar();
+    const filas = await screen.findAllByTestId('poliza-fila');
+    expect(filas).toHaveLength(3);
+    expect(within(filas[1]).getByTestId('poliza-estado')).toHaveTextContent('Por vencer');
+    expect(within(filas[1]).getByTestId('poliza-estado')).toHaveClass('st-vencer');
+    expect(within(filas[1]).getByTestId('poliza-dias')).toHaveTextContent('Vence en 12 días');
+    expect(within(filas[1]).getByTestId('poliza-avance')).toHaveAttribute('aria-valuenow', '96');
+    expect(within(filas[2]).getByTestId('poliza-estado')).toHaveClass('st-vencida');
+    expect(within(filas[0]).getByText('$ 14.880.000')).toBeInTheDocument();
+    expect(within(filas[0]).getByText('01 Feb 2025 → 01 Feb 2027')).toBeInTheDocument();
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('3 de 12 pólizas');
+  });
+
+  it('CA-2 · el chip "Por vencer" filtra en el API y queda en la URL', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.getByTestId('chip-por_vencer')).toHaveTextContent('Por vencer3');
+
+    await usuario.click(screen.getByTestId('chip-por_vencer'));
+
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: 'por_vencer', pagina: 1 }));
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=por_vencer');
+    expect(screen.getByTestId('chip-por_vencer')).toHaveClass('on');
+  });
+
+  it('CA-3 · aseguradora y ramo se combinan con el chip activo', async () => {
+    const usuario = userEvent.setup();
+    montar('Asesor comercial', '/polizas?estado=vigente');
+    await screen.findAllByTestId('poliza-fila');
+
+    await usuario.selectOptions(screen.getByTestId('poliza-filtro-aseguradora'), '3');
+    await usuario.selectOptions(screen.getByTestId('poliza-filtro-ramo'), '4');
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toMatchObject({ estado: 'vigente', aseguradora: 3, ramo: 4 }),
+    );
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('estado=vigente&aseguradora=3&ramo=4');
+  });
+
+  it('CA-4 · la vista de tarjetas conserva filtros y búsqueda', async () => {
+    const usuario = userEvent.setup();
+    montar('Asesor comercial', '/polizas?estado=vencida');
+    await screen.findAllByTestId('poliza-fila');
+    act(() => fijarBusqueda('andina'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ q: 'andina' }));
+    const llamadas = vi.mocked(api.listarPolizas).mock.calls.length;
+
+    await usuario.click(screen.getByTestId('vista-tarjetas'));
+
+    const tarjetas = await screen.findAllByTestId('poliza-tarjeta');
+    expect(tarjetas).toHaveLength(3);
+    expect(within(tarjetas[0]).getByTestId('poliza-numero')).toHaveTextContent('994-0024-14');
+    expect(within(tarjetas[0]).getByTestId('poliza-cliente')).toHaveTextContent('Cliente 1 SAS');
+    expect(within(tarjetas[0]).getByTestId('poliza-aseguradora')).toHaveTextContent('Allianz Seguros');
+    expect(within(tarjetas[0]).getByTestId('poliza-ramo')).toHaveTextContent('Autos/Vehículos · Livianos');
+    expect(within(tarjetas[0]).getByTestId('poliza-prima')).toHaveTextContent('$ 14.880.000');
+    expect(within(tarjetas[0]).getByTestId('poliza-vence')).toHaveTextContent('01 Feb 2027');
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('estado=vencida&vista=tarjetas');
+    // Cambiar de vista no vuelve a consultar: los filtros y la búsqueda siguen iguales.
+    expect(vi.mocked(api.listarPolizas).mock.calls.length).toBe(llamadas);
+    expect(screen.queryByTestId('poliza-fila')).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByTestId('vista-tabla'));
+    expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
+  });
+
+  it('CA-5 · etiquetas NUEVA y RENOV', async () => {
+    montar();
+    const filas = await screen.findAllByTestId('poliza-fila');
+    expect(within(filas[0]).getByTestId('poliza-tag-nueva')).toHaveTextContent('NUEVA');
+    expect(within(filas[0]).queryByTestId('poliza-tag-renov')).not.toBeInTheDocument();
+    expect(within(filas[1]).getByTestId('poliza-tag-renov')).toHaveTextContent('RENOV');
+    expect(within(filas[2]).queryByTestId('poliza-tag-nueva')).not.toBeInTheDocument();
+  });
+
+  it('CA-6 · la casilla no navega y la fila abre el detalle con los filtros', async () => {
+    const usuario = userEvent.setup();
+    montar('Asesor comercial', '/polizas?estado=vigente');
+    const filas = await screen.findAllByTestId('poliza-fila');
+
+    await usuario.click(within(filas[0]).getByTestId('poliza-casilla'));
+    expect(within(filas[0]).getByTestId('poliza-casilla')).toBeChecked();
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('1 seleccionadas');
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=vigente');
+
+    await usuario.click(filas[1]);
+    expect(await screen.findByText('detalle 2 desde ?estado=vigente')).toBeInTheDocument();
+  });
+
+  it('CA-6 · una tarjeta y el botón de ver también abren el detalle', async () => {
+    const usuario = userEvent.setup();
+    montar('Asesor comercial', '/polizas?vista=tarjetas');
+    const tarjetas = await screen.findAllByTestId('poliza-tarjeta');
+    await usuario.click(tarjetas[2]);
+    expect(await screen.findByText(/detalle 3/)).toBeInTheDocument();
+  });
+
+  it('CA-6 · el botón de ver de la fila abre el detalle', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    await usuario.click(screen.getByRole('button', { name: 'Ver la póliza AUT-4451-08' }));
+    expect(await screen.findByText(/detalle 3/)).toBeInTheDocument();
+  });
+
+  it('CA-7 · estado vacío con "Limpiar filtros"', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarPolizas).mockResolvedValueOnce(pagina([], { total: 0 }));
+    montar('Asesor comercial', '/polizas?estado=nueva&aseguradora=3&ramo=4');
+
+    const vacio = await screen.findByTestId('polizas-vacio');
+    expect(vacio).toHaveTextContent('Ninguna póliza cumple los filtros');
+    await usuario.click(screen.getByTestId('btn-limpiar-filtros'));
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toMatchObject({ estado: 'todas', aseguradora: null, ramo: null }),
+    );
+    expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent(/^\/polizas$/);
+  });
+
+  it('sin filtros y sin pólizas no ofrece limpiar', async () => {
+    vi.mocked(api.listarPolizas).mockResolvedValueOnce(pagina([], { total: 0, total_agencia: 0 }));
+    montar();
+    expect(await screen.findByTestId('polizas-vacio')).toHaveTextContent('No hay pólizas para mostrar');
+    expect(screen.queryByTestId('btn-limpiar-filtros')).not.toBeInTheDocument();
+  });
+
+  it('RN-4 · paginación del lado del servidor y vuelta a la página 1 al buscar', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarPolizas).mockResolvedValue(
+      pagina([filaPoliza(1)], { total: 30, paginas: 2, pagina: 1 }),
+    );
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.getByText('Mostrando 1 de 30 pólizas')).toBeInTheDocument();
+
+    await usuario.click(screen.getByTestId('polizas-pagina-siguiente'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ pagina: 2 }));
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('pagina=2');
+
+    act(() => fijarBusqueda('cerros'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ q: 'cerros', pagina: 1 }));
+  });
+
+  it('error del API con reintento', async () => {
+    const usuario = userEvent.setup();
+    const { ApiError } = await import('../../api/client');
+    vi.mocked(api.listarPolizas).mockRejectedValueOnce(new ApiError(500, { mensaje: 'Falló el servidor' }));
+    montar();
+    expect(await screen.findByTestId('polizas-error')).toHaveTextContent('Falló el servidor');
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
+  });
+
+  it('HU-020 · "Crear póliza" sólo para quien puede crear', async () => {
+    montar('Cobros');
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.queryByTestId('btn-crear-poliza')).not.toBeInTheDocument();
+  });
+
+  it('seleccionar todas y limpiar la selección', async () => {
+    const usuario = userEvent.setup();
+    montar('Administrador');
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.getByTestId('btn-crear-poliza')).toBeInTheDocument();
+    await usuario.click(screen.getByRole('checkbox', { name: 'Seleccionar todas' }));
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('3 seleccionadas');
+    await usuario.click(screen.getByRole('checkbox', { name: 'Seleccionar todas' }));
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('0 seleccionadas');
+    await usuario.click(screen.getByRole('checkbox', { name: 'Seleccionar todas' }));
+    await usuario.click(screen.getByRole('button', { name: 'Limpiar' }));
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('0 seleccionadas');
+  });
+});
+
+describe('api/polizas · utilidades', () => {
+  it('lee y escribe los filtros de la URL ignorando valores inválidos', () => {
+    const leido = api.leerListado(new URLSearchParams('estado=x&aseguradora=-1&ramo=4&vista=otra&pagina=0'));
+    expect(leido).toEqual({ estado: 'todas', aseguradora: null, ramo: 4, vista: 'tabla', pagina: 1 });
+    expect(api.escribirListado({ ...leido, estado: 'nueva', vista: 'tarjetas', pagina: 3 }).toString()).toBe(
+      'estado=nueva&ramo=4&vista=tarjetas&pagina=3',
+    );
+  });
+
+  it('clase y color por estado de vigencia', () => {
+    expect(api.claseDeVigencia('Vigente')).toBe('st-vigente');
+    expect(api.claseDeVigencia('Cancelada')).toBe('st-off');
+    expect(api.colorDeVigencia('Por vencer')).toBe('var(--amb)');
+    expect(api.colorDeVigencia('Vencida')).toBe('var(--red)');
+    expect(api.colorDeVigencia('Vigente')).toBe('var(--grn)');
+    expect(api.colorDeVigencia('Renovada')).toBe('var(--mut)');
+  });
+
+  it('fecha de un día sin correrla por la zona horaria', () => {
+    expect(api.fechaDeDia('2026-01-01')).toBe('01 Ene 2026');
+    expect(api.fechaDeDia('2026-12-31')).toBe('31 Dic 2026');
+    expect(api.fechaDeDia('2026-13-01')).toBe('');
+    expect(api.fechaDeDia('no')).toBe('');
+  });
+});

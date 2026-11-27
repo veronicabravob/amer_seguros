@@ -55,6 +55,10 @@ def test_limpiar_borra_y_vuelve_a_sembrar(db):
     # Se llama al módulo directamente: `seed --limpiar` borra además los usuarios, y eso
     # revisa tablas de modelos que sólo existen en las pruebas de otras apps.
     _seed()
+    # Como `seed --limpiar` (orden inverso): las pólizas antes que sus clientes (`PROTECT`).
+    from apps.polizas import seed as polizas
+
+    polizas.limpiar(StringIO())
     salida = StringIO()
 
     seed.limpiar(salida)

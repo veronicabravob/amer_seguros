@@ -13,6 +13,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { URL_BASE } from '../apoyo/entorno';
 import { cedulaNueva } from '../apoyo/clientes';
+import { listarPolizasPorApi } from '../apoyo/polizas';
 import { CUENTAS, enLaBaseDePruebas, ingresar } from '../apoyo/sesion';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
@@ -132,7 +133,7 @@ test.describe('Requirement · Alcance del perfil Cobros', () => {
     await page.goto('/polizas');
     await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
     await expect(page.getByTestId('btn-crear-poliza')).toHaveCount(0);
-    await page.goto('/polizas/PZ001');
+    await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
     await expect(page.getByTestId('btn-descargar-poliza')).toBeVisible();
     await expect(page.getByTestId('btn-editar-poliza')).toHaveCount(0);
     await expect(page.getByTestId('btn-renovar-poliza')).toHaveCount(0);
@@ -188,7 +189,7 @@ test.describe('Requirement · Alcance del perfil Recepción', () => {
     await page.goto('/polizas');
     await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
     await expect(page.getByTestId('btn-crear-poliza')).toHaveCount(0);
-    await page.goto('/polizas/PZ001');
+    await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
     await expect(page.getByTestId('poliza-prima-neta')).toBeVisible();
     await expect(page.getByTestId('poliza-comision')).toHaveCount(0);
 
@@ -263,7 +264,7 @@ test.describe('Requirement · Comisiones sólo para el Administrador', () => {
       expect(c.pct).not.toBeNull();
       expect(c.gastos_defecto).not.toBeNull();
     }
-    await page.goto('/polizas/PZ001');
+    await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
     await expect(page.getByTestId('poliza-comision')).toBeVisible();
     await expect(page.getByTestId('btn-editar-poliza')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('hu-020-rn2-comisiones.png'), fullPage: true });

@@ -118,11 +118,14 @@ test.describe('Requirement · Sede principal única', () => {
         'from django.db import transaction',
         'from apps.sedes import services',
         'from apps.sedes.models import Sede',
+        'from apps.polizas.models import Poliza',
         'from apps.usuarios.models import Usuario',
         'antes = Sede.objects.count()',
         'with transaction.atomic():',
-        // Desde HU-019 la sede de un usuario es una FK protegida: se sueltan antes de borrar.
+        // Desde HU-019 la sede de un usuario es una FK protegida, y desde HU-012 también la de
+        // una póliza: se sueltan antes de borrar.
         '    Usuario.objects.update(sede=None)',
+        '    Poliza.objects.update(sede=None)',
         '    Sede.objects.all().delete()',
         '    s = services.crear_sede(None, {"nombre": "Única", "correo": "u@amerseguros.com",' +
           ' "telefono": "1", "direccion": "x", "ciudad": "Paipa", "es_principal": False})',

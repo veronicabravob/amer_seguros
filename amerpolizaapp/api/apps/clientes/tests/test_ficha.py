@@ -135,7 +135,7 @@ def test_polizas_respeta_el_contrato(cliente_asesor, crear_cliente, monkeypatch)
         "prima": "1200000.00",
         "estado": "Vigente",
     }
-    monkeypatch.setattr(services, "polizas_del_cliente", lambda c: [poliza])
+    monkeypatch.setattr(services, "polizas_del_cliente", lambda c, u=None: [poliza])
 
     r = cliente_asesor.get(f"{URL}/{cliente.pk}/polizas")
 

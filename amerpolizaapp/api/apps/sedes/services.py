@@ -46,6 +46,13 @@ def _anotar_usuarios(queryset: QuerySet) -> QuerySet:
     )
 
 
+def contar_polizas(sede: Sede) -> int:
+    """Pólizas registradas en la sede, en cualquier estado (HU-012 design D6)."""
+    from apps.polizas.models import Poliza
+
+    return Poliza.objects.filter(sede=sede).count()
+
+
 # --- consultas ------------------------------------------------------------------------------
 
 
@@ -141,7 +148,10 @@ def marcar_principal(usuario, sede_id: int) -> Sede:
 
 @transaction.atomic
 def eliminar_sede(usuario, sede_id: int) -> None:
-    """Borra la sede si no tiene usuarios y no deja al sistema sin principal (CA-4, RN-1)."""
+    """Borra la sede si no tiene usuarios ni pólizas y no deja al sistema sin principal.
+
+    CA-4 y RN-1 de HU-007; las pólizas, desde HU-012 (design D6).
+    """
     sede = Sede.objects.select_for_update().get(pk=sede_id)
     usuarios = contar_usuarios(sede)
     if usuarios:
@@ -149,6 +159,13 @@ def eliminar_sede(usuario, sede_id: int) -> None:
         raise ReglaDeNegocio(
             "sede_con_usuarios",
             f"La sede tiene {usuarios} {plural}: reasígnalos antes de eliminarla",
+        )
+    polizas = contar_polizas(sede)
+    if polizas:
+        plural = "póliza registrada" if polizas == 1 else "pólizas registradas"
+        raise ReglaDeNegocio(
+            "sede_con_polizas",
+            f"La sede tiene {polizas} {plural}: no se puede eliminar",
         )
     if sede.es_principal and Sede.objects.exclude(pk=sede.pk).exists():
         raise ReglaDeNegocio(
