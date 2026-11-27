@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "apps.sedes",
     "apps.parametros",
     "apps.clientes",
+    "apps.polizas",
 ]
 
 MIDDLEWARE = [

@@ -5,15 +5,15 @@
  * `openspec/changes/archive/2026-11-27-hu-011-editar-cliente/specs/clientes/spec.md`
  * (sincronizado en `openspec/specs/clientes/spec.md`).
  *
- * Cada prueba crea su propio cliente por el API. Las pólizas llegan con E4/E5: los escenarios que
- * dependen de pólizas emitidas o vigentes (CA-2, CA-4) interceptan la respuesta del API con el
- * caso de ejemplo para verificar la pantalla; la regla del backend la cubren las pruebas de
- * pytest con los puntos de extensión sustituidos (design D1, D2).
+ * Cada prueba crea su propio cliente por el API. Los escenarios que dependen de pólizas emitidas
+ * o vigentes (CA-2, CA-4) las registran en la base E2E con `crearPolizaEnBase` (todavía no hay
+ * pantalla de alta: HU-014).
  */
 
 import { expect, test, type Page } from '@playwright/test';
 import { llamarApi } from '../apoyo/catalogos';
 import { abrirClientes, cedulaNueva, listarPorApi, sufijo } from '../apoyo/clientes';
+import { crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 import { CUENTAS } from '../apoyo/sesion';
 
 type ClienteCreado = { id: number; nombre: string; documento: string };
@@ -72,17 +72,29 @@ test.describe('Requirement · Documento no editable con pólizas', () => {
   test('@regresion CA-2 · intento de cambiar el documento', async ({ page }, testInfo) => {
     await abrirClientes(page);
     const cliente = await crearCliente(page);
-    // Hasta E4/E5 ningún cliente tiene pólizas: la ficha se sirve con 2 pólizas emitidas.
-    await page.route(`**/api/clientes/${cliente.id}`, async (ruta) => {
-      if (ruta.request().method() !== 'GET') return ruta.continue();
-      const respuesta = await ruta.fetch();
-      return ruta.fulfill({ response: respuesta, json: { ...(await respuesta.json()), polizas: 2 } });
-    });
+    crearPolizaEnBase({ numero: numeroUnico('DOC'), clienteId: cliente.id, inicio: -400, fin: -10 });
+    crearPolizaEnBase({ numero: numeroUnico('DOC'), clienteId: cliente.id });
 
     await page.goto(`/clientes/${cliente.id}/editar`);
 
     await expect(page.getByTestId('campo-documento')).toBeDisabled();
     await expect(page.getByTestId('documento-bloqueado')).toContainText('corrección administrativa');
+    // El backend también lo rechaza aunque la pantalla se salte.
+    const { estado, cuerpo } = await llamarApi<{ codigo: string; mensaje: string }>(
+      page,
+      'PUT',
+      `/clientes/${cliente.id}`,
+      {
+        tipo_documento: 'C.C.',
+        documento: cedulaNueva(),
+        nombres: 'Edición',
+        apellidos: cliente.nombre.replace('Edición ', ''),
+        telefono: '+57 311 000 0004',
+      },
+    );
+    expect(estado).toBe(409);
+    expect(cuerpo.codigo).toBe('documento_con_polizas');
+    expect(cuerpo.mensaje).toContain('2 pólizas emitidas');
     await page.screenshot({ path: testInfo.outputPath('hu-011-ca2-documento.png'), fullPage: true });
   });
 });
@@ -132,17 +144,9 @@ test.describe('Requirement · Inactivación bloqueada', () => {
   test('@regresion CA-4 · cliente con pólizas vigentes', async ({ page }, testInfo) => {
     await abrirClientes(page);
     const cliente = await crearCliente(page, 'Cliente');
-    // Hasta E4/E5 no hay pólizas vigentes: se sirve la respuesta 409 que da el backend en ese caso.
-    await page.route(`**/api/clientes/${cliente.id}/estado`, (ruta) =>
-      ruta.fulfill({
-        status: 409,
-        json: {
-          codigo: 'cliente_con_polizas_vigentes',
-          mensaje: 'No se puede inactivar el cliente: tiene 2 pólizas vigentes',
-          campo: 'estado',
-        },
-      }),
-    );
+    crearPolizaEnBase({ numero: numeroUnico('VIG'), clienteId: cliente.id, fin: 10 });
+    crearPolizaEnBase({ numero: numeroUnico('VIG'), clienteId: cliente.id, fin: 300 });
+    crearPolizaEnBase({ numero: numeroUnico('VDA'), clienteId: cliente.id, inicio: -400, fin: -1 });
     await abrirFicha(page, cliente.id);
 
     await page.getByTestId('btn-cambiar-estado').click();

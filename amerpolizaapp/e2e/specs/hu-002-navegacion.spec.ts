@@ -10,6 +10,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { idDePoliza } from '../apoyo/polizas';
 import { CUENTAS, ingresar } from '../apoyo/sesion';
 
 const AGENCIA = 'AMER Seguros';
@@ -49,9 +50,10 @@ test.describe('Requirement · Marcado de la sección activa', () => {
   test('@regresion CA-1 · ruta hija de /polizas resalta el ítem del menú', async ({ page }, testInfo) => {
     await entrarComo(page, CUENTAS.administradora.correo);
 
-    await page.goto('/polizas/PZ001');
+    const id = await idDePoliza(page, '994-0024-14');
+    await page.goto(`/polizas/${id}`);
 
-    await expect(page).toHaveURL(/\/polizas\/PZ001$/);
+    await expect(page).toHaveURL(new RegExp(`/polizas/${id}$`));
     await esElUnicoActivo(page, 'menu-polizas');
     await page.screenshot({ path: testInfo.outputPath('hu-002-ca1-ruta-hija.png'), fullPage: true });
   });

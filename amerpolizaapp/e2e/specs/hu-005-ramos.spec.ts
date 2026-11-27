@@ -7,6 +7,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { crearClientePorApi, crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 import {
   crearAseguradoraPorApi,
   entrarComo,
@@ -235,24 +236,12 @@ test.describe('Requirement · Edición de un ramo', () => {
 });
 
 test.describe('Requirement · Inactivación en lugar de borrado', () => {
-  test('RN-3 · ramo con pólizas asociadas', async ({ page }, testInfo) => {
-    // Las pólizas llegan con HU-014 (design.md D7): se simula el 409 del API para verificar lo
-    // que ve la persona; la regla del backend la cubren las pruebas unitarias.
+  test('@regresion RN-3 · ramo con pólizas asociadas', async ({ page }, testInfo) => {
+    // Dos pólizas del ramo (una vencida: cuenta igual) registradas en la base E2E.
     const ramo = await crearRamoPorApi(page, nombreUnico('Con pólizas'));
-    await page.route(`**/api/ramos/${ramo.id}`, (ruta) =>
-      ruta.request().method() === 'DELETE'
-        ? ruta.fulfill({
-            status: 409,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              codigo: 'ramo_con_polizas',
-              mensaje:
-                'No se puede eliminar el ramo: tiene 2 pólizas asociadas. Inactívalo en su lugar.',
-              campo: null,
-            }),
-          })
-        : ruta.continue(),
-    );
+    const clienteId = await crearClientePorApi(page);
+    crearPolizaEnBase({ numero: numeroUnico('RAM'), clienteId, ramoId: ramo.id });
+    crearPolizaEnBase({ numero: numeroUnico('RAM'), clienteId, ramoId: ramo.id, inicio: -400, fin: -3 });
     await page.goto(`${LISTADO}/nuevo?id=${ramo.id}`);
     await expect(page.getByTestId('campo-subramo')).toHaveValue(ramo.subramo);
 

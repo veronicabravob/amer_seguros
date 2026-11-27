@@ -5,14 +5,14 @@
  * `openspec/changes/archive/2026-11-27-hu-010-detalle-cliente/specs/clientes/spec.md`
  * (sincronizado en `openspec/specs/clientes/spec.md`).
  *
- * Las pólizas llegan con E4/E5: el backend responde hoy `[]` (design D2). La prueba de CA-2
- * intercepta `GET /api/clientes/{id}/polizas` con pólizas de ejemplo para verificar la pantalla
- * y la navegación; cuando existan pólizas reales se reemplaza por datos sembrados.
+ * Las pólizas del cliente (CA-2) se registran en la base E2E con `crearPolizaEnBase` (todavía no
+ * hay pantalla de alta: HU-014).
  */
 
 import { expect, test, type Page } from '@playwright/test';
 import { llamarApi } from '../apoyo/catalogos';
 import { abrirClientes, cedulaNueva, listarPorApi, sufijo } from '../apoyo/clientes';
+import { crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 
 /** Crea un cliente propio por el API (la página debe tener sesión de un rol de edición). */
 async function crearCliente(page: Page, extra: Record<string, unknown> = {}) {
@@ -57,30 +57,32 @@ test.describe('Requirement · Ficha del cliente', () => {
 test.describe('Requirement · Pólizas del cliente', () => {
   test('@regresion CA-2 · cliente con pólizas asociadas', async ({ page }, testInfo) => {
     await abrirClientes(page);
-    const id = await idDe(page, 'Alberto Guzmán');
-    // Hasta E4/E5 el backend no tiene pólizas: se sirve el contrato con datos de ejemplo.
-    await page.route(`**/api/clientes/${id}/polizas`, (ruta) =>
-      ruta.fulfill({
-        json: [
-          { id: 501, numero: 'POL-E2E-501', ramo: 'Autos', aseguradora: 'Aseguradora Ficticia', prima: '1850000.00', estado: 'Vigente' },
-          { id: 502, numero: 'POL-E2E-502', ramo: 'Hogar', aseguradora: 'Aseguradora Ficticia', prima: '420000.00', estado: 'Vencida' },
-        ],
-      }),
-    );
+    const cliente = await crearCliente(page);
+    // Sede Tunja y asesor Carlos Rincón: la sesión del asesor de Tunja puede abrir ambas.
+    const comun = { clienteId: cliente.id, sede: 'Tunja', correoAsesor: 'carlos.rincon@amerseguros.com' };
+    const vencida = numeroUnico('VDA');
+    const vigente = numeroUnico('VIG');
+    crearPolizaEnBase({ ...comun, numero: vencida, inicio: -400, fin: -20, expedicion: -408 });
+    const idVigente = crearPolizaEnBase({ ...comun, numero: vigente, inicio: -10, fin: 300 });
 
-    await page.goto(`/clientes/${id}`);
+    await page.goto(`/clientes/${cliente.id}`);
 
     const filas = page.getByTestId('poliza-fila');
     await expect(filas).toHaveCount(2);
-    await expect(filas.first()).toContainText('POL-E2E-501');
-    await expect(filas.first()).toContainText('Autos');
-    await expect(filas.first()).toContainText('Aseguradora Ficticia');
-    await expect(filas.first()).toContainText('$ 1.850.000');
+    await expect(page.getByTestId('ficha-polizas')).toHaveText('2');
+    await expect(filas.first()).toContainText(vigente);
+    await expect(filas.first()).toContainText('Autos/Vehículos · Vehículos livianos');
+    await expect(filas.first()).toContainText('Allianz Seguros');
+    await expect(filas.first()).toContainText('$ 1.190.000');
     await expect(filas.first()).toContainText('Vigente');
+    await expect(filas.last()).toContainText(vencida);
+    await expect(filas.last()).toContainText('Vencida');
+    // Un Prospecto pasa a Cliente con su primera póliza vigente (HU-009 RN-2).
+    await expect(page.getByTestId('ficha-estado')).toHaveText('Cliente');
     await page.screenshot({ path: testInfo.outputPath('hu-010-ca2-polizas.png'), fullPage: true });
 
     await filas.first().click();
-    await expect(page).toHaveURL(/\/polizas\/501$/);
+    await expect(page).toHaveURL(new RegExp(`/polizas/${idVigente}$`));
   });
 });
 

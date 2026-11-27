@@ -27,12 +27,10 @@ MENSAJE_OBLIGATORIO = "Este campo es obligatorio"
 
 
 def contar_polizas_vigentes(aseguradora: Aseguradora) -> int:
-    """Pólizas vigentes que referencian a la aseguradora (CA-6).
+    """Pólizas en vigor que referencian a la aseguradora (CA-6, HU-012 design D6)."""
+    from apps.polizas.models import Poliza
 
-    Punto de extensión (design.md D6): las pólizas llegan con HU-014, que reemplazará este
-    cuerpo por la consulta real. Hasta entonces no hay pólizas y devuelve 0.
-    """
-    return 0
+    return Poliza.objects.filter(aseguradora=aseguradora).en_vigor().count()
 
 
 def _anotar_ramos(consulta: QuerySet) -> QuerySet:
@@ -163,12 +161,10 @@ MENSAJE_ASEGURADORA_REPETIDA = "Una aseguradora no puede aparecer dos veces en e
 
 
 def contar_polizas_del_ramo(ramo: Ramo) -> int:
-    """Pólizas asociadas al ramo (RN-3 de HU-005).
+    """Pólizas asociadas al ramo, en cualquier estado (RN-3 de HU-005, HU-012 design D6)."""
+    from apps.polizas.models import Poliza
 
-    Punto de extensión (design.md D7): HU-014 lo reemplazará por la consulta real. Hasta
-    entonces no hay pólizas y devuelve 0.
-    """
-    return 0
+    return Poliza.objects.filter(ramo=ramo).count()
 
 
 def _ramos_de(usuario) -> QuerySet:

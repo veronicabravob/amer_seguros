@@ -229,9 +229,7 @@ def test_hu020_rn2_el_administrador_ve_porcentaje_y_gastos(cliente_admin, ramo_c
     assert comision["gastos_defecto"] == "8000.00"
 
 
-def test_hu020_rn2_otro_perfil_recibe_las_comisiones_sin_valores(
-    cliente_asesor, ramo_con_comision
-):
+def test_hu020_rn2_otro_perfil_recibe_las_comisiones_sin_valores(cliente_asesor, ramo_con_comision):
     lista = cliente_asesor.get(URL).json()
     detalle = cliente_asesor.get(f"{URL}/{ramo_con_comision['id']}").json()
 

@@ -7,6 +7,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { crearClientePorApi, crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 import {
   crearAseguradoraPorApi,
   entrarComo,
@@ -201,28 +202,28 @@ test.describe('Requirement · Edición de una aseguradora', () => {
 });
 
 test.describe('Requirement · Inactivación protegida', () => {
-  test('CA-6 · aseguradora con pólizas vigentes', async ({ page }, testInfo) => {
-    // Las pólizas llegan con HU-014: hasta entonces el conteo del backend es 0 (design.md D6),
-    // así que aquí se simula la respuesta 409 del API para verificar lo que ve la persona. La
-    // regla del backend la cubren las pruebas unitarias con el conteo sustituido.
+  test('@regresion CA-6 · aseguradora con pólizas vigentes', async ({ page }, testInfo) => {
+    // Tres pólizas en vigor (y una vencida, que no cuenta) registradas en la base E2E.
     const aseguradora = await crearAseguradoraPorApi(page);
-    await page.route(`**/api/aseguradoras/${aseguradora.id}/estado`, (ruta) =>
-      ruta.fulfill({
-        status: 409,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          codigo: 'aseguradora_con_polizas_vigentes',
-          mensaje: 'No se puede inactivar la aseguradora: 3 pólizas vigentes la referencian',
-          campo: 'activa',
-        }),
-      }),
-    );
+    const clienteId = await crearClientePorApi(page);
+    for (const fin of [5, 100, 300]) {
+      crearPolizaEnBase({ numero: numeroUnico('ASG'), clienteId, aseguradoraId: aseguradora.id, fin });
+    }
+    crearPolizaEnBase({
+      numero: numeroUnico('ASG'),
+      clienteId,
+      aseguradoraId: aseguradora.id,
+      inicio: -400,
+      fin: -1,
+    });
     await page.goto(`${LISTADO}/nueva?id=${aseguradora.id}`);
     await expect(page.getByTestId('campo-nombre')).toHaveValue(aseguradora.nombre);
 
     await page.getByTestId('btn-estado-aseguradora').click();
 
-    await expect(page.getByTestId('aseguradora-error')).toContainText('3 pólizas vigentes');
+    await expect(page.getByTestId('aseguradora-error')).toContainText(
+      'No se puede inactivar la aseguradora: 3 pólizas vigentes la referencian',
+    );
     await expect(page.getByTestId('btn-estado-aseguradora')).toHaveText('Inactivar');
     await page.screenshot({ path: testInfo.outputPath('hu-004-ca6-polizas.png'), fullPage: true });
   });

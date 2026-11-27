@@ -17,6 +17,14 @@ def seed_permitido(monkeypatch, settings):
     monkeypatch.setenv("AMER_PERMITIR_SEED", "1")
 
 
+def _sin_polizas():
+    """Como hace `seed --limpiar` (orden inverso): las pólizas se borran antes que los catálogos
+    que usan (`PROTECT`)."""
+    from apps.polizas import seed as polizas
+
+    polizas.limpiar(StringIO())
+
+
 def _seed(*args):
     salida = StringIO()
     call_command("seed", *args, stdout=salida)
@@ -47,6 +55,7 @@ def test_limpiar_borra_solo_las_aseguradoras_de_demostracion(db, crear_asegurado
     # Se llama al módulo directamente: `seed --limpiar` borra además los usuarios, y eso
     # se prueba en apps/core/tests/test_seed.py.
     _seed()
+    _sin_polizas()
     propia = crear_aseguradora(nombre="No es de demostración")
     salida = StringIO()
 
@@ -103,6 +112,7 @@ def test_limpiar_borra_los_ramos_y_respeta_aseguradoras_con_ramos_propios(db, us
     from apps.catalogos import services
 
     _seed()
+    _sin_polizas()
     allianz = Aseguradora.objects.get(nit="860.026.182-5")
     services.crear_ramo(
         usuario_admin,

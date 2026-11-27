@@ -1,0 +1,47 @@
+"""Endpoints de pólizas (HU-012). Montado en `/api/polizas`.
+
+Permisos de la matriz de HU-020 con `requiere_permiso`: `polizas.ver` para consultar. El alcance
+por sede lo aplica `services.polizas_visibles` (design D4).
+
+Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
+"""
+
+from ninja import Query, Router, Schema
+
+from apps.core.permisos import requiere_permiso
+from apps.core.schemas import ErrorOut
+
+from . import services
+from .schemas import ConteosOut, EstadoFiltro, PolizaPaginaOut
+
+router = Router(tags=["polizas"])
+
+ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut}
+
+
+class FiltrosIn(Schema):
+    q: str | None = None
+    estado: EstadoFiltro | None = None
+    aseguradora: int | None = None
+    ramo: int | None = None
+
+
+class ListadoIn(FiltrosIn):
+    pagina: int = 1
+    tam: int = services.TAM_PAGINA
+
+
+@router.get("", response={200: PolizaPaginaOut, **ERRORES_LECTURA}, summary="Listar pólizas")
+@requiere_permiso("polizas.ver")
+def listar(request, filtros: Query[ListadoIn]):
+    """Chip de estado, aseguradora, ramo y búsqueda combinables; 25 por página (RN-4)."""
+    datos = filtros.dict()
+    pagina, tam = datos.pop("pagina"), datos.pop("tam")
+    return services.listar_polizas(request.auth, services.Filtros(**datos), pagina, tam)
+
+
+@router.get("/resumen", response={200: ConteosOut, **ERRORES_LECTURA}, summary="Conteos por estado")
+@requiere_permiso("polizas.ver")
+def resumen(request, filtros: Query[FiltrosIn]):
+    """Contadores de los chips con los filtros salvo el estado."""
+    return services.resumen(request.auth, services.Filtros(**filtros.dict()))

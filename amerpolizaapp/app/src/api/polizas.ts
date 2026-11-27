@@ -1,0 +1,159 @@
+/** Llamadas de pólizas (HU-012) y utilidades de presentación. */
+
+import { pedir } from './client';
+
+/** Chip de estado del listado (`?estado=`). `todas` no viaja al API. */
+export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'nueva';
+export type ChipPoliza = 'todas' | EstadoFiltro;
+
+/** Estado de vigencia calculado por el backend, o el ciclo de vida si no está Vigente. */
+export type EstadoVigencia = 'Vigente' | 'Por vencer' | 'Vencida' | 'Cancelada' | 'Renovada';
+
+/** Una fila del listado (`GET /api/polizas`). El listado nunca trae comisiones. */
+export type PolizaFila = {
+  id: number;
+  numero: string;
+  tipo: string;
+  riesgo: string;
+  cliente_id: number;
+  cliente: string;
+  documento: string;
+  aseguradora_id: number;
+  aseguradora: string;
+  ramo_id: number;
+  ramo: string;
+  /** Prima anual con IVA, en texto decimal ("14880000.00"). */
+  prima_total: string;
+  fecha_inicio: string;
+  fecha_fin: string;
+  estado: string;
+  estado_vigencia: EstadoVigencia;
+  /** Negativo si ya venció. */
+  dias_restantes: number;
+  /** % de la vigencia transcurrido, 0–100. */
+  avance: number;
+  etiqueta_dias: string;
+  nueva: boolean;
+  renovacion: boolean;
+  asesor: string | null;
+};
+
+export type ConteosPolizas = Record<ChipPoliza, number>;
+
+export type Opcion = { id: number; nombre: string };
+
+export type PaginaPolizas = {
+  resultados: PolizaFila[];
+  /** Pólizas que cumplen todos los filtros. */
+  total: number;
+  /** Todas las pólizas visibles para el usuario. */
+  total_agencia: number;
+  pagina: number;
+  tam: number;
+  paginas: number;
+  /** Por chip, con los demás filtros aplicados. */
+  conteos: ConteosPolizas;
+  aseguradoras: Opcion[];
+  ramos: Opcion[];
+};
+
+export type FiltrosPolizas = {
+  q?: string;
+  estado?: ChipPoliza;
+  aseguradora?: number | null;
+  ramo?: number | null;
+  pagina?: number;
+};
+
+export function listarPolizas(
+  filtros: FiltrosPolizas = {},
+  signal?: AbortSignal,
+): Promise<PaginaPolizas> {
+  const q = filtros.q?.trim();
+  return pedir<PaginaPolizas>('/polizas', {
+    query: {
+      q: q ? q : undefined,
+      estado: filtros.estado && filtros.estado !== 'todas' ? filtros.estado : undefined,
+      aseguradora: filtros.aseguradora ?? undefined,
+      ramo: filtros.ramo ?? undefined,
+      pagina: filtros.pagina,
+    },
+    signal,
+  });
+}
+
+// --- filtros en la URL (HU-012 design D7) ---------------------------------------------------
+
+export type Vista = 'tabla' | 'tarjetas';
+
+export type EstadoListado = {
+  estado: ChipPoliza;
+  aseguradora: number | null;
+  ramo: number | null;
+  vista: Vista;
+  pagina: number;
+};
+
+const CHIPS: ChipPoliza[] = ['todas', 'vigente', 'por_vencer', 'vencida', 'nueva'];
+
+function entero(valor: string | null): number | null {
+  if (valor === null || !/^\d+$/.test(valor)) return null;
+  const n = Number(valor);
+  return n > 0 ? n : null;
+}
+
+/** Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&vista=&pagina=`. */
+export function leerListado(params: URLSearchParams): EstadoListado {
+  const estado = params.get('estado') as ChipPoliza | null;
+  return {
+    estado: estado !== null && CHIPS.includes(estado) ? estado : 'todas',
+    aseguradora: entero(params.get('aseguradora')),
+    ramo: entero(params.get('ramo')),
+    vista: params.get('vista') === 'tarjetas' ? 'tarjetas' : 'tabla',
+    pagina: entero(params.get('pagina')) ?? 1,
+  };
+}
+
+/** Los filtros como parámetros de la URL, omitiendo los valores por defecto. */
+export function escribirListado(estado: EstadoListado): URLSearchParams {
+  const params = new URLSearchParams();
+  if (estado.estado !== 'todas') params.set('estado', estado.estado);
+  if (estado.aseguradora !== null) params.set('aseguradora', String(estado.aseguradora));
+  if (estado.ramo !== null) params.set('ramo', String(estado.ramo));
+  if (estado.vista !== 'tabla') params.set('vista', estado.vista);
+  if (estado.pagina > 1) params.set('pagina', String(estado.pagina));
+  return params;
+}
+
+// --- presentación ----------------------------------------------------------------------------
+
+/** Clase del `.badge` según el estado de vigencia (`st-off` para Cancelada o Renovada). */
+export function claseDeVigencia(estado: EstadoVigencia): string {
+  if (estado === 'Vigente') return 'st-vigente';
+  if (estado === 'Por vencer') return 'st-vencer';
+  if (estado === 'Vencida') return 'st-vencida';
+  return 'st-off';
+}
+
+/** Color de la barra de avance, como el prototipo. */
+export function colorDeVigencia(estado: EstadoVigencia): string {
+  if (estado === 'Vigente') return 'var(--grn)';
+  if (estado === 'Por vencer') return 'var(--amb)';
+  if (estado === 'Vencida') return 'var(--red)';
+  return 'var(--mut)';
+}
+
+const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+/**
+ * "2026-02-01" → "01 Feb 2026". Se arma con el texto de la fecha y no con `new Date()`: una
+ * fecha sin hora se interpretaría en UTC y en Colombia saldría el día anterior.
+ */
+export function fechaDeDia(iso: string): string {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (partes === null) return '';
+  const [, anio, mes, dia] = partes;
+  const indice = Number(mes) - 1;
+  if (indice < 0 || indice > 11) return '';
+  return `${dia} ${MESES[indice]} ${anio}`;
+}
