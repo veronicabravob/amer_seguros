@@ -1,68 +1,98 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { asesores, clients } from '../../data/mockData';
-import { clientEstadoCls, clientTipoClasses, fmt, genPolizasFor, initialsOf, stCls } from '../../data/helpers';
-import type { Client } from '../../types';
-import Tabs, { type TabDef } from '../../components/ui/Tabs';
+import { ApiError } from '../../api/client';
+import {
+  ETIQUETA_CAMPO,
+  PREFERENCIAS,
+  actividadDelCliente,
+  cambiarPreferencias,
+  claseDeEstado,
+  clasesDeTipo,
+  haceCuanto,
+  iniciales,
+  obtenerCliente,
+  polizasDelCliente,
+  puedeEditarClientes,
+  textoDeValor,
+  type ClienteFicha,
+  type Preferencia,
+} from '../../api/clientes';
+import { useConsulta } from '../../api/useConsulta';
+import { useSesion } from '../../context/useSesion';
+import { fechaCorta } from '../../data/fechas';
+import { fmt } from '../../data/helpers';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Switch from '../../components/ui/Switch';
 
-function deriveClientDetail(c: Client) {
-  const categoria = c.polizas >= 4 ? 'VIP' : c.tipo === 'Empresa' ? 'Corporativo' : 'Estándar';
-  const asesor = asesores[c.name.length % 3];
-  const desde = ['2019', '2020', '2021', '2022', '2023'][c.name.length % 5];
-  const actividad = c.tipo === 'Empresa' ? 'Construcción e ingeniería' : 'Persona natural';
-  const direccion = 'Calle ' + (10 + (c.name.length % 40)) + ' # ' + (5 + (c.name.length % 20)) + '-' + (10 + (c.name.length % 80));
-  const docLabel = c.docType + ' ' + c.doc;
-  const polizasLabel = c.polizas + (c.polizas === 1 ? ' póliza' : ' pólizas');
-  const polizas = genPolizasFor(c);
-  const primaTotalFmt = c.polizas ? fmt(polizas.reduce((s, p) => s + p.prima, 0)) : '—';
-  const { cavCls, tpCls, tpLabel } = clientTipoClasses(c.tipo);
-  return {
-    categoria,
-    asesor,
-    desde,
-    actividad,
-    direccion,
-    docLabel,
-    polizasLabel,
-    polizas,
-    primaTotalFmt,
-    cavCls,
-    tpCls,
-    tpLabel,
-    initials: initialsOf(c.name),
-    estadoCls: clientEstadoCls(c.estado),
-    emailShow: c.email || '—',
-  };
-}
-
+/** Ficha del cliente (HU-010): datos, pólizas, preferencias y actividad en una sola pantalla. */
 export default function ClienteDetailPage() {
   const navigate = useNavigate();
-  const { id } = useParams<{ id: string }>();
-  const [tab, setTab] = useState('resumen');
+  const { id: idTexto } = useParams<{ id: string }>();
+  const id = idTexto !== undefined && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
+  const { usuario } = useSesion();
+  const puedeEditar = puedeEditarClientes(usuario?.rol);
 
-  const [notifVencer, setNotifVencer] = useState(true);
-  const [notifCobros, setNotifCobros] = useState(true);
-  const [notifCumple, setNotifCumple] = useState(false);
-  const [notifCancel, setNotifCancel] = useState(false);
+  const ficha = useConsulta((signal) => obtenerCliente(id ?? 0, signal), [id], { activa: id !== null });
+  const polizas = useConsulta((signal) => polizasDelCliente(id ?? 0, signal), [id], {
+    activa: id !== null,
+  });
+  const actividad = useConsulta((signal) => actividadDelCliente(id ?? 0, signal), [id], {
+    activa: id !== null,
+  });
 
-  const c = clients.find((x) => x.id === id) || clients[0];
-  const d = deriveClientDetail(c);
+  // Copia local para que el interruptor responda al instante y se confirme con el API.
+  const [cliente, setCliente] = useState<ClienteFicha | null>(null);
+  const [errorPreferencia, setErrorPreferencia] = useState<string | null>(null);
+  useEffect(() => setCliente(ficha.datos), [ficha.datos]);
 
-  const DET_TABS: TabDef[] = [
-    { key: 'resumen', label: 'Resumen' },
-    { key: 'polizas', label: 'Pólizas', count: String(c.polizas) },
-    { key: 'contactos', label: 'Contactos', count: '1' },
-    { key: 'archivos', label: 'Archivos', count: '3' },
-    { key: 'siniestros', label: 'Siniestros', count: '0' },
-    { key: 'notificaciones', label: 'Notificaciones' },
-    { key: 'actividad', label: 'Actividad' },
-  ];
-  const curTab = DET_TABS.find((t) => t.key === tab) ?? DET_TABS[0];
+  const noExiste = id === null || (ficha.error instanceof ApiError && ficha.error.estado === 404);
+  if (noExiste) {
+    return (
+      <div className="card empty" data-testid="cliente-no-encontrado">
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Cliente no encontrado</div>
+        <div style={{ marginTop: 6 }}>El cliente que buscas no existe o ya no está disponible.</div>
+        <div style={{ marginTop: 14 }}>
+          <Link to="/clientes" className="btn btn-sm" data-testid="link-volver-clientes">
+            Ir al listado de clientes
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  if (ficha.error !== null) {
+    return (
+      <div className="card empty" data-testid="cliente-error">
+        {ficha.error.message}
+        <div style={{ marginTop: 12 }}>
+          <button className="btn btn-sm" type="button" onClick={ficha.recargar}>
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (cliente === null) return <div className="card empty">Cargando cliente…</div>;
+
+  const tipo = clasesDeTipo(cliente.tipo);
+  const documento = `${cliente.tipo_documento} ${cliente.documento}`.trim();
+  const listaPolizas = polizas.datos ?? [];
+
+  const alternar = async (campo: Preferencia | 'autoriza_datos') => {
+    if (!puedeEditar) return;
+    const anterior = cliente;
+    setErrorPreferencia(null);
+    setCliente({ ...cliente, [campo]: !cliente[campo] });
+    try {
+      setCliente(await cambiarPreferencias(cliente.id, { [campo]: !anterior[campo] }));
+      actividad.recargar();
+    } catch (fallo) {
+      setCliente(anterior);
+      setErrorPreferencia(fallo instanceof Error ? fallo.message : 'No se pudo guardar la preferencia');
+    }
+  };
 
   return (
-    <>
+    <div data-testid="cliente-ficha">
       <div className="det-back" onClick={() => navigate('/clientes')}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -73,162 +103,212 @@ export default function ClienteDetailPage() {
       <div className="det-hd">
         <div style={{ minWidth: 0 }}>
           <div className="det-title">
-            <div className={`cav cav-lg ${d.cavCls}`}>{d.initials}</div>
-            <span>{c.name}</span>
-            <StatusBadge label={c.estado} cls={d.estadoCls} />
-            <span className={`tp ${d.tpCls}`}>{d.tpLabel}</span>
+            <div className={`cav cav-lg ${tipo.avatar}`}>{iniciales(cliente.nombre)}</div>
+            <span data-testid="ficha-nombre">{cliente.nombre}</span>
+            <span data-testid="ficha-estado">
+              <StatusBadge label={cliente.estado} cls={claseDeEstado(cliente.estado)} />
+            </span>
+            <span className={`tp ${tipo.etiqueta}`} data-testid="ficha-tipo">
+              {tipo.texto}
+            </span>
           </div>
           <div className="det-quick">
-            <span className="qi">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M7 9h4M7 13h6" />
-              </svg>
-              {d.docLabel}
+            <span className="qi" data-testid="ficha-documento">
+              {documento}
             </span>
-            <span className="qi">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 3.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L7.1 9.6a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z" />
-              </svg>
-              {c.tel}
+            <span className="qi" data-testid="ficha-telefono">
+              {cliente.telefono || '—'}
             </span>
-            <span className="qi">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="4" width="20" height="16" rx="2" />
-                <path d="M22 7l-10 5L2 7" />
-              </svg>
-              {d.emailShow}
+            <span className="qi" data-testid="ficha-correo">
+              {cliente.correo || '—'}
             </span>
-            <span className="qi">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 10c0 7-9 12-9 12s-9-5-9-12a9 9 0 0 1 18 0z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
-              {c.ciudad}
+            <span className="qi" data-testid="ficha-ciudad">
+              {cliente.ciudad || '—'}
             </span>
           </div>
         </div>
         <div className="det-actions">
-          <button className="btn" type="button">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-              <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" />
-            </svg>
-            Editar
-          </button>
-          <button className="btn" type="button">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 3.1 2h3a2 2 0 0 1 2 1.7 12.8 12.8 0 0 0 .7 2.8 2 2 0 0 1-.5 2L7.1 9.6a16 16 0 0 0 6 6l1.4-1.6a2 2 0 0 1 2-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
-            </svg>
-            Contactar
-          </button>
-          <Link to="/polizas/nueva" className="btn btn-pri">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Nueva póliza
-          </Link>
+          {puedeEditar && (
+            <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Nueva póliza
+            </Link>
+          )}
         </div>
       </div>
 
-      <Tabs tabs={DET_TABS} active={tab} onChange={setTab} />
-
-      {tab === 'resumen' && (
-        <div className="det-grid">
-          <div className="card">
-            <div className="sc-hd">Datos del cliente</div>
-            <div className="info-grid">
-              <InfoItem label="Documento" value={d.docLabel} mono />
-              <InfoItem label="Tipo de cliente" value={c.tipo} />
-              <InfoItem label="Teléfono" value={c.tel} />
-              <InfoItem label="Correo" value={d.emailShow} />
-              <InfoItem label="Ciudad" value={c.ciudad} />
-              <InfoItem label="Dirección" value={d.direccion} />
-              <InfoItem label="Actividad económica" value={d.actividad} />
-              <InfoItem label="Cliente desde" value={d.desde} />
-              <InfoItem label="Asesor asignado" value={d.asesor} />
-            </div>
-          </div>
-          <div className="card side-card">
-            <div className="prima-big">
-              <div className="prima-num money">{d.primaTotalFmt}</div>
-              <div className="prima-lbl">Prima anual · {d.polizasLabel}</div>
-            </div>
-            <div className="kv"><span className="k">Pólizas activas</span><span className="v">{c.polizas}</span></div>
-            <div className="kv"><span className="k">Categoría</span><span className="v">{d.categoria}</span></div>
-            <div className="kv"><span className="k">Estado</span><span className="v">{c.estado}</span></div>
-            <div className="kv"><span className="k">Autoriza datos</span><span className="v">Sí</span></div>
+      <div className="det-grid">
+        <div className="card">
+          <div className="sc-hd">Datos del cliente</div>
+          <div className="info-grid">
+            <InfoItem label="Documento" value={documento} mono />
+            <InfoItem label="Tipo de cliente" value={cliente.tipo} />
+            <InfoItem label="Teléfono" value={cliente.telefono} />
+            <InfoItem label="Correo" value={cliente.correo} />
+            <InfoItem label="Ciudad" value={[cliente.ciudad, cliente.departamento].filter(Boolean).join(', ')} />
+            <InfoItem label="Dirección" value={cliente.direccion} />
+            <InfoItem label="Categoría" value={cliente.categoria} />
+            <InfoItem label="Referido por" value={cliente.referido_por} />
+            <InfoItem label="Cliente desde" value={fechaCorta(cliente.creado_en)} />
           </div>
         </div>
-      )}
+        <div className="card side-card">
+          <div className="prima-big">
+            <div className="prima-num" data-testid="ficha-polizas">
+              {cliente.polizas}
+            </div>
+            <div className="prima-lbl">{cliente.polizas === 1 ? 'póliza asociada' : 'pólizas asociadas'}</div>
+          </div>
+          <div className="kv">
+            <span className="k">Estado</span>
+            <span className="v">{cliente.estado}</span>
+          </div>
+          <div className="kv">
+            <span className="k">Autoriza datos</span>
+            <span className="v" data-testid="ficha-autoriza">
+              {cliente.autoriza_datos ? 'Sí' : 'No'}
+            </span>
+          </div>
+          {cliente.autoriza_datos && cliente.autoriza_datos_en && (
+            <div className="kv">
+              <span className="k">Registrada</span>
+              <span className="v">
+                {fechaCorta(cliente.autoriza_datos_en)}
+                {cliente.autoriza_datos_por ? ` · ${cliente.autoriza_datos_por}` : ''}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
 
-      {tab === 'polizas' && (
-        <div className="card tblwrap">
+      <div className="card" style={{ marginTop: 18 }} data-testid="bloque-polizas">
+        <div className="sc-hd">Pólizas del cliente</div>
+        {polizas.error !== null ? (
+          <div className="empty">{polizas.error.message}</div>
+        ) : polizas.datos === null ? (
+          <div className="empty">Cargando pólizas…</div>
+        ) : listaPolizas.length === 0 ? (
+          <div className="empty" data-testid="polizas-vacio">
+            Este cliente aún no tiene pólizas
+            {puedeEditar && (
+              <div style={{ marginTop: 12 }}>
+                <Link
+                  to={`/polizas/nueva?cliente=${cliente.id}`}
+                  className="btn btn-sm btn-pri"
+                  data-testid="btn-crear-poliza"
+                >
+                  Crear póliza
+                </Link>
+              </div>
+            )}
+          </div>
+        ) : (
           <table className="tbl">
             <thead>
               <tr>
                 <th>Nº de póliza</th>
                 <th>Ramo</th>
                 <th>Aseguradora</th>
-                <th>Prima anual</th>
+                <th>Prima</th>
                 <th>Estado</th>
               </tr>
             </thead>
             <tbody>
-              {d.polizas.map((p) => (
-                <tr className="prow" key={p.num}>
-                  <td><span className="pnum mono">{p.num}</span></td>
+              {listaPolizas.map((p) => (
+                <tr
+                  className="prow"
+                  key={p.id}
+                  onClick={() => navigate(`/polizas/${p.id}`)}
+                  data-testid="poliza-fila"
+                >
+                  <td>
+                    <span className="pnum mono">{p.numero}</span>
+                  </td>
                   <td>{p.ramo}</td>
-                  <td>{p.aseg}</td>
-                  <td className="money">{fmt(p.prima)}</td>
-                  <td><StatusBadge label={p.estado} cls={stCls(p.estado)} /></td>
+                  <td>{p.aseguradora}</td>
+                  <td className="money">{fmt(Number(p.prima))}</td>
+                  <td>
+                    <StatusBadge label={p.estado} cls={p.estado === 'Vigente' ? 'st-vigente' : 'st-off'} />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-      )}
+        )}
+      </div>
 
-      {tab === 'notificaciones' && (
-        <div className="card">
-          <div className="sc-hd">Notificaciones al cliente</div>
-          <div className="notif-row">
-            <span>Póliza por vencer</span>
-            <Switch small on={notifVencer} onToggle={() => setNotifVencer((v) => !v)} />
-          </div>
-          <div className="notif-row">
-            <span>Cobros por vencer</span>
-            <Switch small on={notifCobros} onToggle={() => setNotifCobros((v) => !v)} />
-          </div>
-          <div className="notif-row">
-            <span>Tarjeta de cumpleaños</span>
-            <Switch small on={notifCumple} onToggle={() => setNotifCumple((v) => !v)} />
-          </div>
-          <div className="notif-row">
-            <span>Aviso de cancelación</span>
-            <Switch small on={notifCancel} onToggle={() => setNotifCancel((v) => !v)} />
-          </div>
-        </div>
-      )}
-
-      {tab === 'actividad' && (
-        <div className="card">
+      <div className="det-grid" style={{ marginTop: 18 }}>
+        <div className="card" data-testid="actividad">
           <div className="sc-hd">Actividad reciente</div>
           <div className="timeline" style={{ padding: '10px 20px 18px' }}>
-            <TlItem title="Cliente creado" meta={`Hace 8 meses · ${d.asesor}`} />
-            <TlItem title={`Póliza emitida · ${d.polizas[0]?.ramo ?? 'Cumplimiento'}`} meta={`Hace 3 meses · ${d.primaTotalFmt}`} color="var(--grn)" tint="var(--grn-t)" />
-            <TlItem title="Recordatorio de renovación enviado" meta="Hace 5 días · WhatsApp" color="var(--amb)" tint="var(--amb-t)" />
-            <TlItem title="Correo de bienvenida enviado" meta={`Hace 2 días · ${d.emailShow}`} color="var(--teal)" tint="var(--teal-t)" />
+            {(actividad.datos ?? []).length === 0 ? (
+              <div className="empty">Sin actividad registrada</div>
+            ) : (
+              (actividad.datos ?? []).map((e) => (
+                <div className="tl-item" key={e.id} data-testid="actividad-item">
+                  <div className="tl-dot" />
+                  <div>
+                    <div className="tl-t">{e.resumen}</div>
+                    {e.cambios.length > 0 && (
+                      <div className="tl-d">
+                        {e.cambios
+                          .map(
+                            (c) =>
+                              `${ETIQUETA_CAMPO[c.campo] ?? c.campo}: ${textoDeValor(c.antes)} → ${textoDeValor(c.despues)}`,
+                          )
+                          .join(' · ')}
+                      </div>
+                    )}
+                    <div className="tl-d">
+                      {haceCuanto(e.fecha)}
+                      {e.usuario ? ` · ${e.usuario}` : ''}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
-      )}
 
-      {tab !== 'resumen' && tab !== 'polizas' && tab !== 'notificaciones' && tab !== 'actividad' && (
-        <div className="card placeholder-panel">
-          Contenido de "{curTab.label}" — información vinculada a este cliente.
+        <div className="card side-card">
+          <div className="sc-hd">Notificaciones al cliente</div>
+          {errorPreferencia !== null && (
+            <div className="login-err" role="alert" style={{ margin: 12 }}>
+              {errorPreferencia}
+            </div>
+          )}
+          {!cliente.autoriza_datos && (
+            <div className="hint" style={{ padding: '10px 18px 0' }} data-testid="notif-sin-autorizacion">
+              Sin autorización de datos no se enviarán correos automáticos.
+            </div>
+          )}
+          {PREFERENCIAS.map((p) => (
+            <div className="notif-row" key={p.campo}>
+              <span>{p.etiqueta}</span>
+              <Switch
+                small
+                on={cliente[p.campo]}
+                onToggle={() => alternar(p.campo)}
+                label={p.etiqueta}
+                testId={`notif-${p.campo}`}
+              />
+            </div>
+          ))}
+          <div className="notif-row">
+            <span>Autoriza tratamiento de datos</span>
+            <Switch
+              small
+              on={cliente.autoriza_datos}
+              onToggle={() => alternar('autoriza_datos')}
+              label="Autoriza tratamiento de datos"
+              testId="notif-autoriza_datos"
+            />
+          </div>
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -236,19 +316,7 @@ function InfoItem({ label, value, mono }: { label: string; value: string; mono?:
   return (
     <div className="info-item">
       <div className="info-l">{label}</div>
-      <div className={`info-v${mono ? ' mono' : ''}`}>{value}</div>
-    </div>
-  );
-}
-
-function TlItem({ title, meta, color, tint }: { title: string; meta: string; color?: string; tint?: string }) {
-  return (
-    <div className="tl-item">
-      <div className="tl-dot" style={color ? { background: color, boxShadow: `0 0 0 3px ${tint}` } : undefined} />
-      <div>
-        <div className="tl-t">{title}</div>
-        <div className="tl-d">{meta}</div>
-      </div>
+      <div className={`info-v${mono ? ' mono' : ''}`}>{value || '—'}</div>
     </div>
   );
 }

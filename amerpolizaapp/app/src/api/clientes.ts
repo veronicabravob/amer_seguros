@@ -1,5 +1,6 @@
 /** Llamadas de clientes (HU-008..011) y utilidades de presentación. */
 
+import { fechaCorta } from '../data/fechas';
 import { pedir } from './client';
 
 export type TipoCliente = 'Persona' | 'Empresa' | 'Consorcio';
@@ -344,4 +345,84 @@ export function actualizarBorrador(
 
 export function descartarBorrador(id: number): Promise<void> {
   return pedir<void>(`/clientes/borradores/${id}`, { metodo: 'DELETE' });
+}
+
+// --- ficha (HU-010) -------------------------------------------------------------------------
+
+export type ClienteFicha = ClienteApi & {
+  /** Pólizas asociadas (tomador o asegurado), calculado por el backend. */
+  polizas: number;
+};
+
+export type PolizaCliente = {
+  id: number;
+  numero: string;
+  ramo: string;
+  aseguradora: string;
+  prima: string;
+  estado: string;
+};
+
+export type EventoCliente = {
+  id: number;
+  accion: string;
+  resumen: string;
+  usuario: string | null;
+  fecha: string;
+  cambios: { campo: string; antes: unknown; despues: unknown }[];
+};
+
+export function obtenerCliente(id: number, signal?: AbortSignal): Promise<ClienteFicha> {
+  return pedir<ClienteFicha>(`/clientes/${id}`, { signal });
+}
+
+export function polizasDelCliente(id: number, signal?: AbortSignal): Promise<PolizaCliente[]> {
+  return pedir<PolizaCliente[]>(`/clientes/${id}/polizas`, { signal });
+}
+
+export function actividadDelCliente(id: number, signal?: AbortSignal): Promise<EventoCliente[]> {
+  return pedir<EventoCliente[]>(`/clientes/${id}/actividad`, { signal });
+}
+
+export function cambiarPreferencias(
+  id: number,
+  cambios: Partial<Record<Preferencia | 'autoriza_datos', boolean>>,
+): Promise<ClienteFicha> {
+  return pedir<ClienteFicha>(`/clientes/${id}/notificaciones`, { metodo: 'PATCH', cuerpo: cambios });
+}
+
+/** "hace 5 min", "hace 3 h", "hace 2 días" o la fecha corta. */
+export function haceCuanto(fecha: string, ahora: Date = new Date()): string {
+  const ms = ahora.getTime() - new Date(fecha).getTime();
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return 'hace un momento';
+  if (min < 60) return `hace ${min} min`;
+  const horas = Math.floor(min / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  if (dias < 30) return dias === 1 ? 'hace 1 día' : `hace ${dias} días`;
+  return fechaCorta(fecha);
+}
+
+/** Nombre legible de un campo en la actividad ("notif_cumpleanos" → "Tarjeta de cumpleaños"). */
+export const ETIQUETA_CAMPO: Record<string, string> = {
+  ...Object.fromEntries(PREFERENCIAS.map((p) => [p.campo, p.etiqueta])),
+  autoriza_datos: 'Autoriza datos',
+  telefono: 'Teléfono',
+  correo: 'Correo',
+  direccion: 'Dirección',
+  ciudad: 'Ciudad',
+  documento: 'Documento',
+  tipo_documento: 'Tipo de documento',
+  nombres: 'Nombres',
+  apellidos: 'Apellidos',
+  razon_social: 'Razón social',
+  estado: 'Estado',
+};
+
+export function textoDeValor(valor: unknown): string {
+  if (valor === true) return 'Sí';
+  if (valor === false) return 'No';
+  if (valor === null || valor === undefined || valor === '') return '—';
+  return String(valor);
 }

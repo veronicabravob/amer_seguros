@@ -398,3 +398,65 @@ def marcar_cliente_por_poliza_vigente(usuario, cliente: Cliente) -> bool:
         datos={"cambios": {"estado": {"antes": "Prospecto", "despues": "Cliente"}}},
     )
     return True
+
+
+# --- ficha (HU-010) -------------------------------------------------------------------------
+
+ENTIDAD = Cliente._meta.label  # "clientes.Cliente", como la escribe `registrar_evento`
+LIMITE_ACTIVIDAD = 10
+
+
+def obtener_cliente(cliente_id: int) -> Cliente:
+    """La ficha del cliente con `polizas` anotado; un borrador o un id inexistente → 404."""
+    return anotar_conteo_polizas(_base()).get(pk=cliente_id)
+
+
+def polizas_del_cliente(cliente: Cliente) -> list[dict]:
+    """Pólizas donde el cliente es tomador **o** asegurado (HU-010 RN-1, design D2).
+
+    Punto de extensión: hoy `[]` porque no existen pólizas. Con E4/E5 devuelve, más recientes
+    primero, `{id, numero, ramo, aseguradora, prima, estado}` (contrato `PolizaClienteOut`).
+    """
+    return []
+
+
+def actividad_del_cliente(cliente: Cliente, limite: int = LIMITE_ACTIVIDAD) -> list[Bitacora]:
+    """Últimos eventos del cliente en la bitácora, del más reciente al más antiguo (RN-2)."""
+    return list(
+        Bitacora.objects.filter(entidad=ENTIDAD, entidad_id=str(cliente.pk))
+        .select_related("usuario")
+        .order_by("-fecha", "-id")[:limite]
+    )
+
+
+def _cambios(antes: dict, despues: dict) -> dict:
+    """`{campo: {"antes": a, "despues": d}}` sólo de los campos que cambiaron."""
+    return {
+        campo: {"antes": antes[campo], "despues": despues[campo]}
+        for campo in despues
+        if antes.get(campo) != despues[campo]
+    }
+
+
+@transaction.atomic
+def cambiar_preferencias(usuario, cliente_id: int, cambios: dict) -> Cliente:
+    """Guarda preferencias de notificación y la autorización de datos desde la ficha (CA-4).
+
+    Se guardan aunque no haya autorización: el envío las ignora (`puede_notificar`, D3).
+    """
+    cliente = _base().get(pk=cliente_id)
+    permitidos = {*Cliente.PREFERENCIAS, "autoriza_datos"}
+    datos = {campo: bool(valor) for campo, valor in cambios.items() if campo in permitidos}
+    antes = {campo: getattr(cliente, campo) for campo in datos}
+    _aplicar_datos(usuario, cliente, datos)
+    diferencias = _cambios(antes, {campo: getattr(cliente, campo) for campo in datos})
+    if diferencias:
+        guardar(cliente, usuario)
+        registrar_evento(
+            usuario,
+            Bitacora.Accion.EDITAR,
+            cliente,
+            resumen="Cambió las preferencias de notificación",
+            datos={"cambios": diferencias},
+        )
+    return obtener_cliente(cliente.pk)
