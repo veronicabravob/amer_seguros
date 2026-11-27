@@ -36,6 +36,19 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/usuarios/{usuario_id}"): "usuarios.ver",
     ("PUT", "/usuarios/{usuario_id}"): "usuarios.gestionar",
     ("PATCH", "/usuarios/{usuario_id}/estado"): "usuarios.gestionar",
+    ("GET", "/clientes"): "clientes.ver",
+    ("POST", "/clientes"): "clientes.crear",
+    ("GET", "/clientes/validar-documento"): "clientes.crear",
+    ("GET", "/clientes/borradores"): "clientes.crear",
+    ("GET", "/clientes/borradores/{borrador_id}"): "clientes.crear",
+    ("PUT", "/clientes/borradores/{borrador_id}"): "clientes.crear",
+    ("DELETE", "/clientes/borradores/{borrador_id}"): "clientes.crear",
+    ("GET", "/clientes/{cliente_id}"): "clientes.ver",
+    ("GET", "/clientes/{cliente_id}/polizas"): "clientes.ver",
+    ("GET", "/clientes/{cliente_id}/actividad"): "clientes.ver",
+    ("PATCH", "/clientes/{cliente_id}/notificaciones"): "clientes.editar",
+    ("PUT", "/clientes/{cliente_id}"): "clientes.editar",
+    ("PATCH", "/clientes/{cliente_id}/estado"): "clientes.editar",
 }
 for _c in CATALOGOS:
     ESPERADA |= {
@@ -76,7 +89,12 @@ def test_hu020_rn1_cada_endpoint_fuera_de_auth_declara_su_permiso():
 CUERPOS_PATCH = {
     "/aseguradoras/{aseguradora_id}/estado": {"activa": True},
     "/usuarios/{usuario_id}/estado": {"activo": True},
+    "/clientes/{cliente_id}/notificaciones": {"notif_cumpleanos": True},
+    "/clientes/{cliente_id}/estado": {"estado": "Cliente"},
 }
+
+# Parámetros obligatorios de algunos GET: sin ellos responderían 422 antes del permiso.
+CONSULTAS = {"/clientes/validar-documento": "?tipo_documento=C.C.&doc=1234567"}
 
 ROLES = [
     Usuario.Rol.ADMINISTRADOR,
@@ -106,7 +124,7 @@ def clientes_por_rol(crear_usuario, cliente_de):
 def _llamar(cliente, metodo, ruta):
     url = "/api" + ruta.split("{")[0] + ("999999" + ruta.split("}")[1] if "{" in ruta else "")
     if metodo == "GET":
-        return cliente.get(url)
+        return cliente.get(url + CONSULTAS.get(ruta, ""))
     if metodo == "DELETE":
         return cliente.delete(url)
     cuerpo = CUERPOS_PATCH.get(ruta, {"activo": True})

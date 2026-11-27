@@ -7,8 +7,6 @@ import {
   iniciales,
   listarClientes,
   paginasVisibles,
-  puedeCambiarEstadoCliente,
-  puedeEditarClientes,
 } from './clientes';
 
 function respuesta(estado: number, cuerpo: unknown) {
@@ -70,22 +68,5 @@ describe('paginasVisibles', () => {
     expect(paginasVisibles(1, 10)).toEqual([1, 2, 3, 4, 5]);
     expect(paginasVisibles(6, 10)).toEqual([4, 5, 6, 7, 8]);
     expect(paginasVisibles(10, 10)).toEqual([6, 7, 8, 9, 10]);
-  });
-});
-
-describe('permisos (espejo de apps/clientes/permisos.py)', () => {
-  it('editar: administrador, asesor y recepción', () => {
-    expect(puedeEditarClientes('Administrador')).toBe(true);
-    expect(puedeEditarClientes('Asesor comercial')).toBe(true);
-    expect(puedeEditarClientes('Recepción')).toBe(true);
-    expect(puedeEditarClientes('Cobros')).toBe(false);
-    expect(puedeEditarClientes(undefined)).toBe(false);
-  });
-
-  it('cambiar estado: administrador y asesor', () => {
-    expect(puedeCambiarEstadoCliente('Administrador')).toBe(true);
-    expect(puedeCambiarEstadoCliente('Asesor comercial')).toBe(true);
-    expect(puedeCambiarEstadoCliente('Recepción')).toBe(false);
-    expect(puedeCambiarEstadoCliente(undefined)).toBe(false);
   });
 });

@@ -1,17 +1,21 @@
 """Endpoints de clientes (HU-008..011). Montado en `/api/clientes`.
 
-Consultar: cualquier usuario con sesión. Las escrituras usan las tuplas de roles de
-`apps/clientes/permisos.py` con `requiere_rol`. Las rutas fijas (`validar-documento`,
-`borradores`) se declaran antes que las de `/{cliente_id}`.
+Permisos de la matriz de HU-020 (`apps/usuarios/permisos.py`) con `requiere_permiso`:
+
+- `clientes.ver`: listado, ficha, pólizas y actividad.
+- `clientes.crear`: alta, validar documento y borradores (retomar un borrador es terminar un
+  alta: el borrador aún no es un cliente registrado).
+- `clientes.editar`: editar datos, preferencias de notificación y cambiar el estado.
+
+Las rutas fijas (`validar-documento`, `borradores`) se declaran antes que las de `/{cliente_id}`.
 """
 
 from ninja import Query, Router, Schema, Status
 
-from apps.core.permisos import requiere_rol
+from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
 from . import services
-from .permisos import ROLES_CAMBIO_ESTADO, ROLES_EDICION
 from .schemas import (
     BorradorFilaOut,
     BorradorIn,
@@ -46,8 +50,11 @@ class FiltrosIn(Schema):
 
 
 @router.get(
-    "", response={200: ClientePaginaOut, 422: ErrorOut}, summary="Listar clientes paginados"
+    "",
+    response={200: ClientePaginaOut, **ERRORES_LECTURA, 422: ErrorOut},
+    summary="Listar clientes paginados",
 )
+@requiere_permiso("clientes.ver")
 def listar(request, filtros: Query[FiltrosIn]):
     """Búsqueda por nombre, documento o correo; filtros combinables; 25 por página."""
     datos = filtros.dict()
@@ -56,7 +63,7 @@ def listar(request, filtros: Query[FiltrosIn]):
 
 
 @router.post("", response={201: ClienteOut, **ERRORES_ESCRITURA}, summary="Crear cliente")
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def crear(request, data: ClienteIn):
     """Nace Prospecto (RN-2). Con `borrador=true` se guarda sin exigir los mínimos (CA-6)."""
     datos = data.dict()
@@ -69,7 +76,7 @@ def crear(request, data: ClienteIn):
     response={200: DocumentoDisponibleOut, **ERRORES_LECTURA},
     summary="¿Está libre este documento?",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def validar_documento(
     request, tipo_documento: TipoDocumento, doc: str = "", excluir: int | None = None
 ):
@@ -82,7 +89,7 @@ def validar_documento(
     response={200: list[BorradorFilaOut], **ERRORES_LECTURA},
     summary="Borradores de cliente pendientes",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def listar_borradores(request):
     return services.listar_borradores()
 
@@ -92,7 +99,7 @@ def listar_borradores(request):
     response={200: ClienteOut, **ERRORES_LECTURA},
     summary="Un borrador para retomarlo",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def obtener_borrador(request, borrador_id: int):
     return services.obtener_borrador(borrador_id)
 
@@ -102,7 +109,7 @@ def obtener_borrador(request, borrador_id: int):
     response={200: ClienteOut, **ERRORES_ESCRITURA},
     summary="Guardar o completar un borrador",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def actualizar_borrador(request, borrador_id: int, data: BorradorIn):
     """Con `borrador=false` valida los mínimos y lo registra como cliente Prospecto."""
     datos = data.dict()
@@ -115,7 +122,7 @@ def actualizar_borrador(request, borrador_id: int, data: BorradorIn):
     response={204: None, **ERRORES_ESCRITURA},
     summary="Descartar un borrador",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.crear")
 def descartar_borrador(request, borrador_id: int):
     services.descartar_borrador(request.auth, borrador_id)
     return Status(204, None)
@@ -127,6 +134,7 @@ def descartar_borrador(request, borrador_id: int):
 @router.get(
     "/{cliente_id}", response={200: ClienteFichaOut, **ERRORES_LECTURA}, summary="Ficha del cliente"
 )
+@requiere_permiso("clientes.ver")
 def obtener(request, cliente_id: int):
     """Datos, preferencias y conteo de pólizas. Un borrador o un id inexistente → 404."""
     return services.obtener_cliente(cliente_id)
@@ -137,6 +145,7 @@ def obtener(request, cliente_id: int):
     response={200: list[PolizaClienteOut], **ERRORES_LECTURA},
     summary="Pólizas del cliente (tomador o asegurado)",
 )
+@requiere_permiso("clientes.ver")
 def polizas(request, cliente_id: int):
     return services.polizas_del_cliente(services.obtener_cliente(cliente_id))
 
@@ -146,6 +155,7 @@ def polizas(request, cliente_id: int):
     response={200: list[EventoOut], **ERRORES_LECTURA},
     summary="Últimos 10 eventos del cliente",
 )
+@requiere_permiso("clientes.ver")
 def actividad(request, cliente_id: int):
     return services.actividad_del_cliente(services.obtener_cliente(cliente_id))
 
@@ -155,7 +165,7 @@ def actividad(request, cliente_id: int):
     response={200: ClienteFichaOut, **ERRORES_ESCRITURA},
     summary="Cambiar preferencias de notificación",
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.editar")
 def notificaciones(request, cliente_id: int, data: PreferenciasIn):
     cambios = data.dict(exclude_none=True)
     return services.cambiar_preferencias(request.auth, cliente_id, cambios)
@@ -171,7 +181,7 @@ class EstadoIn(Schema):
 @router.put(
     "/{cliente_id}", response={200: ClienteFichaOut, **ERRORES_ESCRITURA}, summary="Editar cliente"
 )
-@requiere_rol(*ROLES_EDICION)
+@requiere_permiso("clientes.editar")
 def editar(request, cliente_id: int, data: ClienteDatosIn):
     """Mismas reglas del alta. El documento no cambia si hay pólizas emitidas (CA-2)."""
     return services.editar_cliente(request.auth, cliente_id, data.dict())
@@ -182,7 +192,7 @@ def editar(request, cliente_id: int, data: ClienteDatosIn):
     response={200: ClienteFichaOut, **ERRORES_ESCRITURA},
     summary="Cambiar el estado del cliente",
 )
-@requiere_rol(*ROLES_CAMBIO_ESTADO)
+@requiere_permiso("clientes.editar")
 def cambiar_estado(request, cliente_id: int, data: EstadoIn):
     """Prospecto→Cliente, Cliente→Inactivo, Inactivo→Cliente (RN-1); no inactiva con vigentes."""
     return services.cambiar_estado_cliente(request.auth, cliente_id, data.estado)

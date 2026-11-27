@@ -160,3 +160,15 @@ def test_descartar_borrador(cliente_asesor):
 
 def test_cobros_no_ve_borradores(cliente_cobros):
     assert cliente_cobros.get(f"{URL}/borradores").status_code == 403
+
+
+def test_recepcion_retoma_y_completa_un_borrador(cliente_recepcion):
+    """Retomar un borrador es terminar un alta: basta `clientes.crear` (HU-020 CA-4)."""
+    borrador_id = cliente_recepcion.post(URL, {**PERSONA, "borrador": True}).json()["id"]
+
+    assert cliente_recepcion.get(f"{URL}/borradores").status_code == 200
+    assert cliente_recepcion.get(f"{URL}/borradores/{borrador_id}").status_code == 200
+    r = cliente_recepcion.put(f"{URL}/borradores/{borrador_id}", {**PERSONA, "borrador": False})
+
+    assert r.status_code == 200
+    assert r.json()["estado"] == "Prospecto"

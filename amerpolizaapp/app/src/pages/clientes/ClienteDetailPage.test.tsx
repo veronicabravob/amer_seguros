@@ -95,6 +95,7 @@ describe('ClienteDetailPage', () => {
 
     await screen.findByTestId('polizas-vacio');
     expect(screen.queryByTestId('btn-crear-poliza')).toBeNull();
+    expect(screen.queryByTestId('btn-nueva-poliza')).toBeNull();
   });
 
   it('CA-2 · lista las pólizas y cada una abre su detalle', async () => {
@@ -125,6 +126,18 @@ describe('ClienteDetailPage', () => {
     expect(api.cambiarPreferencias).toHaveBeenCalledWith(4, { notif_cumpleanos: true });
     await waitFor(() => expect(interruptor).toHaveAttribute('aria-checked', 'true'));
     expect(api.actividadDelCliente).toHaveBeenCalledTimes(2);
+  });
+
+  it('HU-020 CA-4 · Recepción ve las preferencias pero no puede cambiarlas', async () => {
+    montar('Recepción');
+
+    const interruptor = await screen.findByTestId('notif-notif_cumpleanos');
+    expect(interruptor).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(interruptor);
+
+    expect(api.cambiarPreferencias).not.toHaveBeenCalled();
+    expect(interruptor).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByTestId('btn-editar-cliente')).toBeNull();
   });
 
   it('CA-4 · si el API falla el interruptor vuelve y se avisa', async () => {

@@ -46,12 +46,32 @@ cobro, sin crear ni editar pólizas ni clientes.
 ### Requirement: Alcance del perfil Recepción
 
 Recepción DEBE (MUST) poder crear y consultar clientes y consultar pólizas, sin editar ni crear
-pólizas y sin ver valores de comisión.
+pólizas y sin ver valores de comisión. Recepción NO DEBE editar clientes ya registrados: ni sus
+datos, ni su estado, ni sus preferencias de notificación (`clientes.editar`). Sí DEBE poder
+retomar, completar y descartar borradores de cliente (`clientes.crear`).
+
+> **Decisión (integración E2 × E3, HU-020 CA-4):** la HU dice "puede **crear y consultar**
+> clientes"; no menciona editar. Por eso la matriz no le da `clientes.editar` a Recepción, aunque
+> E3 (HU-009..011) se lo permitía con sus tuplas de roles. Cada operación de `/api/clientes` se
+> asigna así:
+>
+> | Operación | Acción |
+> |---|---|
+> | Listado, ficha, pólizas y actividad | `clientes.ver` |
+> | Alta, validar documento y borradores (ver, retomar, completar, descartar) | `clientes.crear` |
+> | Editar datos, preferencias de notificación y cambiar el estado | `clientes.editar` |
+>
+> Un borrador (HU-009 CA-6) todavía no es un cliente registrado: retomarlo es terminar un alta,
+> así que basta `clientes.crear`. Las preferencias (HU-010 CA-4) cambian un cliente ya registrado,
+> así que exigen `clientes.editar`. No se crea `clientes.cambiar_estado`: los perfiles que pueden
+> cambiar el estado (HU-011) son exactamente los que tienen `clientes.editar`.
 
 #### Scenario: Clientes y consulta de pólizas sin ver comisiones
 
 - **WHEN** un usuario de Recepción inicia sesión
 - **THEN** ve el botón "Crear cliente" y no el botón "Crear póliza"
+- **AND** en la ficha de un cliente no ve "Editar" ni el cambio de estado, y los interruptores de notificación son de sólo lectura
+- **AND** `PATCH /api/clientes/{id}/notificaciones` le responde `403` y el intento queda en la bitácora con la acción `clientes.editar`
 - **AND** el detalle de una póliza no muestra la fila de comisión
 - **AND** `GET /api/ramos` le devuelve las comisiones sin porcentaje ni gastos (`null`)
 

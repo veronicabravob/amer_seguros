@@ -216,7 +216,7 @@ describe('ClientesListPage', () => {
     expect(screen.getByText('detalle 1')).toBeInTheDocument();
   });
 
-  it('el botón Crear cliente sólo aparece a quien puede editar', async () => {
+  it('el botón Crear cliente sólo aparece a quien tiene `clientes.crear`', async () => {
     montar('Cobros');
     await screen.findAllByTestId('cliente-fila');
 
@@ -245,6 +245,17 @@ describe('ClientesListPage', () => {
     await userEvent.click(screen.getByTestId('borrador-fila'));
 
     expect(screen.getByText('formulario')).toBeInTheDocument();
+  });
+
+  it('HU-020 CA-4 · Recepción crea clientes y retoma borradores', async () => {
+    vi.mocked(api.listarBorradores).mockResolvedValue([
+      { id: 9, tipo: 'Persona', nombre: 'Marina A medias', documento: '', actualizado_en: '' },
+    ]);
+    montar('Recepción');
+    await screen.findAllByTestId('cliente-fila');
+
+    expect(screen.getByTestId('btn-crear-cliente')).toBeInTheDocument();
+    expect(await screen.findByTestId('btn-borradores')).toHaveTextContent('Borradores (1)');
   });
 
   it('sin borradores no aparece el botón; Cobros ni los consulta', async () => {

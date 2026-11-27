@@ -109,8 +109,9 @@ DEBE ofrecerse como cliente seleccionable para nuevas pólizas.
 Al crear un cliente, el sistema DEBE (MUST) ofrecer tres tipos: Persona (cédula), Empresa (NIT) y
 Consorcio o unión temporal. Para Empresa y Consorcio el formulario DEBE abrirse con tipo de
 documento NIT y NO DEBE mostrar los campos de persona natural (nombres, apellidos, fecha de
-nacimiento, género, estado civil). Sólo los roles Administrador, Asesor comercial y Recepción
-DEBEN poder crear clientes (`403` para los demás).
+nacimiento, género, estado civil). Sólo los perfiles con `clientes.crear` (Administrador, Asesor
+comercial y Recepción, HU-020) DEBEN poder crear clientes, validar el documento y guardar, retomar,
+completar o descartar borradores (`403` para los demás).
 
 #### Scenario: Selección de "Cliente empresa"
 
@@ -261,7 +262,9 @@ aún no tiene pólizas" con la acción "Crear póliza" para los roles que pueden
 Al cambiar un interruptor de notificación en la ficha, el sistema DEBE (MUST) guardar la
 preferencia y reflejarla al recargar. Las preferencias DEBEN guardarse aunque el cliente no haya
 autorizado el tratamiento de datos, avisando que sin autorización no se envían. El cambio DEBE
-quedar en la actividad del cliente.
+quedar en la actividad del cliente. Cambiar preferencias modifica un cliente existente: exige
+`clientes.editar` (HU-020); sin él los interruptores se muestran en sólo lectura y el API responde
+`403`.
 
 #### Scenario: Cambio de un interruptor y recarga
 
@@ -291,8 +294,8 @@ Al abrir un identificador que no corresponde a un cliente, el sistema DEBE (MUST
 
 ### Requirement: Edición de datos del cliente
 
-El sistema DEBE (MUST) permitir a los roles Administrador, Asesor comercial y Recepción editar
-los datos del cliente con las mismas reglas del alta (mínimos, formato y unicidad del documento,
+El sistema DEBE (MUST) permitir a los perfiles con `clientes.editar` (Administrador y Asesor
+comercial, HU-020; Recepción no) editar los datos del cliente con las mismas reglas del alta (mínimos, formato y unicidad del documento,
 correo válido, números no negativos). El cambio DEBE persistirse, verse en la ficha y registrarse
 en la actividad del cliente. El tipo de cliente y el estado NO DEBEN cambiarse desde la edición.
 
@@ -317,8 +320,8 @@ pólizas emitidas el documento se puede corregir.
 ### Requirement: Ciclo de estado del cliente
 
 El sistema DEBE (MUST) permitir sólo las transiciones Prospecto → Cliente, Cliente → Inactivo e
-Inactivo → Cliente, y DEBE rechazar cualquier otra. Sólo los roles Administrador y Asesor
-comercial DEBEN poder cambiar el estado. Un cliente Inactivo DEBE dejar de aparecer en el
+Inactivo → Cliente, y DEBE rechazar cualquier otra. Sólo los perfiles con `clientes.editar`
+(Administrador y Asesor comercial) DEBEN poder cambiar el estado. Un cliente Inactivo DEBE dejar de aparecer en el
 selector de nuevas pólizas y DEBE conservarse en el histórico.
 
 #### Scenario: Cambio de estado a Inactivo

@@ -188,9 +188,10 @@ describe('ficha: edición y estado', () => {
     expect(screen.getByTestId('ficha-estado')).toHaveTextContent('Cliente');
   });
 
-  it('Recepción edita pero no cambia el estado; Cobros no hace ninguna de las dos', async () => {
+  it('HU-020 CA-4 · sin `clientes.editar` (Recepción, Cobros) no se edita ni se cambia el estado', async () => {
     const { unmount } = montar('/clientes/4', 'Recepción');
-    expect(await screen.findByTestId('btn-editar-cliente')).toBeInTheDocument();
+    await screen.findByTestId('ficha-nombre');
+    expect(screen.queryByTestId('btn-editar-cliente')).toBeNull();
     expect(screen.queryByTestId('btn-cambiar-estado')).toBeNull();
     unmount();
 

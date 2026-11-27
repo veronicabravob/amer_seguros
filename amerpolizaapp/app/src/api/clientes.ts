@@ -94,20 +94,6 @@ export function claseDeEstado(estado: EstadoCliente): string {
   return estado === 'Cliente' ? 'st-vigente' : estado === 'Prospecto' ? 'st-vencer' : 'st-off';
 }
 
-// --- permisos (espejo de api/apps/clientes/permisos.py) -------------------------------------
-// La interfaz sólo oculta acciones: el backend valida siempre.
-
-const ROLES_EDICION = ['Administrador', 'Asesor comercial', 'Recepción'];
-const ROLES_CAMBIO_ESTADO = ['Administrador', 'Asesor comercial'];
-
-export function puedeEditarClientes(rol: string | undefined): boolean {
-  return rol !== undefined && ROLES_EDICION.includes(rol);
-}
-
-export function puedeCambiarEstadoCliente(rol: string | undefined): boolean {
-  return rol !== undefined && ROLES_CAMBIO_ESTADO.includes(rol);
-}
-
 // --- alta y borradores (HU-009) -------------------------------------------------------------
 
 export type TipoDocumento = 'C.C.' | 'C.E.' | 'NIT' | 'Pasaporte';

@@ -8,12 +8,10 @@ import {
   listarBorradores,
   listarClientes,
   paginasVisibles,
-  puedeEditarClientes,
   type EstadoCliente,
   type TipoCliente,
 } from '../../api/clientes';
 import { useConsulta } from '../../api/useConsulta';
-import { useSesion } from '../../context/useSesion';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -29,7 +27,6 @@ function estadoInicial(valor: string | null): StatusKey {
 
 export default function ClientesListPage() {
   const navigate = useNavigate();
-  const { usuario } = useSesion();
   const [params] = useSearchParams();
   const puede = usePuede();
   const [search, setSearch] = useState('');
@@ -40,9 +37,10 @@ export default function ClientesListPage() {
   const [sel, setSel] = useState<Record<number, boolean>>({});
   const [modalOpen, setModalOpen] = useState(false);
   const [verBorradores, setVerBorradores] = useState(false);
-  const puedeEditar = puedeEditarClientes(usuario?.rol);
+  // Retomar un borrador es terminar un alta: basta `clientes.crear` (HU-020 CA-4).
+  const puedeRetomar = puede('clientes.crear');
   // HU-009 CA-6: los borradores no salen en la tabla; se retoman desde aquí.
-  const borradores = useConsulta((signal) => listarBorradores(signal), [], { activa: puedeEditar });
+  const borradores = useConsulta((signal) => listarBorradores(signal), [], { activa: puedeRetomar });
   const pendientes = borradores.datos ?? [];
 
   const { datos, error, cargando, recargar } = useConsulta(
@@ -117,7 +115,7 @@ export default function ClientesListPage() {
             {total} de {totalAgencia} clientes · {selCount} seleccionados
           </p>
         </div>
-        {puedeEditar && pendientes.length > 0 && (
+        {puedeRetomar && pendientes.length > 0 && (
           <button
             className="btn"
             onClick={() => setVerBorradores(true)}

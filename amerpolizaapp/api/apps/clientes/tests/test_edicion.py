@@ -225,11 +225,26 @@ def test_put_200_y_la_ficha_lo_muestra(cliente_asesor, persona):
     assert actividad[0]["usuario"] == "Carlos Rincón"
 
 
-def test_put_recepcion_edita_y_cobros_no(cliente_recepcion, cliente_cobros, persona):
+def _denegaciones(accion: str) -> list[Bitacora]:
+    return list(Bitacora.objects.filter(accion=Bitacora.Accion.ACCESO_DENEGADO, entidad_id=accion))
+
+
+def test_put_ni_recepcion_ni_cobros_editan_y_queda_en_bitacora(
+    cliente_recepcion, cliente_cobros, persona
+):
+    """HU-020 CA-4: Recepción crea y consulta clientes, pero no los edita (`clientes.editar`)."""
     datos = _datos(persona, telefono="311", fecha_nacimiento=None)
 
-    assert cliente_recepcion.put(f"{URL}/{persona.pk}", datos).status_code == 200
+    r = cliente_recepcion.put(f"{URL}/{persona.pk}", datos)
+    assert r.status_code == 403
+    assert r.json()["codigo"] == "sin_permiso"
     assert cliente_cobros.put(f"{URL}/{persona.pk}", datos).status_code == 403
+
+    persona.refresh_from_db()
+    assert persona.telefono == "+57 310 000 0001"
+    denegaciones = _denegaciones("clientes.editar")
+    assert {d.usuario.rol for d in denegaciones} == {Usuario.Rol.RECEPCION, Usuario.Rol.COBROS}
+    assert all(d.datos["ruta"] == f"{URL}/{persona.pk}" for d in denegaciones)
 
 
 def test_put_inexistente_404_y_correo_invalido_422(cliente_asesor, persona):

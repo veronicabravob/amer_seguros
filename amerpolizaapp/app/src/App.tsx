@@ -55,7 +55,9 @@ function App() {
               <Route path="nuevo" element={<ClienteFormPage />} />
             </Route>
             <Route path=":id" element={<ClienteDetailPage />} />
-            <Route path=":id/editar" element={<ClienteFormPage />} />
+            <Route element={<RutaConPermiso accion="clientes.editar" />}>
+              <Route path=":id/editar" element={<ClienteFormPage />} />
+            </Route>
           </Route>
 
           <Route path="configuracion" element={<RutaConPermiso seccion="configuracion" />}>

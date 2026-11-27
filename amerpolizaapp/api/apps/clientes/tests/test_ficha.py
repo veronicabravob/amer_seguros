@@ -166,12 +166,20 @@ def test_patch_notificaciones_200_y_se_refleja_al_recargar(cliente_asesor, crear
     assert cliente_asesor.get(f"{URL}/{cliente.pk}").json()["notif_aviso_cancelacion"] is True
 
 
-def test_patch_notificaciones_exige_rol_de_edicion(cliente_cobros, crear_cliente):
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+def test_patch_notificaciones_exige_clientes_editar(cliente_de, crear_usuario, crear_cliente, rol):
+    """HU-020 CA-4: cambiar preferencias modifica un cliente existente → `clientes.editar`."""
     cliente = crear_cliente()
+    api = cliente_de(crear_usuario(correo="sin.editar@amerseguros.com", rol=rol))
 
-    r = cliente_cobros.patch(f"{URL}/{cliente.pk}/notificaciones", {"notif_cumpleanos": True})
+    r = api.patch(f"{URL}/{cliente.pk}/notificaciones", {"notif_cumpleanos": True})
 
     assert r.status_code == 403
+    cliente.refresh_from_db()
+    assert cliente.notif_cumpleanos is False
+    assert Bitacora.objects.filter(
+        accion=Bitacora.Accion.ACCESO_DENEGADO, entidad_id="clientes.editar"
+    ).exists()
 
 
 def test_patch_notificaciones_valor_invalido_422(cliente_asesor, crear_cliente):

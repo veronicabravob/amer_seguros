@@ -14,14 +14,11 @@ import {
   iniciales,
   obtenerCliente,
   polizasDelCliente,
-  puedeCambiarEstadoCliente,
-  puedeEditarClientes,
   textoDeValor,
   type ClienteFicha,
   type Preferencia,
 } from '../../api/clientes';
 import { useConsulta } from '../../api/useConsulta';
-import { useSesion } from '../../context/useSesion';
 import { fechaCorta } from '../../data/fechas';
 import { fmt } from '../../data/helpers';
 import Modal from '../../components/ui/Modal';
@@ -34,10 +31,9 @@ export default function ClienteDetailPage() {
   const navigate = useNavigate();
   const { id: idTexto } = useParams<{ id: string }>();
   const id = idTexto !== undefined && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
-  const { usuario } = useSesion();
-  const puedeEditar = puedeEditarClientes(usuario?.rol);
-  const puedeCambiarEstado = puedeCambiarEstadoCliente(usuario?.rol);
+  // HU-020: editar datos, preferencias y estado exige `clientes.editar` (Recepción sólo crea y consulta).
   const puede = usePuede();
+  const puedeEditar = puede('clientes.editar');
 
   const ficha = useConsulta((signal) => obtenerCliente(id ?? 0, signal), [id], { activa: id !== null });
   const polizas = useConsulta((signal) => polizasDelCliente(id ?? 0, signal), [id], {
@@ -164,7 +160,7 @@ export default function ClienteDetailPage() {
               Editar
             </Link>
           )}
-          {puedeCambiarEstado && (
+          {puedeEditar && (
             <button
               className="btn"
               type="button"
@@ -178,7 +174,7 @@ export default function ClienteDetailPage() {
             </button>
           )}
           {puede('polizas.crear') && (
-            <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri" data-testid="btn-crear-poliza">
+            <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri" data-testid="btn-nueva-poliza">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                 <path d="M12 5v14M5 12h14" />
               </svg>
@@ -241,7 +237,7 @@ export default function ClienteDetailPage() {
         ) : listaPolizas.length === 0 ? (
           <div className="empty" data-testid="polizas-vacio">
             Este cliente aún no tiene pólizas
-            {puedeEditar && (
+            {puede('polizas.crear') && (
               <div style={{ marginTop: 12 }}>
                 <Link
                   to={`/polizas/nueva?cliente=${cliente.id}`}
@@ -342,6 +338,7 @@ export default function ClienteDetailPage() {
                 onToggle={() => alternar(p.campo)}
                 label={p.etiqueta}
                 testId={`notif-${p.campo}`}
+                disabled={!puedeEditar}
               />
             </div>
           ))}
@@ -353,6 +350,7 @@ export default function ClienteDetailPage() {
               onToggle={() => alternar('autoriza_datos')}
               label="Autoriza tratamiento de datos"
               testId="notif-autoriza_datos"
+              disabled={!puedeEditar}
             />
           </div>
         </div>

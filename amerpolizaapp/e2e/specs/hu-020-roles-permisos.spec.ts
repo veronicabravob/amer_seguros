@@ -12,6 +12,7 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { URL_BASE } from '../apoyo/entorno';
+import { cedulaNueva } from '../apoyo/clientes';
 import { CUENTAS, enLaBaseDePruebas, ingresar } from '../apoyo/sesion';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
@@ -149,6 +150,41 @@ test.describe('Requirement · Alcance del perfil Recepción', () => {
 
     await page.goto('/clientes');
     await expect(page.getByTestId('btn-crear-cliente')).toBeVisible();
+
+    // Crea y consulta clientes, pero no los edita (`clientes.editar`): ni datos, ni estado, ni
+    // preferencias de notificación. El API lo niega y deja el intento en la bitácora.
+    const alta = await page.request.post('/api/clientes', {
+      headers: CABECERAS,
+      data: {
+        tipo: 'Persona',
+        documento: cedulaNueva(),
+        nombres: 'Recepción',
+        apellidos: `E2E ${sufijo()}`,
+        telefono: '+57 311 000 0020',
+      },
+    });
+    expect(alta.status()).toBe(201);
+    const { id } = (await alta.json()) as { id: number };
+    await page.goto(`/clientes/${id}`);
+    await expect(page.getByTestId('ficha-nombre')).toContainText('Recepción');
+    await expect(page.getByTestId('btn-editar-cliente')).toHaveCount(0);
+    await expect(page.getByTestId('btn-cambiar-estado')).toHaveCount(0);
+    await expect(page.getByTestId('notif-notif_cumpleanos')).toHaveAttribute('aria-disabled', 'true');
+    const preferencia = await page.request.patch(`/api/clientes/${id}/notificaciones`, {
+      headers: CABECERAS,
+      data: { notif_cumpleanos: true },
+    });
+    expect(preferencia.status()).toBe(403);
+    expect((await preferencia.json()).codigo).toBe('sin_permiso');
+    const denegaciones = enLaBaseDePruebas(
+      'from apps.core.models import Bitacora;' +
+        'print(Bitacora.objects.filter(accion="acceso_denegado", ' +
+        `usuario__correo="${correo}", entidad_id="clientes.editar").count())`,
+    );
+    expect(denegaciones).toBe('1');
+    await page.goto(`/clientes/${id}/editar`);
+    await expect(page.getByTestId('sin-permiso')).toContainText(MENSAJE);
+
     await page.goto('/polizas');
     await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
     await expect(page.getByTestId('btn-crear-poliza')).toHaveCount(0);
