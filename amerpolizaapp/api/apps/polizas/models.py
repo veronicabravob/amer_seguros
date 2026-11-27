@@ -98,6 +98,17 @@ class Poliza(ModeloAuditable):
         CONTRACTUAL = "Contractual", "Contractual"
         OTRA = "Otra", "Otra"
 
+    class TipoColectivo(models.TextChoices):
+        EMPLEADOS = "Empleados", "Empleados"
+        DEUDORES = "Deudores", "Deudores"
+        ESTUDIANTES = "Estudiantes", "Estudiantes"
+        ASOCIADOS = "Asociados", "Asociados"
+
+    class CriterioAgrupacion(models.TextChoices):
+        POR_CLIENTE = "Por cliente", "Por cliente"
+        POR_RAMO = "Por ramo", "Por ramo"
+        POR_ASEGURADORA = "Por aseguradora", "Por aseguradora"
+
     # --- identificación -------------------------------------------------------------------
     numero = models.CharField("número de póliza", max_length=40)
     numero_normalizado = models.CharField(
@@ -156,6 +167,18 @@ class Poliza(ModeloAuditable):
     )
     forma_pago = models.CharField(
         "forma de pago", max_length=12, choices=FormaPago.choices, default=FormaPago.CONTADO
+    )
+
+    # --- campos por tipo (HU-014 CA-3) ------------------------------------------------------
+    tipo_colectivo = models.CharField(
+        "tipo de colectivo", max_length=20, choices=TipoColectivo.choices, blank=True
+    )
+    numero_asegurados = models.PositiveIntegerField("número de asegurados", null=True, blank=True)
+    criterio_agrupacion = models.CharField(
+        "criterio de agrupación", max_length=20, choices=CriterioAgrupacion.choices, blank=True
+    )
+    polizas_a_agrupar = models.PositiveIntegerField(
+        "nº de pólizas a agrupar", null=True, blank=True
     )
 
     # --- vigencia y riesgo -----------------------------------------------------------------
@@ -260,3 +283,28 @@ class Poliza(ModeloAuditable):
     def save(self, *args, **kwargs):
         self._normalizar_campos()
         super().save(*args, **kwargs)
+
+
+class BorradorPoliza(models.Model):
+    """Borrador del asistente de emisión (HU-014 CA-8, design D5).
+
+    Uno por usuario y privado: sólo su dueño lo ve. Guarda lo escrito tal cual, sin validar, y se
+    borra al emitir la póliza o al descartarlo.
+    """
+
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        verbose_name="usuario",
+        on_delete=models.CASCADE,
+        related_name="borrador_poliza",
+    )
+    datos = models.JSONField("datos capturados", default=dict, blank=True)
+    paso = models.PositiveSmallIntegerField("paso del asistente", default=1)
+    actualizado_en = models.DateTimeField("actualizado en", auto_now=True)
+
+    class Meta:
+        verbose_name = "borrador de póliza"
+        verbose_name_plural = "borradores de póliza"
+
+    def __str__(self):
+        return f"Borrador de {self.usuario}"

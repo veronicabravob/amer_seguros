@@ -1,0 +1,214 @@
+"""Emisión de pólizas desde el asistente (HU-014).
+
+`crear_poliza` replica en el backend todas las validaciones del asistente (design D2): avanzar de
+paso en la pantalla no sustituye a ésta. La liquidación sale de HU-015
+(`services.calcular_liquidacion`) y el alta pasa por `services.registrar_alta` (HU-012 D6), que
+deja el evento y convierte al Prospecto en Cliente.
+"""
+
+from datetime import date
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
+from apps.clientes.models import Cliente
+from apps.core.excepciones import ReglaDeNegocio
+from apps.usuarios.models import Usuario
+
+from . import services
+from .models import (
+    MENSAJE_NUMERO_DUPLICADO,
+    BorradorPoliza,
+    Poliza,
+    numero_para_buscar,
+)
+
+MENSAJE_OBLIGATORIO = "Este campo es obligatorio"
+MENSAJE_CLIENTE = "El cliente debe existir y estar activo"
+MENSAJE_ASEGURADORA = "La aseguradora debe existir y estar activa"
+MENSAJE_RAMO = "El ramo debe existir y estar activo"
+MENSAJE_RAMO_SIN_ASEGURADORA = "El ramo no está asociado a la aseguradora"
+MENSAJE_ASESOR = "El asesor asignado debe ser un vendedor activo"
+MENSAJE_ASEGURADOS = "Debe haber al menos un asegurado"
+
+# D1: perfiles que pueden figurar como vendedor (asesor asignado) de una póliza.
+ROLES_VENDEDOR = (Usuario.Rol.ADMINISTRADOR, Usuario.Rol.ASESOR)
+
+# CA-3: obligatorios propios de cada tipo de póliza.
+OBLIGATORIOS_POR_TIPO = {
+    Poliza.Tipo.INDIVIDUAL: ("riesgo",),
+    Poliza.Tipo.COLECTIVA: ("tipo_colectivo", "numero_asegurados"),
+    Poliza.Tipo.AGRUPADORA: ("criterio_agrupacion",),
+}
+OBLIGATORIOS = (
+    "numero",
+    "cliente_id",
+    "aseguradora_id",
+    "ramo_id",
+    "fecha_inicio",
+    "fecha_fin",
+    "prima_neta",
+)
+
+
+def _vacio(valor) -> bool:
+    return valor is None or (isinstance(valor, str) and valor.strip() == "")
+
+
+def campos_faltantes(datos: dict) -> dict:
+    """CA-2 y CA-3: `{campo: mensaje}` de los obligatorios generales y del tipo que faltan."""
+    tipo = datos.get("tipo") or Poliza.Tipo.INDIVIDUAL
+    errores = {
+        campo: MENSAJE_OBLIGATORIO
+        for campo in (*OBLIGATORIOS, *OBLIGATORIOS_POR_TIPO.get(tipo, ()))
+        if _vacio(datos.get(campo))
+    }
+    asegurados = datos.get("numero_asegurados")
+    if tipo == Poliza.Tipo.COLECTIVA and asegurados is not None and asegurados < 1:
+        errores["numero_asegurados"] = MENSAJE_ASEGURADOS
+    return errores
+
+
+# --- número único (RN-1, CA-5) --------------------------------------------------------------
+
+
+def numero_disponible(numero: str, aseguradora_id: int) -> bool:
+    return not Poliza.objects.filter(
+        aseguradora_id=aseguradora_id, numero_normalizado=numero_para_buscar(numero)
+    ).exists()
+
+
+def validar_numero(numero: str, aseguradora_id: int | None) -> dict:
+    """`GET /api/polizas/validar-numero`: aviso antes de guardar (D2)."""
+    if _vacio(numero) or aseguradora_id is None:
+        return {"disponible": False, "mensaje": MENSAJE_OBLIGATORIO}
+    if numero_disponible(numero, aseguradora_id):
+        return {"disponible": True, "mensaje": ""}
+    return {"disponible": False, "mensaje": MENSAJE_NUMERO_DUPLICADO}
+
+
+# --- vendedor (D1) --------------------------------------------------------------------------
+
+
+def asesores_asignables(usuario):
+    """Vendedores activos que `usuario` puede asignar: el Asesor sólo a sí mismo."""
+    vendedores = Usuario.objects.filter(estado=Usuario.Estado.ACTIVO, rol__in=ROLES_VENDEDOR)
+    if usuario.rol != Usuario.Rol.ADMINISTRADOR:
+        vendedores = vendedores.filter(pk=usuario.pk)
+    return vendedores.select_related("sede").order_by("nombre", "id")
+
+
+# --- referencias (RN-3) ---------------------------------------------------------------------
+
+
+def _referencias(datos: dict, usuario) -> tuple:
+    errores = {}
+    cliente = (
+        Cliente.objects.filter(pk=datos["cliente_id"], es_borrador=False)
+        .exclude(estado=Cliente.Estado.INACTIVO)
+        .first()
+    )
+    if cliente is None:
+        errores["cliente_id"] = MENSAJE_CLIENTE
+    aseguradora = Aseguradora.objects.filter(pk=datos["aseguradora_id"], activa=True).first()
+    if aseguradora is None:
+        errores["aseguradora_id"] = MENSAJE_ASEGURADORA
+    ramo = Ramo.objects.filter(pk=datos["ramo_id"], activo=True).first()
+    if ramo is None:
+        errores["ramo_id"] = MENSAJE_RAMO
+    elif (
+        aseguradora is not None
+        and not ComisionRamo.objects.filter(ramo=ramo, aseguradora=aseguradora).exists()
+    ):
+        errores["ramo_id"] = MENSAJE_RAMO_SIN_ASEGURADORA
+    asesor_id = datos.get("asesor_id") or usuario.pk
+    asesor = Usuario.objects.filter(
+        pk=asesor_id, estado=Usuario.Estado.ACTIVO, rol__in=ROLES_VENDEDOR
+    ).first()
+    if asesor is None:
+        errores["asesor_id"] = MENSAJE_ASESOR
+    if errores:
+        raise ValidationError(errores)
+    return cliente, aseguradora, ramo, asesor
+
+
+def expedicion_por_defecto(inicio: date, hoy: date) -> date:
+    """D2: hoy, o el inicio si la póliza empezó antes de hoy (RN-2: nunca después del inicio)."""
+    return min(hoy, inicio)
+
+
+# --- emisión (CA-7) -------------------------------------------------------------------------
+
+
+@transaction.atomic
+def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
+    """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario."""
+    faltantes = campos_faltantes(datos)
+    if faltantes:
+        raise ValidationError(faltantes)
+    cliente, aseguradora, ramo, asesor = _referencias(datos, usuario)
+    if not numero_disponible(datos["numero"], aseguradora.pk):
+        raise ReglaDeNegocio("numero_duplicado", MENSAJE_NUMERO_DUPLICADO, "numero")
+
+    try:
+        calculo = services.calcular_liquidacion(
+            usuario,
+            {**datos, "prima": datos["prima_neta"], "modo": "neta"},
+            ramo=ramo,
+            aseguradora=aseguradora,
+        )
+    except ValidationError as error:
+        # En el asistente la prima que se captura es la neta (HU-015 D2).
+        errores = error.message_dict
+        if "prima" in errores:
+            errores["prima_neta"] = errores.pop("prima")
+        raise ValidationError(errores) from error
+    tipo = datos.get("tipo") or Poliza.Tipo.INDIVIDUAL
+    colectiva, agrupadora = tipo == Poliza.Tipo.COLECTIVA, tipo == Poliza.Tipo.AGRUPADORA
+    poliza = Poliza(
+        numero=datos["numero"],
+        tipo=tipo,
+        aseguradora=aseguradora,
+        ramo=ramo,
+        cliente=cliente,
+        sede=asesor.sede,
+        asesor=asesor,
+        riesgo=datos.get("riesgo") or "",
+        tipo_colectivo=(datos.get("tipo_colectivo") or "") if colectiva else "",
+        numero_asegurados=datos.get("numero_asegurados") if colectiva else None,
+        criterio_agrupacion=(datos.get("criterio_agrupacion") or "") if agrupadora else "",
+        polizas_a_agrupar=datos.get("polizas_a_agrupar") if agrupadora else None,
+        fecha_inicio=datos["fecha_inicio"],
+        fecha_fin=datos["fecha_fin"],
+        fecha_expedicion=datos.get("fecha_expedicion")
+        or expedicion_por_defecto(datos["fecha_inicio"], services.hoy()),
+        renovable=datos.get("renovable", True),
+        estado=Poliza.Estado.VIGENTE,
+        es_renovacion=False,
+        **calculo.campos_poliza(),
+    )
+    # D1: quien emite debe poder editar lo que emite (el Asesor sólo se asigna a sí mismo).
+    services.exigir_edicion(usuario, poliza, request)
+    services.registrar_alta(usuario, poliza)
+    BorradorPoliza.objects.filter(usuario=usuario).delete()
+    return poliza
+
+
+# --- borrador (CA-8, D5) --------------------------------------------------------------------
+
+
+def obtener_borrador(usuario) -> BorradorPoliza:
+    """El borrador del usuario o `BorradorPoliza.DoesNotExist` (404)."""
+    return BorradorPoliza.objects.get(usuario=usuario)
+
+
+def guardar_borrador(usuario, datos: dict, paso: int) -> BorradorPoliza:
+    borrador, _ = BorradorPoliza.objects.update_or_create(
+        usuario=usuario, defaults={"datos": datos, "paso": paso}
+    )
+    return borrador
+
+
+def descartar_borrador(usuario) -> None:
+    BorradorPoliza.objects.filter(usuario=usuario).delete()
