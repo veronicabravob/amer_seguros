@@ -47,7 +47,11 @@ def test_el_login_no_devuelve_la_contrasena_en_el_cuerpo(client, usuario):
 # --- 4.2 login ----------------------------------------------------------------
 
 
-def test_login_correcto_devuelve_el_usuario(client, usuario):
+def test_login_correcto_devuelve_el_usuario(client, usuario, crear_sede):
+    # HU-019: la sede es una relación, pero la sesión la entrega como el nombre (texto).
+    usuario.sede = crear_sede("Duitama")
+    usuario.save()
+
     respuesta = _login(client)
     cuerpo = respuesta.json()
 

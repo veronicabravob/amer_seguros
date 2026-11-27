@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { attentionItems, policies, productionRaw } from '../data/mockData';
 import { productionChart, ramosCartera } from '../data/helpers';
+import { usePuede } from '../components/auth/permisos';
 
 export default function DashboardPage() {
+  const puede = usePuede();
   const production = productionChart(productionRaw);
   const ramos = ramosCartera(policies);
 
@@ -13,12 +15,14 @@ export default function DashboardPage() {
           <h1 className="h1">Resumen de pólizas</h1>
           <p className="psub">Estado general de la cartera · actualizado hoy</p>
         </div>
-        <Link to="/polizas/nueva" className="btn btn-pri">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Crear póliza
-        </Link>
+        {puede('polizas.crear') && (
+          <Link to="/polizas/nueva" className="btn btn-pri" data-testid="btn-crear-poliza">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Crear póliza
+          </Link>
+        )}
       </div>
 
       <div className="kpis">

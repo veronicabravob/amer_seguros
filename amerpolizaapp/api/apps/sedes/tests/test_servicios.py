@@ -180,8 +180,9 @@ def test_hu007_ca1_una_sede_nueva_tiene_cero_usuarios(crear):
     assert crear("Villa de Leyva").usuarios == 0
 
 
-def test_hu007_rn3_el_conteo_se_calcula_desde_los_usuarios(crear, crear_usuario):
-    crear("Duitama")
+def test_hu007_rn3_el_conteo_se_calcula_desde_los_usuarios(crear, crear_usuario, usuario_admin):
+    usuario_admin.sede = crear("Duitama")
+    usuario_admin.save()
     crear("Tunja")
     crear_usuario(correo="a@amerseguros.com", sede="Tunja")
     crear_usuario(correo="b@amerseguros.com", sede="tunja")
@@ -249,7 +250,7 @@ def test_hu007_puede_eliminar_la_unica_sede(crear, usuario_admin):
     assert not Sede.objects.exists()
 
 
-def test_hu007_d3_renombrar_propaga_el_nombre_a_sus_usuarios(crear, crear_usuario, usuario_admin):
+def test_hu019_renombrar_conserva_los_usuarios_por_la_relacion(crear, crear_usuario, usuario_admin):
     crear("Duitama")
     tunja = crear("Tunja")
     carlos = crear_usuario(correo="a@amerseguros.com", sede="Tunja")
@@ -257,7 +258,8 @@ def test_hu007_d3_renombrar_propaga_el_nombre_a_sus_usuarios(crear, crear_usuari
     editada = services.editar_sede(usuario_admin, tunja.pk, datos("Tunja Centro"))
 
     carlos.refresh_from_db()
-    assert carlos.sede == "Tunja Centro"
+    assert carlos.sede_id == tunja.pk
+    assert carlos.nombre_sede == "Tunja Centro"
     assert editada.usuarios == 1
 
 

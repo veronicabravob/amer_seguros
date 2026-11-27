@@ -27,6 +27,7 @@ import { fmt } from '../../data/helpers';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Switch from '../../components/ui/Switch';
+import { usePuede } from '../../components/auth/permisos';
 
 /** Ficha del cliente (HU-010): datos, pólizas, preferencias y actividad en una sola pantalla. */
 export default function ClienteDetailPage() {
@@ -36,6 +37,7 @@ export default function ClienteDetailPage() {
   const { usuario } = useSesion();
   const puedeEditar = puedeEditarClientes(usuario?.rol);
   const puedeCambiarEstado = puedeCambiarEstadoCliente(usuario?.rol);
+  const puede = usePuede();
 
   const ficha = useConsulta((signal) => obtenerCliente(id ?? 0, signal), [id], { activa: id !== null });
   const polizas = useConsulta((signal) => polizasDelCliente(id ?? 0, signal), [id], {
@@ -175,8 +177,8 @@ export default function ClienteDetailPage() {
               {siguiente.accion}
             </button>
           )}
-          {puedeEditar && (
-            <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri">
+          {puede('polizas.crear') && (
+            <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri" data-testid="btn-crear-poliza">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                 <path d="M12 5v14M5 12h14" />
               </svg>

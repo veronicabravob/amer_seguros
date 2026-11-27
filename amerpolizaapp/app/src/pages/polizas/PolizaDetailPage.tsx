@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { policies } from '../../data/mockData';
 import { buildPolicyDetail } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
+import { usePuede } from '../../components/auth/permisos';
 
 const DET_TABS: TabDef[] = [
   { key: 'resumen', label: 'Resumen' },
@@ -17,6 +18,7 @@ const DET_TABS: TabDef[] = [
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
+  const puede = usePuede();
   const { id } = useParams<{ id: string }>();
   const [tab, setTab] = useState('resumen');
 
@@ -53,20 +55,24 @@ export default function PolizaDetailPage() {
           </div>
         </div>
         <div className="det-actions">
-          <button className="btn" type="button">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-              <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" />
-            </svg>
-            Editar
-          </button>
-          <button className="btn" type="button">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8" />
-            </svg>
-            Renovar
-          </button>
-          <button className="btn btn-pri" type="button">
+          {puede('polizas.editar') && (
+            <button className="btn" type="button" data-testid="btn-editar-poliza">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" />
+              </svg>
+              Editar
+            </button>
+          )}
+          {puede('polizas.editar') && (
+            <button className="btn" type="button" data-testid="btn-renovar-poliza">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8" />
+              </svg>
+              Renovar
+            </button>
+          )}
+          <button className="btn btn-pri" type="button" data-testid="btn-descargar-poliza">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M12 12v9M8 17l4 4 4-4M20 16.7A5 5 0 0 0 18 7h-1.3A8 8 0 1 0 4 15" />
             </svg>
@@ -101,10 +107,13 @@ export default function PolizaDetailPage() {
               <div className="prima-num money">{d.primaFmt}</div>
               <div className="prima-lbl">Prima anual · IVA incluido</div>
             </div>
-            <div className="kv"><span className="k">Prima neta</span><span className="v money">{d.neta}</span></div>
+            <div className="kv" data-testid="poliza-prima-neta"><span className="k">Prima neta</span><span className="v money">{d.neta}</span></div>
             <div className="kv"><span className="k">Gastos</span><span className="v money">{d.gastos}</span></div>
             <div className="kv"><span className="k">IVA (19%)</span><span className="v money">{d.iva}</span></div>
-            <div className="kv"><span className="k">Comisión (30%)</span><span className="v money">{d.comision}</span></div>
+            {/* HU-020 RN-2: la comisión sólo la ve quien tiene `comisiones.ver`; se oculta, no se vacía. */}
+            {puede('comisiones.ver') && (
+              <div className="kv" data-testid="poliza-comision"><span className="k">Comisión (30%)</span><span className="v money">{d.comision}</span></div>
+            )}
             <div className="kv"><span className="k">Valor asegurado</span><span className="v money">{d.asegurado}</span></div>
             <div className="kv">
               <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Total a pagar</span>

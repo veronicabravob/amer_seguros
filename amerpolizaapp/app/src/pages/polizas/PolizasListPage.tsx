@@ -4,11 +4,13 @@ import { policies, TOTAL_POLIZAS } from '../../data/mockData';
 import { toPolicyRow } from '../../data/helpers';
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import Chips from '../../components/ui/Chips';
+import { usePuede } from '../../components/auth/permisos';
 
 type StatusKey = 'all' | 'vigente' | 'vencer' | 'vencida' | 'nueva';
 
 export default function PolizasListPage() {
   const navigate = useNavigate();
+  const puede = usePuede();
   const { search } = useGlobalSearch();
   const [status, setStatus] = useState<StatusKey>('all');
   const [mode, setMode] = useState<'table' | 'cards'>('table');
@@ -64,12 +66,14 @@ export default function PolizasListPage() {
           <h1 className="h1">Listado de pólizas</h1>
           <p className="psub">{rows.length} de {TOTAL_POLIZAS} pólizas · {selCount} seleccionadas</p>
         </div>
-        <Link to="/polizas/nueva" className="btn btn-pri">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Crear póliza
-        </Link>
+        {puede('polizas.crear') && (
+          <Link to="/polizas/nueva" className="btn btn-pri" data-testid="btn-crear-poliza">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Crear póliza
+          </Link>
+        )}
       </div>
 
       <div className="tabs">

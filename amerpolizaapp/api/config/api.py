@@ -31,6 +31,7 @@ from apps.core.excepciones import ReglaDeNegocio
 from apps.parametros.api import router as parametros_router
 from apps.sedes.api import router as sedes_router
 from apps.usuarios.api import router as auth_router
+from apps.usuarios.api_gestion import router as usuarios_router
 from apps.usuarios.auth import sesion
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ api.add_router("/ramos", ramos_router)
 api.add_router("/sedes", sedes_router)
 api.add_router("/parametros", parametros_router)
 api.add_router("/clientes", clientes_router)
+api.add_router("/usuarios", usuarios_router)
 
 
 def _error(request, estado: int, codigo: str, mensaje: str, campo=None, detalle=None):

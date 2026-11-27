@@ -57,8 +57,8 @@ def test_no_acepta_el_conteo_de_usuarios_en_la_entrada(cliente_admin):
     assert r.json()["usuarios"] == 0
 
 
-def test_listar_lo_puede_cualquier_rol_con_sesion(cliente_asesor, db):
-    Sede.objects.create(
+def test_listar_lo_puede_cualquier_rol_con_sesion(cliente_asesor, usuario_asesor, db):
+    tunja = Sede.objects.create(
         nombre="Tunja",
         correo="t@a.co",
         telefono="1",
@@ -66,6 +66,8 @@ def test_listar_lo_puede_cualquier_rol_con_sesion(cliente_asesor, db):
         ciudad="Tunja",
         es_principal=True,
     )
+    usuario_asesor.sede = tunja
+    usuario_asesor.save()
 
     r = cliente_asesor.get(URL)
 

@@ -20,8 +20,9 @@ export type Comision = {
   aseguradora_nombre: string;
   aseguradora_pct_iva: string;
   aseguradora_activa: boolean;
-  pct: string;
-  gastos_defecto: string;
+  /** `null` para los perfiles sin `comisiones.ver` (HU-020 RN-2). */
+  pct: string | null;
+  gastos_defecto: string | null;
 };
 
 export type Ramo = {

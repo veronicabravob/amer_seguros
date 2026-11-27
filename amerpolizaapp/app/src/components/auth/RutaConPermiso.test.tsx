@@ -1,14 +1,17 @@
-/** HU-002 CA-5 — la ruta directa a una sección sin permiso responde "No tienes permiso". */
+/**
+ * HU-002 CA-5 / HU-020 CA-5 — la ruta directa a una sección o acción sin permiso responde
+ * "No tienes permiso para esta sección".
+ */
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import type { Seccion, UsuarioSesion } from '../../api/sesion';
+import type { Accion, Seccion, UsuarioSesion } from '../../api/sesion';
 import { SesionCtx, type Sesion } from '../../context/useSesion';
 import RutaConPermiso from './RutaConPermiso';
 
-function usuarioCon(permisos: Seccion[]): UsuarioSesion {
+function usuarioCon(permisos: Seccion[], acciones: Accion[] = []): UsuarioSesion {
   return {
     nombre: 'Carlos Rincón',
     correo: 'carlos.rincon@amerseguros.com',
@@ -18,6 +21,7 @@ function usuarioCon(permisos: Seccion[]): UsuarioSesion {
     iniciales: 'CR',
     agencia: 'AMER Seguros',
     permisos,
+    acciones,
   };
 }
 
@@ -45,6 +49,11 @@ function montar(usuario: UsuarioSesion | null, ruta = '/configuracion/usuarios')
           <Route path="/configuracion" element={<RutaConPermiso seccion="configuracion" />}>
             <Route path="usuarios" element={<div>usuarios del sistema</div>} />
           </Route>
+          <Route path="/polizas" element={<RutaConPermiso seccion="polizas" />}>
+            <Route element={<RutaConPermiso accion="polizas.crear" />}>
+              <Route path="nueva" element={<div>alta de póliza</div>} />
+            </Route>
+          </Route>
         </Routes>
       </MemoryRouter>
     </SesionCtx.Provider>,
@@ -62,7 +71,9 @@ describe('RutaConPermiso', () => {
   it('sin permiso muestra "No tienes permiso" y oculta la pantalla', () => {
     montar(usuarioCon(['dashboard', 'clientes', 'polizas']));
 
-    expect(screen.getByTestId('sin-permiso')).toHaveTextContent('No tienes permiso');
+    expect(screen.getByTestId('sin-permiso')).toHaveTextContent(
+      'No tienes permiso para esta sección',
+    );
     expect(screen.queryByText('usuarios del sistema')).not.toBeInTheDocument();
   });
 
@@ -84,5 +95,18 @@ describe('RutaConPermiso', () => {
     await userEvent.click(screen.getByTestId('sin-permiso-inicio'));
 
     expect(screen.getByText('tablero')).toBeInTheDocument();
+  });
+
+  it('HU-020 CA-3 · con la acción de la ruta deja ver la pantalla', () => {
+    montar(usuarioCon(['polizas'], ['polizas.ver', 'polizas.crear']), '/polizas/nueva');
+
+    expect(screen.getByText('alta de póliza')).toBeInTheDocument();
+  });
+
+  it('HU-020 CA-3 · sin la acción de la ruta responde sin permiso aunque vea la sección', () => {
+    montar(usuarioCon(['polizas'], ['polizas.ver']), '/polizas/nueva');
+
+    expect(screen.getByTestId('sin-permiso')).toHaveTextContent('No tienes permiso para esta sección');
+    expect(screen.queryByText('alta de póliza')).not.toBeInTheDocument();
   });
 });

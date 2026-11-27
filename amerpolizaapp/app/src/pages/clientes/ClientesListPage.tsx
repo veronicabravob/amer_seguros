@@ -17,6 +17,7 @@ import { useSesion } from '../../context/useSesion';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
+import { usePuede } from '../../components/auth/permisos';
 
 type StatusKey = 'all' | EstadoCliente;
 
@@ -30,6 +31,7 @@ export default function ClientesListPage() {
   const navigate = useNavigate();
   const { usuario } = useSesion();
   const [params] = useSearchParams();
+  const puede = usePuede();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusKey>(() => estadoInicial(params.get('estado')));
   const [tipo, setTipo] = useState<TipoCliente | ''>('');
@@ -126,7 +128,7 @@ export default function ClientesListPage() {
             Borradores ({pendientes.length})
           </button>
         )}
-        {puedeEditar && (
+        {puede('clientes.crear') && (
           <button
             className="btn btn-pri"
             onClick={() => setModalOpen(true)}

@@ -1,5 +1,5 @@
 /**
- * Puerta de una sección según los permisos del rol (HU-002 CA-5).
+ * Puerta de una sección (HU-002 CA-5) o de una acción (HU-020 CA-5) según el perfil.
  *
  * Va dentro de `RutaProtegida` y de `AppShell`, así que siempre hay sesión y el marco de la
  * aplicación sigue visible. Sin permiso no redirige: la ruta queda como está y se responde
@@ -8,15 +8,25 @@
  */
 
 import { Outlet } from 'react-router-dom';
-import type { Seccion } from '../../api/sesion';
+import type { Accion, Seccion } from '../../api/sesion';
 import { useSesion } from '../../context/useSesion';
 import { tienePermiso } from '../layout/menu';
+import { puede } from './permisos';
 import SinPermiso from './SinPermiso';
 
-export default function RutaConPermiso({ seccion }: { seccion: Seccion }) {
-  const { usuario } = useSesion();
+type Props =
+  | { seccion: Seccion; accion?: never }
+  /** HU-020: ruta de una acción concreta (p. ej. `/polizas/nueva` exige `polizas.crear`). */
+  | { accion: Accion; seccion?: never };
 
-  if (!tienePermiso(usuario?.permisos, seccion)) {
+export default function RutaConPermiso({ seccion, accion }: Props) {
+  const { usuario } = useSesion();
+  const permitido =
+    accion !== undefined
+      ? puede(usuario?.acciones, accion)
+      : tienePermiso(usuario?.permisos, seccion);
+
+  if (!permitido) {
     return <SinPermiso />;
   }
 

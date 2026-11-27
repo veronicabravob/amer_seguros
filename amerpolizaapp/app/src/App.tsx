@@ -43,13 +43,17 @@ function App() {
 
           <Route path="polizas" element={<RutaConPermiso seccion="polizas" />}>
             <Route index element={<PolizasListPage />} />
-            <Route path="nueva" element={<PolizaCreatePage />} />
+            <Route element={<RutaConPermiso accion="polizas.crear" />}>
+              <Route path="nueva" element={<PolizaCreatePage />} />
+            </Route>
             <Route path=":id" element={<PolizaDetailPage />} />
           </Route>
 
           <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
             <Route index element={<ClientesListPage />} />
-            <Route path="nuevo" element={<ClienteFormPage />} />
+            <Route element={<RutaConPermiso accion="clientes.crear" />}>
+              <Route path="nuevo" element={<ClienteFormPage />} />
+            </Route>
             <Route path=":id" element={<ClienteDetailPage />} />
             <Route path=":id/editar" element={<ClienteFormPage />} />
           </Route>

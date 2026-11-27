@@ -16,6 +16,7 @@ const laura: UsuarioSesion = {
   iniciales: 'LG',
   agencia: 'AMER Seguros',
   permisos: ['dashboard', 'clientes', 'polizas', 'configuracion'],
+  acciones: ['dashboard.ver', 'configuracion.ver'],
 };
 
 const carlos: UsuarioSesion = {

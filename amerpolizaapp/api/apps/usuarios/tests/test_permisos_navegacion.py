@@ -5,7 +5,13 @@ import json
 import pytest
 
 from apps.usuarios.models import Usuario
-from apps.usuarios.permisos import SECCIONES, secciones_de, secciones_del_rol
+from apps.usuarios.permisos import (
+    ACCIONES,
+    SECCIONES,
+    acciones_del_rol,
+    secciones_de,
+    secciones_del_rol,
+)
 
 TODAS = ["dashboard", "clientes", "polizas", "configuracion"]
 SIN_CONFIGURACION = ["dashboard", "clientes", "polizas"]
@@ -67,15 +73,20 @@ def test_hu002_ca4_me_incluye_agencia_y_permisos_del_administrador(cliente_admin
         "iniciales",
         "agencia",
         "permisos",
+        "acciones",
     }
     assert cuerpo["agencia"] == "AMER Seguros"
     assert cuerpo["permisos"] == TODAS
+    # HU-020: el administrador tiene todas las acciones de la matriz.
+    assert cuerpo["acciones"] == list(ACCIONES)
 
 
 def test_hu002_ca5_me_del_asesor_no_trae_configuracion(cliente_asesor):
     cuerpo = cliente_asesor.get("/api/auth/me").json()
 
     assert cuerpo["permisos"] == SIN_CONFIGURACION
+    assert "configuracion.ver" not in cuerpo["acciones"]
+    assert "polizas.crear" in cuerpo["acciones"]
 
 
 def test_el_login_devuelve_el_usuario_con_la_misma_forma_que_me(cliente_api, usuario_asesor):
@@ -88,6 +99,7 @@ def test_el_login_devuelve_el_usuario_con_la_misma_forma_que_me(cliente_api, usu
     assert respuesta.status_code == 200
     assert usuario["agencia"] == "AMER Seguros"
     assert usuario["permisos"] == SIN_CONFIGURACION
+    assert usuario["acciones"] == acciones_del_rol("Asesor comercial")
     assert usuario == cliente_api.get("/api/auth/me").json()
 
 
