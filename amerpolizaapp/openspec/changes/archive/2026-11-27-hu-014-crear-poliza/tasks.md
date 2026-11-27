@@ -12,5 +12,5 @@
 ## 3. Cierre
 
 - [x] 3.1 `e2e/specs/hu-014-crear-poliza.spec.ts` (un `test()` por Scenario) y paso 3 en `hu-015-calculo-prima.spec.ts`
-- [ ] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
-- [ ] 3.3 Archivar el cambio y crear la spec `emision-polizas`
+- [x] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
+- [x] 3.3 Archivar el cambio y crear la spec `emision-polizas`
