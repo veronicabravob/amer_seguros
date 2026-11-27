@@ -33,7 +33,7 @@ class NoAutenticado(ReglaDeNegocio):
 class AccesoNegado(ReglaDeNegocio):
     """Hay sesión, pero la cuenta no puede entrar o su rol no permite la operación.
 
-    `apps.core.permisos.requiere_rol` la lanza con el código `sin_permiso`.
+    `apps.core.permisos.requiere_permiso` la lanza con el código `sin_permiso`.
     """
 
     estado = 403

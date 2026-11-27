@@ -122,7 +122,8 @@ test.describe('Requirement · Identidad del usuario y de la agencia', () => {
 
     expect(respuesta.status()).toBe(200);
     expect(Object.keys(cuerpo).sort()).toEqual(
-      ['agencia', 'correo', 'estado', 'iniciales', 'nombre', 'permisos', 'rol', 'sede'].sort(),
+      // HU-020 añade `acciones` (escenario modificado de navegacion).
+      ['acciones', 'agencia', 'correo', 'estado', 'iniciales', 'nombre', 'permisos', 'rol', 'sede'].sort(),
     );
     expect(cuerpo.agencia).toBe(AGENCIA);
     expect(cuerpo.permisos).toEqual(['dashboard', 'clientes', 'polizas']);

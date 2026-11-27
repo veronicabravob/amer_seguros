@@ -51,7 +51,8 @@ def registrar_evento(
 ) -> Bitacora:
     """Escribe un evento en la bitácora y lo devuelve.
 
-    - `accion`: un `Bitacora.Accion` (crear, editar, cambiar_estado, eliminar).
+    - `accion`: un `Bitacora.Accion` (crear, editar, cambiar_estado, eliminar,
+      acceso_denegado).
     - `entidad`: una instancia de modelo (se toman `app_label.Modelo` y su `pk`) o el
       nombre de la entidad como texto, acompañado de `entidad_id`.
     - `datos`: información adicional serializable a JSON (admite `Decimal`, fechas y

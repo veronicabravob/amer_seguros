@@ -4,9 +4,21 @@ import { pedir } from './client';
 
 /**
  * Secciones de la aplicación que un rol puede ver (HU-002). Las calcula el backend con la
- * matriz provisional de `apps/usuarios/permisos.py` hasta que HU-020 la haga configurable.
+ * matriz de permisos de `apps/usuarios/permisos.py` (HU-020).
  */
 export type Seccion = 'dashboard' | 'clientes' | 'polizas' | 'configuracion';
+
+/** Acciones de la matriz de HU-020 (`"<modulo>.<accion>"`), tal como las entrega `/me`. */
+export type Accion =
+  | `${Seccion}.ver`
+  | 'clientes.crear'
+  | 'clientes.editar'
+  | 'polizas.crear'
+  | 'polizas.editar'
+  | 'cobros.ver'
+  | 'cobros.registrar'
+  | 'comisiones.ver'
+  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios'}.${'ver' | 'gestionar'}`;
 
 export type UsuarioSesion = {
   nombre: string;
@@ -19,6 +31,8 @@ export type UsuarioSesion = {
   agencia: string;
   /** Secciones visibles para el rol, en el orden del menú. */
   permisos: Seccion[];
+  /** Acciones del perfil (HU-020): deciden qué botones y datos se muestran. */
+  acciones: Accion[];
 };
 
 /** El token viaja sólo en la cookie HttpOnly: el cuerpo trae únicamente al usuario. */

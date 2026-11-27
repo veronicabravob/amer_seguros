@@ -11,7 +11,7 @@ from ninja import Schema
 from pydantic import Field
 
 from .models import Usuario
-from .permisos import secciones_de
+from .permisos import acciones_de, secciones_de
 
 
 class LoginIn(Schema):
@@ -31,6 +31,8 @@ class UsuarioOut(Schema):
     # HU-002: nombre de la agencia (barra superior) y secciones que el rol puede ver (menú).
     agencia: str
     permisos: list[str]
+    # HU-020: acciones "<modulo>.<accion>" del perfil, para mostrar sólo lo que puede hacer.
+    acciones: list[str]
 
     @staticmethod
     def resolve_sede(obj) -> str:
@@ -44,6 +46,10 @@ class UsuarioOut(Schema):
     @staticmethod
     def resolve_permisos(obj) -> list[str]:
         return secciones_de(obj)
+
+    @staticmethod
+    def resolve_acciones(obj) -> list[str]:
+        return acciones_de(obj)
 
 
 class LoginOut(Schema):

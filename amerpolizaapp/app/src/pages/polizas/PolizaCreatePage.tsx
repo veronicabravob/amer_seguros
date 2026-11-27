@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { asesores, ramosCatalogo } from '../../data/mockData';
 import { fmt } from '../../data/helpers';
+import { usePuede } from '../../components/auth/permisos';
 
 type Tipo = 'Individual' | 'Colectiva' | 'Agrupadora';
 
@@ -14,6 +15,8 @@ const STEP_DEFS = [
 
 export default function PolizaCreatePage() {
   const navigate = useNavigate();
+  const puede = usePuede();
+  const veComisiones = puede('comisiones.ver');
   const [step, setStep] = useState(1);
   const [tipo, setTipo] = useState<Tipo>('Individual');
   const [num, setNum] = useState('');
@@ -236,10 +239,13 @@ export default function PolizaCreatePage() {
                       <label className="lbl">% IVA</label>
                       <input className="inp" defaultValue="19.00" />
                     </div>
-                    <div className="field">
-                      <label className="lbl">% Comisión</label>
-                      <input className="inp" defaultValue="20.00" />
-                    </div>
+                    {/* HU-020 RN-2: el porcentaje de comisión sólo para quien puede verlo. */}
+                    {veComisiones && (
+                      <div className="field" data-testid="poliza-campo-comision">
+                        <label className="lbl">% Comisión</label>
+                        <input className="inp" defaultValue="20.00" />
+                      </div>
+                    )}
                   </div>
                   <div className="c2-tot">
                     <span className="tl">Total estimado (IVA incluido)</span>
@@ -268,7 +274,9 @@ export default function PolizaCreatePage() {
                     <div className="sum-row"><span className="sum-l">Tipo de póliza</span><b>{tipo}</b></div>
                     <div className="sum-row"><span className="sum-l">Prima neta</span><b>{sPrima}</b></div>
                     <div className="sum-row"><span className="sum-l">IVA (19%)</span><b>Autocalculado</b></div>
-                    <div className="sum-row"><span className="sum-l">Comisión agencia (20%)</span><b>Autocalculado</b></div>
+                    {veComisiones && (
+                      <div className="sum-row"><span className="sum-l">Comisión agencia (20%)</span><b>Autocalculado</b></div>
+                    )}
                   </div>
                 </>
               )}

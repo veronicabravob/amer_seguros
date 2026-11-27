@@ -73,8 +73,9 @@ export default function RamoFormPage() {
       ramo.comisiones.map((c) => ({
         clave: siguienteClave.current++,
         aseguradora_id: String(c.aseguradora_id),
-        pct: c.pct,
-        gastos_defecto: sinCentavosVacios(c.gastos_defecto),
+        // Esta pantalla es sólo del Administrador, que siempre recibe los valores (HU-020).
+        pct: c.pct ?? '',
+        gastos_defecto: sinCentavosVacios(c.gastos_defecto ?? '0'),
       })),
     );
   }, [carga.datos]);

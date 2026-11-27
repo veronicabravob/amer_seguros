@@ -6,11 +6,13 @@ import type { Client, ClientEstado } from '../../types';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
+import { usePuede } from '../../components/auth/permisos';
 
 type StatusKey = 'all' | ClientEstado;
 
 export default function ClientesListPage() {
   const navigate = useNavigate();
+  const puede = usePuede();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusKey>('all');
   const [sel, setSel] = useState<Record<string, boolean>>({});
@@ -78,12 +80,19 @@ export default function ClientesListPage() {
           <h1 className="h1">Clientes</h1>
           <p className="psub">{rows.length} de {TOTAL_CLIENTES} clientes · {selCount} seleccionados</p>
         </div>
-        <button className="btn btn-pri" onClick={() => setModalOpen(true)} type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Crear cliente
-        </button>
+        {puede('clientes.crear') && (
+          <button
+            className="btn btn-pri"
+            onClick={() => setModalOpen(true)}
+            type="button"
+            data-testid="btn-crear-cliente"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Crear cliente
+          </button>
+        )}
       </div>
 
       <div className="tabs">
