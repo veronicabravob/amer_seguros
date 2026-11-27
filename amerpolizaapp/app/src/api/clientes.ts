@@ -426,3 +426,20 @@ export function textoDeValor(valor: unknown): string {
   if (valor === null || valor === undefined || valor === '') return '—';
   return String(valor);
 }
+
+// --- edición y estado (HU-011) --------------------------------------------------------------
+
+/** RN-1: a qué estado puede pasar cada uno, y con qué acción (espejo de `services.TRANSICIONES`). */
+export const ACCION_DE_ESTADO: Record<EstadoCliente, { destino: EstadoCliente; accion: string }> = {
+  Prospecto: { destino: 'Cliente', accion: 'Marcar como cliente' },
+  Cliente: { destino: 'Inactivo', accion: 'Inactivar' },
+  Inactivo: { destino: 'Cliente', accion: 'Reactivar' },
+};
+
+export function editarCliente(id: number, valores: ClienteEntrada): Promise<ClienteFicha> {
+  return pedir<ClienteFicha>(`/clientes/${id}`, { metodo: 'PUT', cuerpo: cuerpoDe(valores) });
+}
+
+export function cambiarEstadoCliente(id: number, estado: EstadoCliente): Promise<ClienteFicha> {
+  return pedir<ClienteFicha>(`/clientes/${id}/estado`, { metodo: 'PATCH', cuerpo: { estado } });
+}

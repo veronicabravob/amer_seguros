@@ -11,10 +11,11 @@ from apps.core.permisos import requiere_rol
 from apps.core.schemas import ErrorOut
 
 from . import services
-from .permisos import ROLES_EDICION
+from .permisos import ROLES_CAMBIO_ESTADO, ROLES_EDICION
 from .schemas import (
     BorradorFilaOut,
     BorradorIn,
+    ClienteDatosIn,
     ClienteFichaOut,
     ClienteIn,
     ClienteOut,
@@ -158,3 +159,30 @@ def actividad(request, cliente_id: int):
 def notificaciones(request, cliente_id: int, data: PreferenciasIn):
     cambios = data.dict(exclude_none=True)
     return services.cambiar_preferencias(request.auth, cliente_id, cambios)
+
+
+# --- HU-011: edición y estado --------------------------------------------------------------
+
+
+class EstadoIn(Schema):
+    estado: EstadoCliente
+
+
+@router.put(
+    "/{cliente_id}", response={200: ClienteFichaOut, **ERRORES_ESCRITURA}, summary="Editar cliente"
+)
+@requiere_rol(*ROLES_EDICION)
+def editar(request, cliente_id: int, data: ClienteDatosIn):
+    """Mismas reglas del alta. El documento no cambia si hay pólizas emitidas (CA-2)."""
+    return services.editar_cliente(request.auth, cliente_id, data.dict())
+
+
+@router.patch(
+    "/{cliente_id}/estado",
+    response={200: ClienteFichaOut, **ERRORES_ESCRITURA},
+    summary="Cambiar el estado del cliente",
+)
+@requiere_rol(*ROLES_CAMBIO_ESTADO)
+def cambiar_estado(request, cliente_id: int, data: EstadoIn):
+    """Prospecto→Cliente, Cliente→Inactivo, Inactivo→Cliente (RN-1); no inactiva con vigentes."""
+    return services.cambiar_estado_cliente(request.auth, cliente_id, data.estado)

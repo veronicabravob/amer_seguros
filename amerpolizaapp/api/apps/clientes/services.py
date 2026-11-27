@@ -460,3 +460,118 @@ def cambiar_preferencias(usuario, cliente_id: int, cambios: dict) -> Cliente:
             datos={"cambios": diferencias},
         )
     return obtener_cliente(cliente.pk)
+
+
+# --- edición y estado (HU-011) --------------------------------------------------------------
+
+# RN-1: únicas transiciones permitidas (design D2 de hu-011).
+TRANSICIONES = {
+    Cliente.Estado.PROSPECTO: (Cliente.Estado.CLIENTE,),
+    Cliente.Estado.CLIENTE: (Cliente.Estado.INACTIVO,),
+    Cliente.Estado.INACTIVO: (Cliente.Estado.CLIENTE,),
+}
+
+
+def contar_polizas_emitidas(cliente: Cliente) -> int:
+    """Pólizas emitidas del cliente (tomador o asegurado), en cualquier estado (CA-2).
+
+    Punto de extensión: hoy 0 porque no existen pólizas; lo implementa E4/E5.
+    """
+    return 0
+
+
+def contar_polizas_vigentes(cliente: Cliente) -> int:
+    """Pólizas vigentes del cliente (CA-4), con la definición de vigencia de HU-012 RN-1.
+
+    Punto de extensión: hoy 0 porque no existen pólizas; lo implementa E4/E5.
+    """
+    return 0
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _valor_auditable(valor):
+    """Fechas y decimales como texto para que la bitácora guarde lo mismo que se muestra."""
+    if valor is None or isinstance(valor, bool | int | str):
+        return valor
+    return str(valor)
+
+
+def _foto(cliente: Cliente) -> dict:
+    return {campo: _valor_auditable(getattr(cliente, campo)) for campo in CAMPOS_EDITABLES}
+
+
+def _etiqueta(campo: str) -> str:
+    return str(Cliente._meta.get_field(campo).verbose_name)
+
+
+@transaction.atomic
+def editar_cliente(usuario, cliente_id: int, datos: dict) -> Cliente:
+    """Edita los datos del cliente (CA-1) con las reglas del alta y deja la auditoría (CA-5).
+
+    El tipo y el estado no se editan aquí. El documento no cambia si el cliente ya tiene
+    pólizas emitidas (CA-2). Sin cambios reales no se escribe nada.
+    """
+    cliente = _base().select_for_update().get(pk=cliente_id)
+    antes = _foto(cliente)
+    documento_antes = (cliente.tipo_documento, cliente.documento_normalizado)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=True)
+    cliente.documento_normalizado = documento_para_buscar(cliente.documento)
+    if (cliente.tipo_documento, cliente.documento_normalizado) != documento_antes:
+        emitidas = contar_polizas_emitidas(cliente)
+        if emitidas > 0:
+            raise ReglaDeNegocio(
+                "documento_con_polizas",
+                "No se puede cambiar el documento: el cliente tiene "
+                f"{_plural(emitidas, 'póliza emitida', 'pólizas emitidas')}. "
+                "Solicita una corrección administrativa.",
+                campo="documento",
+            )
+    cambios = _cambios(antes, _foto(cliente))
+    if not cambios:
+        return obtener_cliente(cliente.pk)
+    guardar(cliente, usuario)
+    etiquetas = ", ".join(_etiqueta(campo) for campo in cambios)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        cliente,
+        resumen=f"Editó {etiquetas}",
+        datos={"cambios": cambios},
+    )
+    return obtener_cliente(cliente.pk)
+
+
+@transaction.atomic
+def cambiar_estado_cliente(usuario, cliente_id: int, estado: str) -> Cliente:
+    """Ciclo de estado (RN-1) con el bloqueo por pólizas vigentes al inactivar (CA-4)."""
+    cliente = _base().select_for_update().get(pk=cliente_id)
+    anterior = cliente.estado
+    if estado not in TRANSICIONES.get(anterior, ()):
+        raise ReglaDeNegocio(
+            "transicion_no_permitida",
+            f"No se puede pasar un cliente de {anterior} a {estado}",
+            campo="estado",
+        )
+    if estado == Cliente.Estado.INACTIVO:
+        vigentes = contar_polizas_vigentes(cliente)
+        if vigentes > 0:
+            raise ReglaDeNegocio(
+                "cliente_con_polizas_vigentes",
+                "No se puede inactivar el cliente: tiene "
+                f"{_plural(vigentes, 'póliza vigente', 'pólizas vigentes')}",
+                campo="estado",
+            )
+    cliente.estado = estado
+    guardar(cliente, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CAMBIAR_ESTADO,
+        cliente,
+        resumen=f"Cambió el estado de {anterior} a {estado}",
+        datos={"cambios": {"estado": {"antes": anterior, "despues": estado}}},
+    )
+    return obtener_cliente(cliente.pk)

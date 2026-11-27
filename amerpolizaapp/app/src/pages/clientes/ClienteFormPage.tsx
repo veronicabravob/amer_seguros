@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { erroresPorCampo } from '../../api/aseguradoras';
 import {
   CATEGORIAS,
@@ -12,8 +12,10 @@ import {
   actualizarBorrador,
   clienteVacio,
   crearCliente,
+  editarCliente,
   entradaDe,
   obtenerBorrador,
+  obtenerCliente,
   validarCliente,
   validarDocumento,
   type ClienteEntrada,
@@ -35,10 +37,38 @@ function idDe(valor: string | null): number | null {
 }
 
 /**
- * Alta de cliente (HU-009): `/clientes/nuevo?tipo=Persona|Empresa|Consorcio`, o retomar un
- * borrador con `/clientes/nuevo?borrador=<id>`.
+ * Alta de cliente (HU-009): `/clientes/nuevo?tipo=Persona|Empresa|Consorcio`, retomar un
+ * borrador con `/clientes/nuevo?borrador=<id>`, o editar un cliente (HU-011) en
+ * `/clientes/<id>/editar`.
  */
 export default function ClienteFormPage() {
+  const { id } = useParams<{ id: string }>();
+  if (id !== undefined) return <EdicionCliente id={idDe(id)} />;
+  return <AltaCliente />;
+}
+
+function EdicionCliente({ id }: { id: number | null }) {
+  const carga = useConsulta((signal) => obtenerCliente(id ?? 0, signal), [id], {
+    activa: id !== null,
+  });
+  if (id === null) return <ErrorDeCarga mensaje="Cliente no encontrado" />;
+  if (carga.error !== null) {
+    return <ErrorDeCarga mensaje={carga.error.estado === 404 ? 'Cliente no encontrado' : carga.error.message} />;
+  }
+  if (carga.datos === null) return <div className="card empty">Cargando cliente…</div>;
+  return (
+    <FormularioCliente
+      key={carga.datos.id}
+      tipo={carga.datos.tipo}
+      inicial={entradaDe(carga.datos)}
+      borradorId={null}
+      clienteId={carga.datos.id}
+      polizasEmitidas={carga.datos.polizas}
+    />
+  );
+}
+
+function AltaCliente() {
   const [params] = useSearchParams();
   const borradorId = idDe(params.get('borrador'));
   const carga = useConsulta((signal) => obtenerBorrador(borradorId ?? 0, signal), [borradorId], {
@@ -54,11 +84,22 @@ export default function ClienteFormPage() {
         tipo={carga.datos.tipo}
         inicial={entradaDe(carga.datos)}
         borradorId={carga.datos.id}
+        clienteId={null}
+        polizasEmitidas={0}
       />
     );
   }
   const tipo = tipoDe(params.get('tipo'));
-  return <FormularioCliente key={tipo} tipo={tipo} inicial={clienteVacio(tipo)} borradorId={null} />;
+  return (
+    <FormularioCliente
+      key={tipo}
+      tipo={tipo}
+      inicial={clienteVacio(tipo)}
+      borradorId={null}
+      clienteId={null}
+      polizasEmitidas={0}
+    />
+  );
 }
 
 function ErrorDeCarga({ mensaje }: { mensaje: string }) {
@@ -79,11 +120,18 @@ type PropsFormulario = {
   tipo: TipoCliente;
   inicial: ClienteEntrada;
   borradorId: number | null;
+  /** HU-011: el cliente que se edita (o `null` en un alta). */
+  clienteId: number | null;
+  /** HU-011 CA-2: con pólizas emitidas el documento no se edita. */
+  polizasEmitidas: number;
 };
 
-function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
+function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitidas }: PropsFormulario) {
   const navigate = useNavigate();
   const persona = tipo === 'Persona';
+  const editando = clienteId !== null;
+  const documentoBloqueado = editando && polizasEmitidas > 0;
+  const volver = editando ? `/clientes/${clienteId}` : '/clientes';
   const [valores, setValores] = useState<ClienteEntrada>(inicial);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
@@ -113,13 +161,17 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
     });
   };
 
-  const salir = () => (hayCambios ? setConfirmarSalida(true) : navigate('/clientes'));
+  const salir = () => (hayCambios ? setConfirmarSalida(true) : navigate(volver));
 
   // Decisión abierta 4: el documento se valida al salir del campo, no sólo al guardar.
   const revisarDocumento = async () => {
     if (valores.documento.trim() === '') return;
     try {
-      const r = await validarDocumento(valores.tipo_documento, valores.documento, borradorId ?? undefined);
+      const r = await validarDocumento(
+        valores.tipo_documento,
+        valores.documento,
+        borradorId ?? clienteId ?? undefined,
+      );
       if (!r.disponible) setErrores((e) => ({ ...e, documento: r.mensaje }));
       else if (r.documento !== valores.documento) cambiar('documento', r.documento);
     } catch {
@@ -136,6 +188,11 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
     }
     setEnviando(true);
     try {
+      if (clienteId !== null) {
+        await editarCliente(clienteId, valores);
+        navigate(volver);
+        return;
+      }
       if (borradorId !== null) await actualizarBorrador(borradorId, valores, borrador);
       else await crearCliente(tipo, valores, borrador);
       // CA-2: el alta vuelve al filtro Prospectos, donde el nuevo queda primero.
@@ -154,7 +211,14 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
   const texto = (
     campo: Campo,
     etiqueta: string,
-    opciones: { req?: boolean; placeholder?: string; full?: boolean; tipoInput?: string; alSalir?: () => void } = {},
+    opciones: {
+      req?: boolean;
+      placeholder?: string;
+      full?: boolean;
+      tipoInput?: string;
+      alSalir?: () => void;
+      deshabilitado?: boolean;
+    } = {},
   ) => (
     <CampoForm etiqueta={etiqueta} campo={campo} req={opciones.req} full={opciones.full} error={errores[campo]}>
       <input
@@ -165,6 +229,7 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
         value={valores[campo] as string}
         onChange={(e) => cambiar(campo, e.target.value as never)}
         onBlur={opciones.alSalir}
+        disabled={opciones.deshabilitado}
         aria-invalid={errores[campo] ? true : undefined}
         data-testid={`campo-${campo}`}
       />
@@ -210,13 +275,13 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M19 12H5M12 19l-7-7 7-7" />
         </svg>
-        Volver a clientes
+        {editando ? 'Volver a la ficha' : 'Volver a clientes'}
       </div>
 
       <div className="cf-bar">
         <div>
           <div className="h1" style={{ fontSize: 19 }}>
-            {borradorId !== null ? 'Retomar borrador' : 'Nuevo cliente'}
+            {editando ? 'Editar cliente' : borradorId !== null ? 'Retomar borrador' : 'Nuevo cliente'}
           </div>
           <div className="psub" style={{ marginTop: 2 }} data-testid="cliente-form-tipo">
             Tipo de cliente: {tipo}
@@ -226,26 +291,28 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
         <button className="btn btn-gh" onClick={salir} type="button" data-testid="btn-cancelar-cliente">
           Cancelar
         </button>
-        <button
-          className="btn"
-          type="button"
-          onClick={() => enviar(true)}
-          disabled={enviando}
-          data-testid="btn-guardar-borrador"
-        >
-          Guardar borrador
-        </button>
+        {!editando && (
+          <button
+            className="btn"
+            type="button"
+            onClick={() => enviar(true)}
+            disabled={enviando}
+            data-testid="btn-guardar-borrador"
+          >
+            Guardar borrador
+          </button>
+        )}
         <button
           className="btn btn-pri"
           onClick={() => enviar(false)}
           type="button"
           disabled={enviando}
-          data-testid="btn-crear-cliente-form"
+          data-testid={editando ? 'btn-guardar-cliente' : 'btn-crear-cliente-form'}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
             <path d="M20 6L9 17l-5-5" />
           </svg>
-          Crear cliente
+          {editando ? 'Guardar cambios' : 'Crear cliente'}
         </button>
       </div>
 
@@ -275,7 +342,7 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
                 className="inp"
                 value={valores.tipo_documento}
                 onChange={(e) => cambiar('tipo_documento', e.target.value as TipoDocumento)}
-                disabled={tiposDocumento.length === 1}
+                disabled={tiposDocumento.length === 1 || documentoBloqueado}
                 data-testid="campo-tipo_documento"
               >
                 {tiposDocumento.map((t) => (
@@ -289,7 +356,14 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
               req: true,
               placeholder: valores.tipo_documento === 'NIT' ? 'Ej. 900.123.456-8' : 'Número de documento',
               alSalir: revisarDocumento,
+              deshabilitado: documentoBloqueado,
             })}
+            {documentoBloqueado && (
+              <div className="hint field full" data-testid="documento-bloqueado">
+                El cliente tiene pólizas emitidas: el documento sólo se cambia con una corrección
+                administrativa.
+              </div>
+            )}
             {persona && (
               <>
                 {lista('genero', 'Género', GENEROS)}
@@ -365,7 +439,7 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
         <Modal title="Descartar cambios" onClose={() => setConfirmarSalida(false)}>
           <div data-testid="modal-descartar">
             <p style={{ fontSize: 13.5, color: 'var(--ink2)' }}>
-              Hay cambios sin guardar. ¿Quieres descartarlos y volver al listado?
+              Hay cambios sin guardar. ¿Quieres descartarlos y salir?
             </p>
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button
@@ -381,7 +455,7 @@ function FormularioCliente({ tipo, inicial, borradorId }: PropsFormulario) {
                 className="btn btn-pri"
                 style={{ flex: 1, justifyContent: 'center' }}
                 type="button"
-                onClick={() => navigate('/clientes')}
+                onClick={() => navigate(volver)}
                 data-testid="btn-descartar-cambios"
               >
                 Descartar cambios
