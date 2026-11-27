@@ -5,6 +5,7 @@ import {
   claseDeEstado,
   clasesDeTipo,
   iniciales,
+  listarBorradores,
   listarClientes,
   paginasVisibles,
   puedeEditarClientes,
@@ -36,6 +37,11 @@ export default function ClientesListPage() {
   const [pagina, setPagina] = useState(1);
   const [sel, setSel] = useState<Record<number, boolean>>({});
   const [modalOpen, setModalOpen] = useState(false);
+  const [verBorradores, setVerBorradores] = useState(false);
+  const puedeEditar = puedeEditarClientes(usuario?.rol);
+  // HU-009 CA-6: los borradores no salen en la tabla; se retoman desde aquí.
+  const borradores = useConsulta((signal) => listarBorradores(signal), [], { activa: puedeEditar });
+  const pendientes = borradores.datos ?? [];
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) =>
@@ -109,7 +115,18 @@ export default function ClientesListPage() {
             {total} de {totalAgencia} clientes · {selCount} seleccionados
           </p>
         </div>
-        {puedeEditarClientes(usuario?.rol) && (
+        {puedeEditar && pendientes.length > 0 && (
+          <button
+            className="btn"
+            onClick={() => setVerBorradores(true)}
+            type="button"
+            data-testid="btn-borradores"
+            style={{ marginRight: 8 }}
+          >
+            Borradores ({pendientes.length})
+          </button>
+        )}
+        {puedeEditar && (
           <button
             className="btn btn-pri"
             onClick={() => setModalOpen(true)}
@@ -358,6 +375,28 @@ export default function ClientesListPage() {
             </div>
           </div>
         </>
+      )}
+
+      {verBorradores && (
+        <Modal title="Borradores pendientes" onClose={() => setVerBorradores(false)}>
+          {pendientes.map((b) => (
+            <div
+              className="ctype"
+              key={b.id}
+              onClick={() => navigate(`/clientes/nuevo?borrador=${b.id}`)}
+              data-testid="borrador-fila"
+            >
+              <div className={`cav ${clasesDeTipo(b.tipo).avatar}`}>{iniciales(b.nombre) || '?'}</div>
+              <div>
+                <div className="ctype-t">{b.nombre || 'Sin nombre'}</div>
+                <div className="ctype-d">
+                  {b.tipo}
+                  {b.documento ? ` · ${b.documento}` : ''}
+                </div>
+              </div>
+            </div>
+          ))}
+        </Modal>
       )}
 
       {modalOpen && (

@@ -1,19 +1,33 @@
 """Endpoints de clientes (HU-008..011). Montado en `/api/clientes`.
 
 Consultar: cualquier usuario con sesión. Las escrituras usan las tuplas de roles de
-`apps/clientes/permisos.py` con `requiere_rol`.
+`apps/clientes/permisos.py` con `requiere_rol`. Las rutas fijas (`validar-documento`,
+`borradores`) se declaran antes que las de `/{cliente_id}`.
 """
 
-from ninja import Query, Router, Schema
+from ninja import Query, Router, Schema, Status
 
+from apps.core.permisos import requiere_rol
 from apps.core.schemas import ErrorOut
 
 from . import services
-from .schemas import ClientePaginaOut, EstadoCliente, TipoCliente
+from .permisos import ROLES_EDICION
+from .schemas import (
+    BorradorFilaOut,
+    BorradorIn,
+    ClienteIn,
+    ClienteOut,
+    ClientePaginaOut,
+    DocumentoDisponibleOut,
+    EstadoCliente,
+    TipoCliente,
+    TipoDocumento,
+)
 
 router = Router(tags=["clientes"])
 
-ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
+ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut}
+ERRORES_ESCRITURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
 
 class FiltrosIn(Schema):
@@ -34,3 +48,69 @@ def listar(request, filtros: Query[FiltrosIn]):
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")
     return services.listar_clientes(services.Filtros(**datos), pagina=pagina, tam=tam)
+
+
+@router.post("", response={201: ClienteOut, **ERRORES_ESCRITURA}, summary="Crear cliente")
+@requiere_rol(*ROLES_EDICION)
+def crear(request, data: ClienteIn):
+    """Nace Prospecto (RN-2). Con `borrador=true` se guarda sin exigir los mínimos (CA-6)."""
+    datos = data.dict()
+    borrador = datos.pop("borrador")
+    return Status(201, services.crear_cliente(request.auth, datos, borrador=borrador))
+
+
+@router.get(
+    "/validar-documento",
+    response={200: DocumentoDisponibleOut, **ERRORES_LECTURA},
+    summary="¿Está libre este documento?",
+)
+@requiere_rol(*ROLES_EDICION)
+def validar_documento(
+    request, tipo_documento: TipoDocumento, doc: str = "", excluir: int | None = None
+):
+    """Formato y unicidad del documento (RN-1); no crea nada. `excluir`: el propio cliente."""
+    return services.validar_documento(tipo_documento, doc, excluir_id=excluir)
+
+
+@router.get(
+    "/borradores",
+    response={200: list[BorradorFilaOut], **ERRORES_LECTURA},
+    summary="Borradores de cliente pendientes",
+)
+@requiere_rol(*ROLES_EDICION)
+def listar_borradores(request):
+    return services.listar_borradores()
+
+
+@router.get(
+    "/borradores/{borrador_id}",
+    response={200: ClienteOut, **ERRORES_LECTURA},
+    summary="Un borrador para retomarlo",
+)
+@requiere_rol(*ROLES_EDICION)
+def obtener_borrador(request, borrador_id: int):
+    return services.obtener_borrador(borrador_id)
+
+
+@router.put(
+    "/borradores/{borrador_id}",
+    response={200: ClienteOut, **ERRORES_ESCRITURA},
+    summary="Guardar o completar un borrador",
+)
+@requiere_rol(*ROLES_EDICION)
+def actualizar_borrador(request, borrador_id: int, data: BorradorIn):
+    """Con `borrador=false` valida los mínimos y lo registra como cliente Prospecto."""
+    datos = data.dict()
+    borrador = datos.pop("borrador")
+    return services.actualizar_borrador(request.auth, borrador_id, datos, borrador=borrador)
+
+
+@router.delete(
+    "/borradores/{borrador_id}",
+    response={204: None, **ERRORES_ESCRITURA},
+    summary="Descartar un borrador",
+)
+@requiere_rol(*ROLES_EDICION)
+def descartar_borrador(request, borrador_id: int):
+    services.descartar_borrador(request.auth, borrador_id)
+    return Status(204, None)

@@ -106,3 +106,242 @@ export function puedeEditarClientes(rol: string | undefined): boolean {
 export function puedeCambiarEstadoCliente(rol: string | undefined): boolean {
   return rol !== undefined && ROLES_CAMBIO_ESTADO.includes(rol);
 }
+
+// --- alta y borradores (HU-009) -------------------------------------------------------------
+
+export type TipoDocumento = 'C.C.' | 'C.E.' | 'NIT' | 'Pasaporte';
+
+/** Tipos de documento por tipo de cliente (espejo de `services.TIPOS_DOCUMENTO_POR_TIPO`). */
+export const TIPOS_DOCUMENTO_POR_TIPO: Record<TipoCliente, TipoDocumento[]> = {
+  Persona: ['C.C.', 'C.E.', 'NIT', 'Pasaporte'],
+  Empresa: ['NIT'],
+  Consorcio: ['NIT'],
+};
+
+export const NOMBRE_TIPO_DOCUMENTO: Record<TipoDocumento, string> = {
+  'C.C.': 'Cédula de ciudadanía',
+  'C.E.': 'Cédula de extranjería',
+  NIT: 'NIT',
+  Pasaporte: 'Pasaporte',
+};
+
+export const GENEROS = ['Femenino', 'Masculino', 'Otro'] as const;
+export const ESTADOS_CIVILES = [
+  'Soltero(a)',
+  'Casado(a)',
+  'Unión libre',
+  'Divorciado(a)',
+  'Viudo(a)',
+] as const;
+export const CATEGORIAS = ['VIP', 'Corporativo', 'Referido'] as const;
+
+/** Preferencias de notificación, en el orden del formulario. */
+export const PREFERENCIAS = [
+  { campo: 'notif_poliza_por_vencer', etiqueta: 'Póliza por vencer' },
+  { campo: 'notif_cobros_por_vencer', etiqueta: 'Cobros por vencer' },
+  { campo: 'notif_soat_por_vencer', etiqueta: 'SOAT / Tecnomecánica por vencer' },
+  { campo: 'notif_cumpleanos', etiqueta: 'Tarjeta de cumpleaños' },
+  { campo: 'notif_aviso_cancelacion', etiqueta: 'Aviso de cancelación' },
+] as const;
+
+export type Preferencia = (typeof PREFERENCIAS)[number]['campo'];
+
+/** Lo que escribe el formulario. Los números viajan como texto ("" = sin dato). */
+export type ClienteEntrada = {
+  tipo_documento: TipoDocumento;
+  documento: string;
+  nombres: string;
+  apellidos: string;
+  razon_social: string;
+  fecha_nacimiento: string;
+  genero: string;
+  estado_civil: string;
+  correo: string;
+  telefono: string;
+  direccion: string;
+  pais: string;
+  departamento: string;
+  ciudad: string;
+  categoria: string;
+  referido_por: string;
+  ingreso_mensual: string;
+  patrimonio: string;
+  casa_propia: boolean;
+  tiene_hijos: boolean;
+  vehiculo_propio: boolean;
+  observaciones: string;
+  autoriza_datos: boolean;
+} & Record<Preferencia, boolean>;
+
+/** El cliente completo, como lo devuelve el API (alta, borradores y ficha). */
+export type ClienteApi = Omit<ClienteEntrada, 'fecha_nacimiento' | 'ingreso_mensual' | 'patrimonio'> & {
+  id: number;
+  tipo: TipoCliente;
+  nombre: string;
+  fecha_nacimiento: string | null;
+  ingreso_mensual: string | null;
+  patrimonio: string | null;
+  autoriza_datos_en: string | null;
+  autoriza_datos_por: string | null;
+  estado: EstadoCliente;
+  es_borrador: boolean;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+export type BorradorFila = {
+  id: number;
+  tipo: TipoCliente;
+  nombre: string;
+  documento: string;
+  actualizado_en: string;
+};
+
+export type DocumentoDisponible = { disponible: boolean; documento: string; mensaje: string };
+
+export function clienteVacio(tipo: TipoCliente): ClienteEntrada {
+  return {
+    tipo_documento: tipo === 'Persona' ? 'C.C.' : 'NIT',
+    documento: '',
+    nombres: '',
+    apellidos: '',
+    razon_social: '',
+    fecha_nacimiento: '',
+    genero: '',
+    estado_civil: '',
+    correo: '',
+    telefono: '',
+    direccion: '',
+    pais: 'Colombia',
+    departamento: '',
+    ciudad: '',
+    categoria: '',
+    referido_por: '',
+    ingreso_mensual: '',
+    patrimonio: '',
+    casa_propia: false,
+    tiene_hijos: false,
+    vehiculo_propio: false,
+    observaciones: '',
+    autoriza_datos: false,
+    notif_poliza_por_vencer: true,
+    notif_cobros_por_vencer: true,
+    notif_soat_por_vencer: false,
+    notif_cumpleanos: false,
+    notif_aviso_cancelacion: false,
+  };
+}
+
+/** Del cliente del API a lo que edita el formulario. */
+export function entradaDe(cliente: ClienteApi): ClienteEntrada {
+  const vacio = clienteVacio(cliente.tipo);
+  const entrada = { ...vacio } as Record<string, unknown>;
+  for (const campo of Object.keys(vacio)) {
+    const valor = (cliente as unknown as Record<string, unknown>)[campo];
+    entrada[campo] = valor === null || valor === undefined ? (vacio as Record<string, unknown>)[campo] : valor;
+  }
+  return entrada as ClienteEntrada;
+}
+
+export const MENSAJE_OBLIGATORIO = 'Este campo es obligatorio';
+export const MENSAJE_CORREO = 'Ingresa un correo válido, p. ej. nombre@dominio.com';
+export const MENSAJE_NUMERO = 'Ingresa un valor numérico mayor o igual a cero';
+
+const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** "1.500.000,50" o "1500000.50" → "1500000.50"; "" → null; otra cosa → NaN. */
+export function numeroDe(texto: string): string | null {
+  const limpio = texto.trim().replace(/[$\s]/g, '');
+  if (limpio === '') return null;
+  let normal = limpio;
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(limpio) || /^\d+,\d{1,2}$/.test(limpio)) {
+    // Estilo colombiano: puntos de miles y coma decimal ("1.500.000,50").
+    normal = limpio.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(limpio)) {
+    normal = limpio.replace(/,/g, '');
+  }
+  return /^\d+(\.\d{1,2})?$/.test(normal) ? normal : 'NaN';
+}
+
+/**
+ * Validaciones de la pantalla antes de enviar (HU-009 D3, CA-4, RN-4). Con `borrador` sólo se
+ * revisa el formato de lo escrito, no los mínimos. El backend vuelve a validar todo.
+ */
+export function validarCliente(
+  tipo: TipoCliente,
+  valores: ClienteEntrada,
+  borrador = false,
+): Record<string, string> {
+  const errores: Record<string, string> = {};
+  if (!borrador) {
+    const minimos =
+      tipo === 'Persona'
+        ? (['documento', 'nombres', 'apellidos', 'telefono'] as const)
+        : (['documento', 'razon_social', 'telefono'] as const);
+    for (const campo of minimos) {
+      if (valores[campo].trim() === '') errores[campo] = MENSAJE_OBLIGATORIO;
+    }
+  }
+  if (valores.correo.trim() !== '' && !CORREO_VALIDO.test(valores.correo.trim())) {
+    errores.correo = MENSAJE_CORREO;
+  }
+  for (const campo of ['ingreso_mensual', 'patrimonio'] as const) {
+    if (numeroDe(valores[campo]) === 'NaN') errores[campo] = MENSAJE_NUMERO;
+  }
+  return errores;
+}
+
+/** Cuerpo para el API: números normalizados, fecha vacía como `null`. */
+export function cuerpoDe(valores: ClienteEntrada): Record<string, unknown> {
+  return {
+    ...valores,
+    fecha_nacimiento: valores.fecha_nacimiento || null,
+    ingreso_mensual: numeroDe(valores.ingreso_mensual),
+    patrimonio: numeroDe(valores.patrimonio),
+  };
+}
+
+export function crearCliente(
+  tipo: TipoCliente,
+  valores: ClienteEntrada,
+  borrador = false,
+): Promise<ClienteApi> {
+  return pedir<ClienteApi>('/clientes', {
+    metodo: 'POST',
+    cuerpo: { ...cuerpoDe(valores), tipo, borrador },
+  });
+}
+
+export function validarDocumento(
+  tipoDocumento: TipoDocumento,
+  documento: string,
+  excluir?: number,
+): Promise<DocumentoDisponible> {
+  return pedir<DocumentoDisponible>('/clientes/validar-documento', {
+    query: { tipo_documento: tipoDocumento, doc: documento, excluir },
+  });
+}
+
+export function listarBorradores(signal?: AbortSignal): Promise<BorradorFila[]> {
+  return pedir<BorradorFila[]>('/clientes/borradores', { signal });
+}
+
+export function obtenerBorrador(id: number, signal?: AbortSignal): Promise<ClienteApi> {
+  return pedir<ClienteApi>(`/clientes/borradores/${id}`, { signal });
+}
+
+/** Guarda el borrador; con `borrador=false` lo completa como cliente Prospecto. */
+export function actualizarBorrador(
+  id: number,
+  valores: ClienteEntrada,
+  borrador: boolean,
+): Promise<ClienteApi> {
+  return pedir<ClienteApi>(`/clientes/borradores/${id}`, {
+    metodo: 'PUT',
+    cuerpo: { ...cuerpoDe(valores), borrador },
+  });
+}
+
+export function descartarBorrador(id: number): Promise<void> {
+  return pedir<void>(`/clientes/borradores/${id}`, { metodo: 'DELETE' });
+}

@@ -2,6 +2,8 @@
 
 import re
 
+from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 
@@ -38,6 +40,43 @@ class Cliente(ModeloAuditable):
         CLIENTE = "Cliente", "Cliente"
         INACTIVO = "Inactivo", "Inactivo"
 
+    class Genero(models.TextChoices):
+        FEMENINO = "Femenino", "Femenino"
+        MASCULINO = "Masculino", "Masculino"
+        OTRO = "Otro", "Otro"
+
+    class EstadoCivil(models.TextChoices):
+        SOLTERO = "Soltero(a)", "Soltero(a)"
+        CASADO = "Casado(a)", "Casado(a)"
+        UNION_LIBRE = "Unión libre", "Unión libre"
+        DIVORCIADO = "Divorciado(a)", "Divorciado(a)"
+        VIUDO = "Viudo(a)", "Viudo(a)"
+
+    class Categoria(models.TextChoices):
+        VIP = "VIP", "VIP"
+        CORPORATIVO = "Corporativo", "Corporativo"
+        REFERIDO = "Referido", "Referido"
+
+    # Campos que sólo tienen sentido para una persona natural (HU-009 D1).
+    CAMPOS_PERSONA = (
+        "nombres",
+        "apellidos",
+        "fecha_nacimiento",
+        "genero",
+        "estado_civil",
+        "tiene_hijos",
+    )
+
+    # Preferencias de notificación (HU-009 D1, HU-010 CA-4). Se guardan siempre; sin
+    # autorización de datos no se envían (RN-3, `services.puede_notificar`).
+    PREFERENCIAS = (
+        "notif_poliza_por_vencer",
+        "notif_cobros_por_vencer",
+        "notif_soat_por_vencer",
+        "notif_cumpleanos",
+        "notif_aviso_cancelacion",
+    )
+
     tipo = models.CharField("tipo de cliente", max_length=12, choices=Tipo.choices)
     tipo_documento = models.CharField(
         "tipo de documento", max_length=12, choices=TipoDocumento.choices
@@ -63,6 +102,63 @@ class Cliente(ModeloAuditable):
     estado = models.CharField(
         "estado", max_length=12, choices=Estado.choices, default=Estado.PROSPECTO, db_index=True
     )
+
+    # --- HU-009: datos principales de persona natural -----------------------------------
+    fecha_nacimiento = models.DateField("fecha de nacimiento", null=True, blank=True)
+    genero = models.CharField("género", max_length=12, choices=Genero.choices, blank=True)
+    estado_civil = models.CharField(
+        "estado civil", max_length=16, choices=EstadoCivil.choices, blank=True
+    )
+
+    # --- HU-009: contacto -----------------------------------------------------------------
+    pais = models.CharField("país", max_length=60, default="Colombia", blank=True)
+    departamento = models.CharField("departamento", max_length=60, blank=True)
+
+    # --- HU-009: perfil comercial y patrimonial (RN-4: no negativos) --------------------
+    categoria = models.CharField("categoría", max_length=20, choices=Categoria.choices, blank=True)
+    referido_por = models.CharField("referido por", max_length=120, blank=True)
+    ingreso_mensual = models.DecimalField(
+        "ingreso mensual",
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    patrimonio = models.DecimalField(
+        "patrimonio",
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    casa_propia = models.BooleanField("casa propia", default=False)
+    tiene_hijos = models.BooleanField("tiene hijos", default=False)
+    vehiculo_propio = models.BooleanField("vehículo propio", default=False)
+    observaciones = models.TextField("observaciones", blank=True)
+
+    # --- HU-009 CA-5: autorización de tratamiento de datos (Ley 1581 de 2012) ----------
+    autoriza_datos = models.BooleanField("autoriza tratamiento de datos", default=False)
+    autoriza_datos_en = models.DateTimeField("autorizó datos en", null=True, blank=True)
+    autoriza_datos_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="registró la autorización",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    # --- HU-009: preferencias de notificación ---------------------------------------------
+    notif_poliza_por_vencer = models.BooleanField("póliza por vencer", default=True)
+    notif_cobros_por_vencer = models.BooleanField("cobros por vencer", default=True)
+    notif_soat_por_vencer = models.BooleanField("SOAT / tecnomecánica por vencer", default=False)
+    notif_cumpleanos = models.BooleanField("tarjeta de cumpleaños", default=False)
+    notif_aviso_cancelacion = models.BooleanField("aviso de cancelación", default=False)
+
+    # --- HU-009 CA-6: borrador (no aparece en el listado ni en los selectores) ---------
+    es_borrador = models.BooleanField("borrador", default=False, db_index=True)
 
     class Meta:
         verbose_name = "cliente"
@@ -90,6 +186,9 @@ class Cliente(ModeloAuditable):
         self.telefono = (self.telefono or "").strip()
         self.direccion = (self.direccion or "").strip()
         self.correo = (self.correo or "").strip().lower()
+        for campo in ("pais", "departamento", "referido_por"):
+            setattr(self, campo, " ".join((getattr(self, campo) or "").split()))
+        self.observaciones = (self.observaciones or "").strip()
         if self.es_persona:
             self.nombre = " ".join(p for p in (self.nombres, self.apellidos) if p)
         else:
