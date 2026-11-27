@@ -4,31 +4,6 @@ export function fmt(n: number): string {
   return '$ ' + new Intl.NumberFormat('es-CO').format(Math.round(n));
 }
 
-export function stCls(e: PolizaEstado): string {
-  return e === 'Vigente' ? 'st-vigente' : e === 'Por vencer' ? 'st-vencer' : 'st-vencida';
-}
-
-export function pctColor(e: PolizaEstado): string {
-  return e === 'Vigente' ? 'var(--grn)' : e === 'Por vencer' ? 'var(--amb)' : 'var(--red)';
-}
-
-export function leftLabel(l: number): string {
-  if (l < 0) return `Vencida hace ${Math.abs(l)} días`;
-  if (l <= 30) return `Vence en ${l} días`;
-  return `${l} días restantes`;
-}
-
-const MESES: Record<string, number> = { Ene: 0, Feb: 1, Mar: 2, Abr: 3, May: 4, Jun: 5, Jul: 6, Ago: 7, Sep: 8, Oct: 9, Nov: 10, Dic: 11 };
-const MESES_KEYS = Object.keys(MESES);
-
-/** Fecha de expedición estimada: 8 días antes del inicio de vigencia */
-export function expedicionOf(inicio: string): string {
-  const parts = inicio.split(' ');
-  const dt = new Date(+parts[2], MESES[parts[1]], +parts[0]);
-  dt.setDate(dt.getDate() - 8);
-  return String(dt.getDate()).padStart(2, '0') + ' ' + MESES_KEYS[dt.getMonth()] + ' ' + dt.getFullYear();
-}
-
 export function initialsOf(name: string): string {
   const p = name.replace(/[—-].*/, '').trim().split(/\s+/);
   return (((p[0] || '')[0] || '') + ((p[1] || '')[0] || '')).toUpperCase();
@@ -111,63 +86,4 @@ export function ramosCartera(policies: Policy[]): RamoCartera[] {
       count: count[name] + ' pólizas',
       pct: Math.round((v / maxR) * 100) + '%',
     }));
-}
-
-export interface PolicyDetail extends PolicyRow {
-  neta: string;
-  iva: string;
-  comision: string;
-  asegurado: string;
-  gastos: string;
-  renovable: string;
-  expedicion: string;
-  formaPago: string;
-  tomador: string;
-  tomadorDoc: string;
-  asegurado2: string;
-  aseguradoDoc: string;
-  benefOneroso: string;
-  benefDoc: string;
-  benefRemision: string;
-}
-
-export function buildPolicyDetail(p: Policy): PolicyDetail {
-  const tieneBeneficiario = p.ramo === 'Cumplimiento' || p.ramo === 'Autos';
-  return {
-    ...toPolicyRow(p),
-    neta: fmt(p.prima / 1.19),
-    iva: fmt(p.prima - p.prima / 1.19),
-    comision: fmt((p.prima / 1.19) * 0.3),
-    asegurado: fmt(p.prima * 40),
-    gastos: fmt(Math.max(5000, p.prima * 0.003)),
-    renovable: 'Sí',
-    expedicion: expedicionOf(p.inicio),
-    formaPago: 'Financiado',
-    tomador: p.cliente,
-    tomadorDoc: p.doc,
-    asegurado2: p.cliente,
-    aseguradoDoc: p.doc,
-    benefOneroso: tieneBeneficiario ? 'Banco de los Andes S.A.' : 'No aplica',
-    benefDoc: tieneBeneficiario ? '890.900.150-4' : '—',
-    benefRemision: 'Sí',
-  };
-}
-
-export interface PolicyRow extends Policy {
-  primaFmt: string;
-  stCls: string;
-  pctLabel: string;
-  pctColor: string;
-  leftLabel: string;
-}
-
-export function toPolicyRow(p: Policy): PolicyRow {
-  return {
-    ...p,
-    primaFmt: fmt(p.prima),
-    stCls: stCls(p.estado),
-    pctLabel: p.pct + '%',
-    pctColor: pctColor(p.estado),
-    leftLabel: leftLabel(p.left),
-  };
 }

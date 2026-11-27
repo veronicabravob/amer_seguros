@@ -1,4 +1,4 @@
-"""Endpoints de pólizas (HU-012). Montado en `/api/polizas`.
+"""Endpoints de pólizas (HU-012 listado, HU-013 detalle). Montado en `/api/polizas`.
 
 Permisos de la matriz de HU-020 con `requiere_permiso`: `polizas.ver` para consultar. El alcance
 por sede lo aplica `services.polizas_visibles` (design D4).
@@ -8,11 +8,12 @@ Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 
 from ninja import Query, Router, Schema
 
+from apps.clientes.schemas import EventoOut
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
 from . import services
-from .schemas import ConteosOut, EstadoFiltro, PolizaPaginaOut
+from .schemas import ConteosOut, EstadoFiltro, PolizaDetalleOut, PolizaPaginaOut
 
 router = Router(tags=["polizas"])
 
@@ -45,3 +46,25 @@ def listar(request, filtros: Query[ListadoIn]):
 def resumen(request, filtros: Query[FiltrosIn]):
     """Contadores de los chips con los filtros salvo el estado."""
     return services.resumen(request.auth, services.Filtros(**filtros.dict()))
+
+
+# --- HU-013: detalle ------------------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}", response={200: PolizaDetalleOut, **ERRORES_LECTURA}, summary="Detalle de póliza"
+)
+@requiere_permiso("polizas.ver")
+def detalle(request, poliza_id: int):
+    """Resumen, partes, beneficiario, liquidación y contadores. Otra sede o inexistente → 404."""
+    return services.detalle(request.auth, poliza_id)
+
+
+@router.get(
+    "/{poliza_id}/actividad",
+    response={200: list[EventoOut], **ERRORES_LECTURA},
+    summary="Últimos eventos de la póliza",
+)
+@requiere_permiso("polizas.ver")
+def actividad(request, poliza_id: int):
+    return services.actividad(request.auth, poliza_id)

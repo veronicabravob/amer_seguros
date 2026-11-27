@@ -157,3 +157,61 @@ export function fechaDeDia(iso: string): string {
   if (indice < 0 || indice > 11) return '';
   return `${dia} ${MESES[indice]} ${anio}`;
 }
+
+// --- detalle (HU-013) -----------------------------------------------------------------------
+
+export type ParteApi = {
+  id: number;
+  nombre: string;
+  tipo_documento: string;
+  documento: string;
+  tipo_persona: 'Natural' | 'Jurídica';
+};
+
+/** `GET /api/polizas/{id}`. Comisión en `null` para quien no tiene `comisiones.ver`. */
+export type PolizaDetalle = PolizaFila & {
+  fecha_expedicion: string | null;
+  renovable: boolean;
+  forma_pago: string;
+  asesor_id: number | null;
+  sede: string | null;
+  tomador: ParteApi;
+  asegurado: ParteApi;
+  relacion: string;
+  beneficiario: { aplica: boolean; nombre: string; documento: string; en_remision: boolean };
+  liquidacion: {
+    prima_neta: string;
+    gastos_expedicion: string;
+    pct_iva: string;
+    valor_iva: string;
+    prima_total: string;
+    total_pagar: string;
+    valor_asegurado: string;
+    pct_comision: string | null;
+    valor_comision: string | null;
+  };
+  contadores: { anexos: number; archivos: number; siniestros: number };
+  /** HU-020 CA-2: ¿puede este usuario editar esta póliza? */
+  puede_editar: boolean;
+};
+
+export type EventoPoliza = {
+  id: number;
+  accion: string;
+  resumen: string;
+  usuario: string | null;
+  fecha: string;
+};
+
+export function obtenerPoliza(id: number, signal?: AbortSignal): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}`, { signal });
+}
+
+export function actividadDePoliza(id: number, signal?: AbortSignal): Promise<EventoPoliza[]> {
+  return pedir<EventoPoliza[]>(`/polizas/${id}/actividad`, { signal });
+}
+
+/** "19.00" → "19%"; "15.50" → "15,5%". */
+export function porcentaje(valor: string): string {
+  return `${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(Number(valor))}%`;
+}

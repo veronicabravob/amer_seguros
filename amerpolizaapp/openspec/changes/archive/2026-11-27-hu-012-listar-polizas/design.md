@@ -77,7 +77,9 @@ El filtro por estado se traduce a rangos de `fecha_fin` en SQL para paginar en l
 `services.polizas_visibles(usuario)` es el único punto de alcance. `polizas.ver` lo tienen los
 cuatro perfiles con alcance `todas` (HU-020): el asesor **ve** pólizas de otros asesores y sólo
 **edita** las suyas. Por la decisión del producto, el **Administrador ve todas las sedes**; los
-demás perfiles ven las pólizas de su sede (`Poliza.sede = usuario.sede`). Una cuenta sin sede
+demás perfiles ven las pólizas de su sede (`Poliza.sede = usuario.sede`) — **decisión pendiente del producto**: sólo se decidió lo del
+Administrador; la restricción por sede de los demás perfiles se aplica de forma provisional y se
+cambia en `polizas_visibles` si el producto la descarta. Una cuenta sin sede
 (sólo las de `createsuperuser` o heredadas: la gestión de usuarios siempre exige sede) ve todas.
 
 ### D5 — API

@@ -60,3 +60,58 @@ class PolizaPaginaOut(Schema):
     conteos: ConteosOut = Field(..., description="Por chip, con los filtros salvo el estado")
     aseguradoras: list[OpcionOut]
     ramos: list[OpcionOut]
+
+
+# --- HU-013: detalle ------------------------------------------------------------------------
+
+
+class ParteOut(Schema):
+    """Tomador o asegurado (HU-013 CA-3)."""
+
+    id: int
+    nombre: str
+    tipo_documento: str
+    documento: str
+    tipo_persona: Literal["Natural", "Jurídica"]
+
+
+class BeneficiarioOut(Schema):
+    aplica: bool = Field(..., description="¿El ramo exige beneficiario oneroso? (CA-4)")
+    nombre: str
+    documento: str
+    en_remision: bool
+
+
+class LiquidacionOut(Schema):
+    """Valores guardados con la póliza (HU-015 RN-3). Comisión `null` sin `comisiones.ver`."""
+
+    prima_neta: Decimal
+    gastos_expedicion: Decimal
+    pct_iva: Decimal
+    valor_iva: Decimal
+    prima_total: Decimal
+    total_pagar: Decimal
+    valor_asegurado: Decimal
+    pct_comision: Decimal | None
+    valor_comision: Decimal | None
+
+
+class ContadoresOut(Schema):
+    anexos: int
+    archivos: int
+    siniestros: int
+
+
+class PolizaDetalleOut(PolizaFilaOut):
+    fecha_expedicion: date | None
+    renovable: bool
+    forma_pago: str
+    asesor_id: int | None
+    sede: str | None
+    tomador: ParteOut
+    asegurado: ParteOut
+    relacion: str
+    beneficiario: BeneficiarioOut
+    liquidacion: LiquidacionOut
+    contadores: ContadoresOut
+    puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
