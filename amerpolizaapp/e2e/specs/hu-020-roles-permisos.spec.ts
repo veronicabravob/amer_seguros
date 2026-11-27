@@ -13,7 +13,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { URL_BASE } from '../apoyo/entorno';
 import { cedulaNueva } from '../apoyo/clientes';
-import { listarPolizasPorApi } from '../apoyo/polizas';
+import { crearClientePorApi, crearPolizaEnBase, listarPolizasPorApi, numeroUnico } from '../apoyo/polizas';
 import { CUENTAS, enLaBaseDePruebas, ingresar } from '../apoyo/sesion';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
@@ -108,15 +108,15 @@ test.describe('Requirement · Alcance del perfil Asesor comercial', () => {
     expect(lista).toContain('polizas.editar');
     expect(lista).not.toContain('configuracion.ver');
 
-    // "Sus pólizas": el asesor asignado (design.md D2). Aún no hay modelo de póliza, así que se
-    // verifica la regla del backend con su id y con el de otra persona.
-    const salida = enLaBaseDePruebas(
-      'from apps.usuarios.models import Usuario;' +
-        'from apps.usuarios.permisos import puede;' +
-        `u = Usuario.objects.get(correo="${CUENTAS.asesor.correo}");` +
-        'print(puede(u, "polizas.editar", u.pk), puede(u, "polizas.editar", u.pk + 1000))',
-    );
-    expect(salida).toBe('True False');
+    // "Sus pólizas": el asesor asignado (design.md D2), con pólizas reales de su sede (HU-013).
+    const clienteId = await crearClientePorApi(page);
+    const comun = { clienteId, sede: 'Tunja' };
+    const propia = crearPolizaEnBase({ ...comun, numero: numeroUnico('MIA'), correoAsesor: CUENTAS.asesor.correo });
+    const ajena = crearPolizaEnBase({ ...comun, numero: numeroUnico('OTRA'), correoAsesor: CUENTAS.administradora.correo });
+    const puedeEditar = async (id: number) =>
+      (await (await page.request.get(`/api/polizas/${id}`)).json()).puede_editar;
+    expect(await puedeEditar(propia)).toBe(true);
+    expect(await puedeEditar(ajena)).toBe(false);
     await page.screenshot({ path: testInfo.outputPath('hu-020-ca2-asesor.png'), fullPage: true });
   });
 });

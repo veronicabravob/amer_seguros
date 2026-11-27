@@ -1,0 +1,308 @@
+/** HU-013 — detalle de la póliza conectado al API. */
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import * as api from '../../api/polizas';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
+import PolizaDetailPage from './PolizaDetailPage';
+
+vi.mock('../../api/polizas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/polizas')>()),
+  obtenerPoliza: vi.fn(),
+  actividadDePoliza: vi.fn(),
+}));
+
+const parte = (extra: Partial<api.ParteApi> = {}): api.ParteApi => ({
+  id: 1,
+  nombre: 'Andina Construcciones SAS',
+  tipo_documento: 'NIT',
+  documento: '800.451.223-2',
+  tipo_persona: 'Jurídica',
+  ...extra,
+});
+
+function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
+  return {
+    id: 7,
+    numero: '994-0024-14',
+    tipo: 'Individual',
+    riesgo: 'Contrato 024-2024',
+    cliente_id: 1,
+    cliente: 'Andina Construcciones SAS',
+    documento: '800.451.223-2',
+    aseguradora_id: 3,
+    aseguradora: 'Berkley International Seguros',
+    ramo_id: 2,
+    ramo: 'Cumplimiento',
+    prima_total: '14880000.00',
+    fecha_inicio: '2026-11-17',
+    fecha_fin: '2027-11-17',
+    estado: 'Vigente',
+    estado_vigencia: 'Vigente',
+    dias_restantes: 355,
+    avance: 3,
+    etiqueta_dias: '355 días restantes',
+    nueva: true,
+    renovacion: false,
+    asesor: 'Laura Gómez',
+    fecha_expedicion: '2026-11-09',
+    renovable: true,
+    forma_pago: 'Financiado',
+    asesor_id: 1,
+    sede: 'Duitama',
+    tomador: parte(),
+    asegurado: parte(),
+    relacion: 'Tomador y asegurado',
+    beneficiario: {
+      aplica: true,
+      nombre: 'Fiduciaria del Llano S.A.',
+      documento: '900.410.220-1',
+      en_remision: true,
+    },
+    liquidacion: {
+      prima_neta: '12504202.00',
+      gastos_expedicion: '38000.00',
+      pct_iva: '19.00',
+      valor_iva: '2383018.00',
+      prima_total: '14880000.00',
+      total_pagar: '14925220.00',
+      valor_asegurado: '595200000.00',
+      pct_comision: '20.00',
+      valor_comision: '2500840.00',
+    },
+    contadores: { anexos: 2, archivos: 0, siniestros: 1 },
+    puede_editar: true,
+    ...extra,
+  };
+}
+
+function Listado() {
+  const { search } = useLocation();
+  return <div>listado{search}</div>;
+}
+
+function montar(ruta: string | { pathname: string; state?: unknown } = '/polizas/7', rol = 'Administrador') {
+  return render(
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <MemoryRouter initialEntries={[ruta]}>
+        <Routes>
+          <Route path="/polizas" element={<Listado />} />
+          <Route path="/polizas/:id" element={<PolizaDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </ConSesion>,
+  );
+}
+
+const dato = (campo: string) => screen.getByTestId(`poliza-dato-${campo}`);
+
+beforeEach(() => {
+  vi.mocked(api.obtenerPoliza).mockReset().mockResolvedValue(detalle());
+  vi.mocked(api.actividadDePoliza)
+    .mockReset()
+    .mockResolvedValue([
+      { id: 1, accion: 'crear', resumen: 'Registró la póliza 994-0024-14', usuario: 'Laura Gómez', fecha: new Date().toISOString() },
+    ]);
+});
+
+describe('HU-013 · detalle de la póliza', () => {
+  it('CA-1 · resumen con todos los datos', async () => {
+    montar();
+    expect(await screen.findByTestId('poliza-numero')).toHaveTextContent('994-0024-14');
+    expect(vi.mocked(api.obtenerPoliza).mock.calls[0][0]).toBe(7);
+    expect(screen.getByTestId('poliza-estado')).toHaveTextContent('Vigente');
+    expect(screen.getByTestId('poliza-dias')).toHaveTextContent('355 días restantes');
+    expect(dato('cliente')).toHaveTextContent('Andina Construcciones SAS');
+    expect(dato('documento')).toHaveTextContent('800.451.223-2');
+    expect(dato('aseguradora')).toHaveTextContent('Berkley International Seguros');
+    expect(dato('ramo')).toHaveTextContent('Cumplimiento');
+    expect(dato('riesgo')).toHaveTextContent('Contrato 024-2024');
+    expect(dato('expedicion')).toHaveTextContent('09 Nov 2026');
+    expect(dato('inicio')).toHaveTextContent('17 Nov 2026');
+    expect(dato('fin')).toHaveTextContent('17 Nov 2027');
+    expect(dato('renovable')).toHaveTextContent('Sí');
+    expect(dato('forma-pago')).toHaveTextContent('Financiado');
+    expect(dato('asesor')).toHaveTextContent('Laura Gómez');
+    expect(screen.getByText('NUEVA')).toBeInTheDocument();
+  });
+
+  it('CA-1 · datos opcionales vacíos', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ riesgo: '', fecha_expedicion: null, asesor: null, renovable: false, nueva: false, renovacion: true }),
+    );
+    montar();
+    await screen.findByTestId('poliza-numero');
+    expect(dato('riesgo')).toHaveTextContent('—');
+    expect(dato('expedicion')).toHaveTextContent('—');
+    expect(dato('asesor')).toHaveTextContent('Sin asignar');
+    expect(dato('renovable')).toHaveTextContent('No');
+    expect(screen.getByText('RENOV')).toBeInTheDocument();
+  });
+
+  it('CA-2 · valores liquidados con comisión para quien la puede ver', async () => {
+    montar();
+    const valores = await screen.findByTestId('poliza-valores');
+    expect(within(valores).getByTestId('poliza-prima-anual')).toHaveTextContent('$ 14.880.000');
+    expect(within(valores).getByTestId('poliza-prima-neta')).toHaveTextContent('$ 12.504.202');
+    expect(within(valores).getByTestId('poliza-gastos')).toHaveTextContent('$ 38.000');
+    expect(within(valores).getByTestId('poliza-iva')).toHaveTextContent('IVA (19%)$ 2.383.018');
+    expect(within(valores).getByTestId('poliza-comision')).toHaveTextContent('Comisión (20%)$ 2.500.840');
+    expect(within(valores).getByTestId('poliza-valor-asegurado')).toHaveTextContent('$ 595.200.000');
+    expect(within(valores).getByTestId('poliza-total')).toHaveTextContent('$ 14.925.220');
+  });
+
+  it('HU-020 RN-2 · sin comisión desde el API la fila no aparece', async () => {
+    const base = detalle();
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ liquidacion: { ...base.liquidacion, pct_comision: null, valor_comision: null } }),
+    );
+    montar('/polizas/7', 'Cobros');
+    await screen.findByTestId('poliza-valores');
+    expect(screen.queryByTestId('poliza-comision')).not.toBeInTheDocument();
+    expect(screen.getByTestId('poliza-prima-neta')).toBeInTheDocument();
+  });
+
+  it('CA-3 · tomador, asegurado, relación y beneficiario oneroso', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({
+        asegurado: parte({ id: 9, nombre: 'Álvaro Salgado Guzmán', tipo_documento: 'C.C.', documento: '19.334.556', tipo_persona: 'Natural' }),
+        relacion: 'Laboral',
+      }),
+    );
+    montar();
+    await usuario.click(await screen.findByTestId('tab-tomador'));
+    expect(dato('tomador-nombre')).toHaveTextContent('Andina Construcciones SAS');
+    expect(dato('tomador-documento')).toHaveTextContent('NIT 800.451.223-2');
+    expect(dato('relacion')).toHaveTextContent('Laboral');
+    expect(dato('asegurado-nombre')).toHaveTextContent('Álvaro Salgado Guzmán');
+    expect(dato('asegurado-documento')).toHaveTextContent('C.C. 19.334.556');
+    expect(dato('tipo-persona')).toHaveTextContent('Natural');
+    expect(screen.getByTestId('beneficiario-nombre')).toHaveTextContent('Fiduciaria del Llano S.A.');
+    expect(screen.getByTestId('beneficiario-documento')).toHaveTextContent('900.410.220-1');
+    expect(screen.getByTestId('beneficiario-remision')).toHaveTextContent('Sí');
+  });
+
+  it('CA-3 · beneficiario exigido pero sin registrar', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ beneficiario: { aplica: true, nombre: '', documento: '', en_remision: false } }),
+    );
+    montar();
+    await usuario.click(await screen.findByTestId('tab-tomador'));
+    expect(screen.getByTestId('beneficiario-nombre')).toHaveTextContent('Sin registrar');
+    expect(screen.getByTestId('beneficiario-documento')).toHaveTextContent('Sin registrar');
+    expect(screen.getByTestId('beneficiario-remision')).toHaveTextContent('No');
+  });
+
+  it('CA-4 · "No aplica" cuando el ramo no exige beneficiario oneroso', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ beneficiario: { aplica: false, nombre: '', documento: '', en_remision: false } }),
+    );
+    montar();
+    await usuario.click(await screen.findByTestId('tab-tomador'));
+    expect(screen.getByTestId('beneficiario-no-aplica')).toHaveTextContent('No aplica');
+    expect(screen.queryByTestId('beneficiario-nombre')).not.toBeInTheDocument();
+  });
+
+  it('CA-5 · pestañas con contadores reales, actividad y pestaña activa marcada', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-resumen')).toHaveClass('on');
+    expect(screen.getByTestId('tab-anexos')).toHaveTextContent('Anexos2');
+    expect(screen.getByTestId('tab-siniestros')).toHaveTextContent('Siniestros1');
+    expect(api.actividadDePoliza).not.toHaveBeenCalled();
+
+    await usuario.click(screen.getByTestId('tab-actividad'));
+    expect(screen.getByTestId('tab-actividad')).toHaveClass('on');
+    expect(screen.getByTestId('tab-resumen')).not.toHaveClass('on');
+    expect(await screen.findByTestId('actividad-item')).toHaveTextContent('Registró la póliza 994-0024-14');
+    expect(screen.getByTestId('actividad-item')).toHaveTextContent('Laura Gómez');
+
+    await usuario.click(screen.getByTestId('tab-anexos'));
+    expect(screen.getByTestId('pestana-pendiente')).toHaveTextContent('Sin registros en "Anexos" para esta póliza.');
+    expect(screen.queryByTestId('poliza-valores')).not.toBeInTheDocument();
+  });
+
+  it('CA-5 · actividad vacía y con error', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.actividadDePoliza).mockResolvedValueOnce([]);
+    montar();
+    await usuario.click(await screen.findByTestId('tab-actividad'));
+    expect(await screen.findByText('Sin actividad registrada')).toBeInTheDocument();
+  });
+
+  it('CA-5 · actividad con error', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.actividadDePoliza).mockRejectedValueOnce(new ApiError(500, { mensaje: 'Falló la actividad' }));
+    montar();
+    await usuario.click(await screen.findByTestId('tab-actividad'));
+    expect(await screen.findByText('Falló la actividad')).toBeInTheDocument();
+  });
+
+  it('CA-6 · volver al listado con los filtros que traía', async () => {
+    const usuario = userEvent.setup();
+    montar({ pathname: '/polizas/7', state: { desde: '?estado=por_vencer' } });
+    await usuario.click(await screen.findByTestId('btn-volver-polizas'));
+    expect(screen.getByText('listado?estado=por_vencer')).toBeInTheDocument();
+  });
+
+  it('CA-6 · abierto directamente vuelve al listado sin filtros', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-volver-polizas'));
+    expect(screen.getByText('listado')).toBeInTheDocument();
+  });
+
+  it('CA-7 · póliza inexistente', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerPoliza).mockRejectedValue(new ApiError(404, { codigo: 'no_encontrado', mensaje: 'x' }));
+    montar('/polizas/999');
+    expect(await screen.findByTestId('poliza-no-encontrada')).toHaveTextContent('Póliza no encontrada');
+    await usuario.click(screen.getByTestId('link-volver-polizas'));
+    expect(screen.getByText('listado')).toBeInTheDocument();
+  });
+
+  it('CA-7 · identificador no numérico no consulta el API', async () => {
+    montar('/polizas/PZ001');
+    expect(await screen.findByTestId('poliza-no-encontrada')).toBeInTheDocument();
+    expect(api.obtenerPoliza).not.toHaveBeenCalled();
+  });
+
+  it('error del servidor con reintento', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerPoliza).mockRejectedValueOnce(new ApiError(500, { mensaje: 'Falló el servidor' }));
+    montar();
+    expect(await screen.findByTestId('poliza-error')).toHaveTextContent('Falló el servidor');
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByTestId('poliza-numero')).toBeInTheDocument();
+  });
+
+  it('HU-020 CA-2 · Editar y Renovar sólo si puede editar esta póliza', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(detalle({ puede_editar: false }));
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('btn-editar-poliza')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('btn-renovar-poliza')).not.toBeInTheDocument();
+    expect(screen.getByTestId('btn-descargar-poliza')).toBeInTheDocument();
+  });
+
+  it('HU-020 CA-2 · con permiso sobre la póliza aparecen Editar y Renovar', async () => {
+    montar();
+    await waitFor(() => expect(screen.getByTestId('btn-editar-poliza')).toBeInTheDocument());
+    expect(screen.getByTestId('btn-renovar-poliza')).toBeInTheDocument();
+  });
+});
+
+describe('api/polizas · porcentaje', () => {
+  it('formatea sin decimales sobrantes', () => {
+    expect(api.porcentaje('19.00')).toBe('19%');
+    expect(api.porcentaje('15.50')).toBe('15,5%');
+  });
+});

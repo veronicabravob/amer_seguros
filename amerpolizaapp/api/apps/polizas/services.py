@@ -1,4 +1,4 @@
-"""Lógica de negocio de las pólizas (HU-012).
+"""Lógica de negocio de las pólizas (HU-012 listado, HU-013 detalle).
 
 Toda consulta parte de `polizas_visibles(usuario)` (design D4): es el único lugar donde se decide
 qué pólizas ve cada perfil y cada sede. El estado de vigencia se calcula con
@@ -14,11 +14,14 @@ from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
+from apps.catalogos.models import Ramo
 from apps.clientes.services import marcar_cliente_por_poliza_vigente
 from apps.core.busqueda import buscar, normalizar
 from apps.core.models import Bitacora
+from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
 from apps.usuarios.models import Usuario
+from apps.usuarios.permisos import puede
 
 from . import vigencia
 from .models import Poliza
@@ -219,3 +222,108 @@ def registrar_alta(usuario, poliza: Poliza) -> Poliza:
     if Poliza.objects.en_vigor(hoy()).filter(pk=poliza.pk).exists():
         marcar_cliente_por_poliza_vigente(usuario, poliza.cliente)
     return poliza
+
+
+# --- detalle (HU-013) -----------------------------------------------------------------------
+
+# D5: ramos principales cuyo riesgo suele tener un acreedor (vehículo financiado, contrato
+# garantizado). Provisional hasta que el ramo tenga su propio atributo (HU-005).
+RAMOS_CON_BENEFICIARIO_ONEROSO = frozenset({Ramo.Principal.AUTOS, Ramo.Principal.CUMPLIMIENTO})
+
+LIMITE_ACTIVIDAD = 20
+ENTIDAD = Poliza._meta.label  # "polizas.Poliza", como la escribe `registrar_evento`
+
+
+def beneficiario_aplica(ramo) -> bool:
+    """CA-4: ¿el ramo exige beneficiario oneroso? (D5)."""
+    return ramo.ramo_principal in RAMOS_CON_BENEFICIARIO_ONEROSO
+
+
+def contadores(poliza: Poliza) -> dict:
+    """RN-3: registros reales de las pestañas.
+
+    Punto de extensión: hoy 0 porque no existen anexos (HU-027), archivos (HU-028) ni
+    siniestros (HU-030); cada HU cambia su línea por la consulta real.
+    """
+    return {"anexos": 0, "archivos": 0, "siniestros": 0}
+
+
+def _propietario(poliza: Poliza) -> int:
+    """El asesor asignado; una póliza sin asesor no es de nadie (0 nunca es un usuario)."""
+    return poliza.asesor_id or 0
+
+
+def puede_editar(usuario, poliza: Poliza) -> bool:
+    """HU-020 CA-2 (D4): el Administrador todas; el asesor sólo las suyas."""
+    return puede(usuario, "polizas.editar", _propietario(poliza))
+
+
+def exigir_edicion(usuario, poliza: Poliza, request=None) -> None:
+    """Lanza `AccesoNegado` (403, auditado) si el usuario no puede editar esta póliza.
+
+    Es la verificación que usarán Editar (HU-014) y Renovar (HU-016).
+    """
+    propietario = _propietario(poliza)
+    verificar_permiso(usuario, "polizas.editar", propietario_id=propietario, request=request)
+
+
+def obtener_poliza(usuario, poliza_id: int) -> Poliza:
+    """La póliza visible para el usuario o `Poliza.DoesNotExist` (404, D1)."""
+    return _con_relaciones(polizas_visibles(usuario)).get(pk=poliza_id)
+
+
+def _parte(cliente) -> dict:
+    return {
+        "id": cliente.pk,
+        "nombre": cliente.nombre,
+        "tipo_documento": cliente.tipo_documento,
+        "documento": cliente.documento,
+        "tipo_persona": "Natural" if cliente.es_persona else "Jurídica",
+    }
+
+
+def detalle(usuario, poliza_id: int) -> dict:
+    """`PolizaDetalleOut` (D1): fila + resumen, partes, beneficiario, liquidación y contadores."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    ve_comision = puede(usuario, "comisiones.ver")
+    return {
+        **fila(poliza, hoy()),
+        "fecha_expedicion": poliza.fecha_expedicion,
+        "renovable": poliza.renovable,
+        "forma_pago": poliza.forma_pago,
+        "asesor_id": poliza.asesor_id,
+        "sede": poliza.sede.nombre if poliza.sede_id else None,
+        "tomador": _parte(poliza.cliente),
+        "asegurado": _parte(poliza.asegurado_efectivo),
+        "relacion": poliza.relacion_asegurado,
+        "beneficiario": {
+            "aplica": beneficiario_aplica(poliza.ramo),
+            "nombre": poliza.beneficiario_oneroso_nombre,
+            "documento": poliza.beneficiario_oneroso_documento,
+            "en_remision": poliza.beneficiario_en_remision,
+        },
+        "liquidacion": {
+            "prima_neta": poliza.prima_neta,
+            "gastos_expedicion": poliza.gastos_expedicion,
+            "pct_iva": poliza.pct_iva,
+            "valor_iva": poliza.valor_iva,
+            "prima_total": poliza.prima_total,
+            "total_pagar": poliza.total_pagar,
+            "valor_asegurado": poliza.valor_asegurado,
+            # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
+            "pct_comision": poliza.pct_comision if ve_comision else None,
+            "valor_comision": poliza.valor_comision if ve_comision else None,
+        },
+        "contadores": contadores(poliza),
+        "puede_editar": puede_editar(usuario, poliza),
+    }
+
+
+def actividad(usuario, poliza_id: int, limite: int = LIMITE_ACTIVIDAD) -> list[Bitacora]:
+    """Últimos eventos de la póliza, del más reciente al más antiguo (D8)."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    return list(
+        Bitacora.objects.filter(entidad=ENTIDAD, entidad_id=str(poliza.pk))
+        .select_related("usuario")
+        .order_by("-fecha", "-id")[:limite]
+    )
