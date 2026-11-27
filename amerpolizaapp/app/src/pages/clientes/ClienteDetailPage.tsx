@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import {
+  ACCION_DE_ESTADO,
   ETIQUETA_CAMPO,
   PREFERENCIAS,
   actividadDelCliente,
+  cambiarEstadoCliente,
   cambiarPreferencias,
   claseDeEstado,
   clasesDeTipo,
@@ -12,6 +14,7 @@ import {
   iniciales,
   obtenerCliente,
   polizasDelCliente,
+  puedeCambiarEstadoCliente,
   puedeEditarClientes,
   textoDeValor,
   type ClienteFicha,
@@ -21,6 +24,7 @@ import { useConsulta } from '../../api/useConsulta';
 import { useSesion } from '../../context/useSesion';
 import { fechaCorta } from '../../data/fechas';
 import { fmt } from '../../data/helpers';
+import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Switch from '../../components/ui/Switch';
 
@@ -31,6 +35,7 @@ export default function ClienteDetailPage() {
   const id = idTexto !== undefined && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
   const { usuario } = useSesion();
   const puedeEditar = puedeEditarClientes(usuario?.rol);
+  const puedeCambiarEstado = puedeCambiarEstadoCliente(usuario?.rol);
 
   const ficha = useConsulta((signal) => obtenerCliente(id ?? 0, signal), [id], { activa: id !== null });
   const polizas = useConsulta((signal) => polizasDelCliente(id ?? 0, signal), [id], {
@@ -43,6 +48,9 @@ export default function ClienteDetailPage() {
   // Copia local para que el interruptor responda al instante y se confirme con el API.
   const [cliente, setCliente] = useState<ClienteFicha | null>(null);
   const [errorPreferencia, setErrorPreferencia] = useState<string | null>(null);
+  const [confirmarEstado, setConfirmarEstado] = useState(false);
+  const [errorEstado, setErrorEstado] = useState<string | null>(null);
+  const [cambiandoEstado, setCambiandoEstado] = useState(false);
   useEffect(() => setCliente(ficha.datos), [ficha.datos]);
 
   const noExiste = id === null || (ficha.error instanceof ApiError && ficha.error.estado === 404);
@@ -91,6 +99,23 @@ export default function ClienteDetailPage() {
     }
   };
 
+  const siguiente = ACCION_DE_ESTADO[cliente.estado];
+
+  // HU-011: ciclo de estado (RN-1) con confirmación; un 409 se muestra en el modal (CA-4).
+  const cambiarEstado = async () => {
+    setErrorEstado(null);
+    setCambiandoEstado(true);
+    try {
+      setCliente(await cambiarEstadoCliente(cliente.id, siguiente.destino));
+      setConfirmarEstado(false);
+      actividad.recargar();
+    } catch (fallo) {
+      setErrorEstado(fallo instanceof Error ? fallo.message : 'No se pudo cambiar el estado');
+    } finally {
+      setCambiandoEstado(false);
+    }
+  };
+
   return (
     <div data-testid="cliente-ficha">
       <div className="det-back" onClick={() => navigate('/clientes')}>
@@ -128,6 +153,28 @@ export default function ClienteDetailPage() {
           </div>
         </div>
         <div className="det-actions">
+          {puedeEditar && (
+            <Link to={`/clientes/${cliente.id}/editar`} className="btn" data-testid="btn-editar-cliente">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" />
+              </svg>
+              Editar
+            </Link>
+          )}
+          {puedeCambiarEstado && (
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                setErrorEstado(null);
+                setConfirmarEstado(true);
+              }}
+              data-testid="btn-cambiar-estado"
+            >
+              {siguiente.accion}
+            </button>
+          )}
           {puedeEditar && (
             <Link to={`/polizas/nueva?cliente=${cliente.id}`} className="btn btn-pri">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -308,7 +355,68 @@ export default function ClienteDetailPage() {
           </div>
         </div>
       </div>
+
+      {confirmarEstado && (
+        <ConfirmarEstado
+          actual={cliente.estado}
+          destino={siguiente.destino}
+          accion={siguiente.accion}
+          error={errorEstado}
+          enviando={cambiandoEstado}
+          onConfirmar={cambiarEstado}
+          onCerrar={() => setConfirmarEstado(false)}
+        />
+      )}
     </div>
+  );
+}
+
+function ConfirmarEstado({
+  actual,
+  destino,
+  accion,
+  error,
+  enviando,
+  onConfirmar,
+  onCerrar,
+}: {
+  actual: string;
+  destino: string;
+  accion: string;
+  error: string | null;
+  enviando: boolean;
+  onConfirmar: () => void;
+  onCerrar: () => void;
+}) {
+  return (
+    <Modal title={accion} onClose={onCerrar}>
+      <div data-testid="modal-estado">
+        {error !== null && (
+          <div className="login-err" role="alert" data-testid="estado-error">
+            {error}
+          </div>
+        )}
+        <p style={{ fontSize: 13.5, color: 'var(--ink2)' }}>
+          El cliente pasará de <b>{actual}</b> a <b>{destino}</b>.
+          {destino === 'Inactivo' && ' Dejará de aparecer al crear pólizas, pero se conserva en el histórico.'}
+        </p>
+        <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+          <button className="btn" style={{ flex: 1 }} type="button" onClick={onCerrar}>
+            Cancelar
+          </button>
+          <button
+            className="btn btn-pri"
+            style={{ flex: 1, justifyContent: 'center' }}
+            type="button"
+            onClick={onConfirmar}
+            disabled={enviando}
+            data-testid="btn-confirmar-estado"
+          >
+            {accion}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
