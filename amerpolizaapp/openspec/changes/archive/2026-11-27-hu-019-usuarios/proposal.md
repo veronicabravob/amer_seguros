@@ -52,8 +52,9 @@ renombre de sede obliga a reescribir usuarios. `config/UsuariosListPage.tsx` y
 - `api/config/api.py`: monta `/usuarios` (una línea). `api/config/settings/base.py`: un validador
   más en `AUTH_PASSWORD_VALIDATORS`.
 - `api/conftest.py`: `crear_usuario(sede="Tunja")` resuelve la sede por nombre si existe.
-- `app/src/pages/config/UsuariosListPage.tsx`, `UsuarioFormPage.tsx`; `App.tsx` añade la ruta
-  `usuarios/:id` (aditivo).
+- `app/src/pages/config/UsuariosListPage.tsx`, `UsuarioFormPage.tsx`. La edición usa
+  `/configuracion/usuarios/nuevo?id=N` (como aseguradoras y ramos): `App.tsx` no cambia.
+- `e2e/specs/hu-007-sedes.spec.ts`: las cuentas de prueba se asignan a la sede por la relación.
 
 **No se toca**
 - Los permisos por perfil (HU-020): aquí sólo se asigna el perfil.

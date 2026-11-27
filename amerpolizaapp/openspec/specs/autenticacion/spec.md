@@ -67,12 +67,13 @@ incorrecta.
 
 ### Requirement: Bloqueo de cuenta inactiva
 
-El sistema DEBE negar el ingreso a una cuenta en estado `Inactivo` aunque las credenciales sean
+El sistema DEBE (MUST) negar el ingreso a una cuenta en estado `Inactivo` aunque las credenciales sean
 correctas, respondiendo con el mensaje "Tu cuenta está inactiva, contacta al administrador", y NO
 DEBE emitir token.
 
 Una sesión abierta DEBE dejar de ser válida si la cuenta pasa a `Inactivo` mientras la sesión sigue
-viva.
+viva, ya sea porque el Administrador la desactiva desde la gestión de usuarios (HU-019) o por
+cualquier otro cambio de estado.
 
 #### Scenario: Credenciales correctas con cuenta inactiva
 

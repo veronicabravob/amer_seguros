@@ -83,9 +83,13 @@ filtra por perfil en el servidor.
 ### D9 — Formulario
 
 Se conservan las tres secciones del prototipo (Datos principales, Perfil y acceso,
-Autenticación). "Nombres" y "Apellidos" se capturan por separado y se guardan unidos en `nombre`;
-al editar, el nombre completo se muestra en "Nombres". Género, fecha de nacimiento, "autoriza
+Autenticación). El nombre se captura en un único campo "Nombre completo" (nombres y apellidos)
+que se guarda tal cual en `nombre`: separar "Nombres" y "Apellidos" obligaba a partir el nombre
+al editar sin una regla fiable. Género, fecha de nacimiento, "autoriza
 tratamiento de datos" y "Guardar borrador" se retiran porque no forman parte de la HU.
+
+La edición reutiliza la ruta del alta, `/configuracion/usuarios/nuevo?id=N` (el mismo patrón de
+aseguradoras y ramos), así que `App.tsx` no cambia.
 
 ## Risks / Trade-offs
 
