@@ -11,10 +11,17 @@ asegurado); el resto del módulo, el API y la pantalla no se enteran.
 import math
 from dataclasses import dataclass
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count, IntegerField, Q, QuerySet, Value
+from django.utils import timezone
 
 from apps.core.busqueda import buscar, normalizar
+from apps.core.excepciones import ReglaDeNegocio
+from apps.core.models import Bitacora
+from apps.core.services import guardar, registrar_evento
 
+from .documentos import MENSAJE_OBLIGATORIO, normalizar_documento
 from .models import Cliente, documento_para_buscar
 
 TAM_PAGINA = 25
@@ -40,9 +47,17 @@ def anotar_conteo_polizas(queryset: QuerySet) -> QuerySet:
 # --- consultas ------------------------------------------------------------------------------
 
 
-def _base() -> QuerySet:
-    """Clientes de la agencia. Único punto donde se filtrará por agencia (design hu-008)."""
+def _agencia() -> QuerySet:
+    """Todos los registros de la agencia, borradores incluidos.
+
+    Único punto donde se filtrará por agencia (design hu-008).
+    """
     return Cliente.objects.all()
+
+
+def _base() -> QuerySet:
+    """Clientes de la agencia sin borradores (HU-009 CA-6): listado, contadores y selectores."""
+    return _agencia().filter(es_borrador=False)
 
 
 def clientes_seleccionables() -> QuerySet:
@@ -137,3 +152,249 @@ def listar_clientes(filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) ->
         conteos=conteos,
         ciudades=ciudades_registradas(),
     )
+
+
+# --- alta (HU-009) --------------------------------------------------------------------------
+
+MENSAJE_DOCUMENTO_DUPLICADO = "Ya existe un cliente con este documento"
+MENSAJE_TIPO_DOCUMENTO = "Tipo de documento no válido para este tipo de cliente"
+
+# Tipos de documento válidos por tipo de cliente (design D2 de hu-009).
+TIPOS_DOCUMENTO_POR_TIPO = {
+    Cliente.Tipo.PERSONA: ("C.C.", "C.E.", "NIT", "Pasaporte"),
+    Cliente.Tipo.EMPRESA: ("NIT",),
+    Cliente.Tipo.CONSORCIO: ("NIT",),
+}
+
+# Mínimos para registrar un cliente (design D3 de hu-009). Un borrador no los exige.
+MINIMOS_PERSONA = ("documento", "nombres", "apellidos", "telefono")
+MINIMOS_EMPRESA = ("documento", "razon_social", "telefono")
+
+# Campos que el formulario puede escribir. `tipo`, `estado`, `es_borrador` y la fecha y el
+# usuario de la autorización los fija el servicio, nunca la entrada.
+CAMPOS_EDITABLES = (
+    "tipo_documento",
+    "documento",
+    "nombres",
+    "apellidos",
+    "razon_social",
+    "fecha_nacimiento",
+    "genero",
+    "estado_civil",
+    "correo",
+    "telefono",
+    "direccion",
+    "pais",
+    "departamento",
+    "ciudad",
+    "categoria",
+    "referido_por",
+    "ingreso_mensual",
+    "patrimonio",
+    "casa_propia",
+    "tiene_hijos",
+    "vehiculo_propio",
+    "observaciones",
+    "autoriza_datos",
+    *Cliente.PREFERENCIAS,
+)
+
+_ANULABLES = ("ingreso_mensual", "patrimonio", "fecha_nacimiento")
+
+_VACIOS_PERSONA = {
+    "nombres": "",
+    "apellidos": "",
+    "fecha_nacimiento": None,
+    "genero": "",
+    "estado_civil": "",
+    "tiene_hijos": False,
+}
+
+
+def _tipo_documento_por_defecto(tipo: str) -> str:
+    return "C.C." if tipo == Cliente.Tipo.PERSONA else "NIT"
+
+
+def documento_disponible(tipo_documento: str, documento: str, excluir_id=None) -> bool:
+    """¿Nadie más de la agencia (borradores incluidos) usa este documento? (RN-1)."""
+    normalizado = documento_para_buscar(documento)
+    if not normalizado:
+        return True
+    usados = _agencia().filter(tipo_documento=tipo_documento, documento_normalizado=normalizado)
+    if excluir_id is not None:
+        usados = usados.exclude(pk=excluir_id)
+    return not usados.exists()
+
+
+def validar_documento(tipo_documento: str, documento: str, excluir_id=None) -> dict:
+    """Consulta de disponibilidad para la pantalla (design D2). No lanza errores."""
+    if tipo_documento not in Cliente.TipoDocumento.values:
+        return {
+            "disponible": False,
+            "documento": documento or "",
+            "mensaje": MENSAJE_TIPO_DOCUMENTO,
+        }
+    try:
+        normalizado = normalizar_documento(tipo_documento, documento)
+    except ValidationError as error:
+        return {"disponible": False, "documento": documento or "", "mensaje": error.messages[0]}
+    if not documento_disponible(tipo_documento, normalizado, excluir_id):
+        return {
+            "disponible": False,
+            "documento": normalizado,
+            "mensaje": MENSAJE_DOCUMENTO_DUPLICADO,
+        }
+    return {"disponible": True, "documento": normalizado, "mensaje": ""}
+
+
+def _aplicar_datos(usuario, cliente: Cliente, datos: dict) -> None:
+    """Copia la entrada al cliente aplicando las reglas de tipo y de autorización."""
+    autorizaba = cliente.autoriza_datos
+    for campo in CAMPOS_EDITABLES:
+        if campo not in datos:
+            continue
+        valor = datos[campo]
+        if campo in _ANULABLES:
+            valor = None if valor in ("", None) else valor
+        elif isinstance(valor, str):
+            valor = valor.strip()
+        elif valor is None:
+            valor = ""
+        setattr(cliente, campo, valor)
+    if not cliente.tipo_documento:
+        cliente.tipo_documento = _tipo_documento_por_defecto(cliente.tipo)
+    if not cliente.es_persona:
+        # Empresa y consorcio: sin campos de persona natural (design D1).
+        for campo, vacio in _VACIOS_PERSONA.items():
+            setattr(cliente, campo, vacio)
+    # CA-5: la marca guarda cuándo y quién la registró; al quitarla se limpian.
+    if cliente.autoriza_datos and not autorizaba:
+        cliente.autoriza_datos_en = timezone.now()
+        cliente.autoriza_datos_por = usuario
+    elif not cliente.autoriza_datos:
+        cliente.autoriza_datos_en = None
+        cliente.autoriza_datos_por = None
+
+
+def validar_documento_y_minimos(cliente: Cliente, *, exigir_minimos: bool) -> None:
+    """Tipo de documento según el tipo, formato y unicidad del documento, y mínimos (D2, D3).
+
+    Normaliza `cliente.documento`. Lanza `ValidationError` (422) por formato o faltantes y
+    `ReglaDeNegocio` (409 `documento_duplicado`) por documento repetido.
+    """
+    errores: dict[str, list[str]] = {}
+    if cliente.tipo_documento not in TIPOS_DOCUMENTO_POR_TIPO.get(cliente.tipo, ()):
+        errores["tipo_documento"] = [MENSAJE_TIPO_DOCUMENTO]
+    elif cliente.documento or exigir_minimos:
+        try:
+            cliente.documento = normalizar_documento(cliente.tipo_documento, cliente.documento)
+        except ValidationError as error:
+            errores["documento"] = error.messages
+    if exigir_minimos:
+        minimos = MINIMOS_PERSONA if cliente.es_persona else MINIMOS_EMPRESA
+        for campo in minimos:
+            if campo not in errores and not str(getattr(cliente, campo) or "").strip():
+                errores[campo] = [MENSAJE_OBLIGATORIO]
+    if errores:
+        raise ValidationError(errores)
+    if cliente.documento and not documento_disponible(
+        cliente.tipo_documento, cliente.documento, excluir_id=cliente.pk
+    ):
+        raise ReglaDeNegocio("documento_duplicado", MENSAJE_DOCUMENTO_DUPLICADO, campo="documento")
+
+
+@transaction.atomic
+def crear_cliente(usuario, datos: dict, *, borrador: bool = False) -> Cliente:
+    """Alta de un cliente (CA-2) o de un borrador (CA-6). Siempre nace Prospecto (RN-2)."""
+    tipo = datos.get("tipo")
+    if tipo not in Cliente.Tipo.values:
+        raise ValidationError({"tipo": ["Tipo de cliente no válido"]})
+    cliente = Cliente(tipo=tipo, estado=Cliente.Estado.PROSPECTO, es_borrador=borrador)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=not borrador)
+    guardar(cliente, usuario)
+    if borrador:
+        resumen = " ".join(f"Guardó un borrador de cliente {cliente.nombre}".split())
+    else:
+        resumen = f"Creó el cliente {cliente.nombre}"
+    registrar_evento(
+        usuario, Bitacora.Accion.CREAR, cliente, resumen=resumen, datos={"borrador": borrador}
+    )
+    return cliente
+
+
+# --- borradores (HU-009 CA-6) ---------------------------------------------------------------
+
+
+def listar_borradores() -> QuerySet:
+    """Borradores pendientes de la agencia, más recientes primero."""
+    return _agencia().filter(es_borrador=True).order_by("-actualizado_en", "-id")
+
+
+def obtener_borrador(borrador_id: int) -> Cliente:
+    """El borrador o `Cliente.DoesNotExist` (404)."""
+    return listar_borradores().get(pk=borrador_id)
+
+
+@transaction.atomic
+def actualizar_borrador(usuario, borrador_id: int, datos: dict, *, borrador: bool) -> Cliente:
+    """Guarda los cambios del borrador; con `borrador=False` lo completa como cliente."""
+    cliente = obtener_borrador(borrador_id)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=not borrador)
+    if not borrador:
+        cliente.es_borrador = False
+        cliente.estado = Cliente.Estado.PROSPECTO
+    guardar(cliente, usuario)
+    if not borrador:
+        registrar_evento(
+            usuario,
+            Bitacora.Accion.CREAR,
+            cliente,
+            resumen=f"Creó el cliente {cliente.nombre}",
+            datos={"borrador": False, "desde_borrador": True},
+        )
+    return cliente
+
+
+@transaction.atomic
+def descartar_borrador(usuario, borrador_id: int) -> None:
+    cliente = obtener_borrador(borrador_id)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.ELIMINAR,
+        cliente,
+        resumen=" ".join(f"Descartó el borrador de cliente {cliente.nombre}".split()),
+    )
+    cliente.delete()
+
+
+# --- reglas que usarán otras épicas (puntos de extensión) ---------------------------------
+
+
+def puede_notificar(cliente: Cliente, preferencia: str) -> bool:
+    """RN-3 de HU-009: sólo con autorización de datos **y** la preferencia activa (HU-026)."""
+    if preferencia not in Cliente.PREFERENCIAS:
+        raise ValueError(f"Preferencia de notificación desconocida: {preferencia!r}")
+    return bool(cliente.autoriza_datos and getattr(cliente, preferencia))
+
+
+def marcar_cliente_por_poliza_vigente(usuario, cliente: Cliente) -> bool:
+    """RN-2 de HU-009 (design D4): un Prospecto pasa a Cliente con su primera póliza vigente.
+
+    Único lugar de la regla: la emisión de pólizas (HU-014) la invoca al dejar una póliza
+    vigente. Devuelve `True` si hubo transición; no toca a un cliente Inactivo ni a un
+    borrador.
+    """
+    if cliente.estado != Cliente.Estado.PROSPECTO or cliente.es_borrador:
+        return False
+    cliente.estado = Cliente.Estado.CLIENTE
+    guardar(cliente, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CAMBIAR_ESTADO,
+        cliente,
+        resumen=f"{cliente.nombre} pasó de Prospecto a Cliente por su primera póliza vigente",
+        datos={"cambios": {"estado": {"antes": "Prospecto", "despues": "Cliente"}}},
+    )
+    return True

@@ -12,6 +12,7 @@ import ClientesListPage from './ClientesListPage';
 vi.mock('../../api/clientes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/clientes')>()),
   listarClientes: vi.fn(),
+  listarBorradores: vi.fn(),
 }));
 
 function fila(id: number, extra: Partial<api.ClienteFila> = {}): api.ClienteFila {
@@ -69,6 +70,7 @@ function montar(rol = 'Asesor comercial', ruta = '/clientes') {
 const ultimaLlamada = () => vi.mocked(api.listarClientes).mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
+  vi.mocked(api.listarBorradores).mockReset().mockResolvedValue([]);
   vi.mocked(api.listarClientes)
     .mockReset()
     .mockResolvedValue(
@@ -229,6 +231,28 @@ describe('ClientesListPage', () => {
     await userEvent.click(screen.getByTestId('tipo-cliente-empresa'));
 
     expect(screen.getByText('formulario')).toBeInTheDocument();
+  });
+
+  it('HU-009 CA-6 · los borradores pendientes se retoman desde el listado', async () => {
+    vi.mocked(api.listarBorradores).mockResolvedValue([
+      { id: 9, tipo: 'Persona', nombre: 'Marina A medias', documento: '', actualizado_en: '' },
+    ]);
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(await screen.findByTestId('btn-borradores'));
+    expect(screen.getByTestId('btn-borradores')).toHaveTextContent('Borradores (1)');
+    await userEvent.click(screen.getByTestId('borrador-fila'));
+
+    expect(screen.getByText('formulario')).toBeInTheDocument();
+  });
+
+  it('sin borradores no aparece el botón; Cobros ni los consulta', async () => {
+    montar('Cobros');
+    await screen.findAllByTestId('cliente-fila');
+
+    expect(screen.queryByTestId('btn-borradores')).toBeNull();
+    expect(api.listarBorradores).not.toHaveBeenCalled();
   });
 
   it('un error del API ofrece reintentar', async () => {

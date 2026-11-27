@@ -2,10 +2,14 @@ interface SwitchProps {
   on: boolean;
   onToggle: () => void;
   small?: boolean;
+  /** Nombre accesible del interruptor (`aria-label`). */
+  label?: string;
+  /** `data-testid` opcional, para las pruebas. */
+  testId?: string;
 }
 
 /** Toggle matching the prototype's `.switch` styles (with `.notif-row .switch` variant for the smaller size). */
-export default function Switch({ on, onToggle, small }: SwitchProps) {
+export default function Switch({ on, onToggle, small, label, testId }: SwitchProps) {
   return (
     <div
       className={`switch${on ? '' : ' off'}`}
@@ -13,6 +17,8 @@ export default function Switch({ on, onToggle, small }: SwitchProps) {
       onClick={onToggle}
       role="switch"
       aria-checked={on}
+      aria-label={label}
+      data-testid={testId}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
