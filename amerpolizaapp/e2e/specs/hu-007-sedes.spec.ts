@@ -118,8 +118,11 @@ test.describe('Requirement · Sede principal única', () => {
         'from django.db import transaction',
         'from apps.sedes import services',
         'from apps.sedes.models import Sede',
+        'from apps.usuarios.models import Usuario',
         'antes = Sede.objects.count()',
         'with transaction.atomic():',
+        // Desde HU-019 la sede de un usuario es una FK protegida: se sueltan antes de borrar.
+        '    Usuario.objects.update(sede=None)',
         '    Sede.objects.all().delete()',
         '    s = services.crear_sede(None, {"nombre": "Única", "correo": "u@amerseguros.com",' +
           ' "telefono": "1", "direccion": "x", "ciudad": "Paipa", "es_principal": False})',
@@ -181,9 +184,10 @@ test.describe('Requirement · Borrado protegido', () => {
     await crearSedeDesdeLaPantalla(page, { nombre });
     await expect(fila(page, nombre)).toHaveCount(1);
     enLaBaseDePruebas(
-      'from apps.usuarios.models import Usuario;' +
+      'from apps.sedes.models import Sede;' +
+        'from apps.usuarios.models import Usuario;' +
         `Usuario.objects.create_user(correo="ca4.${sufijo()}@amerseguros.com", password=None,` +
-        ` nombre="Persona Ficticia", sede="${nombre}")`,
+        ` nombre="Persona Ficticia", sede=Sede.objects.get(nombre="${nombre}"))`,
     );
     await page.reload();
 
@@ -221,10 +225,13 @@ test.describe('Requirement · Conteo de usuarios calculado', () => {
     await expect(fila(page, nombre).getByTestId('sede-usuarios')).toHaveText('0');
 
     const id = sufijo();
+    // Desde HU-019 la sede del usuario es una llave foránea, no su nombre.
     enLaBaseDePruebas(
-      'from apps.usuarios.models import Usuario;' +
+      'from apps.sedes.models import Sede;' +
+        'from apps.usuarios.models import Usuario;' +
+        `sede = Sede.objects.get(nombre="${nombre}");` +
         `[Usuario.objects.create_user(correo=f"rn3.${id}.{i}@amerseguros.com", password=None,` +
-        ` nombre="Persona Ficticia", sede="${nombre}") for i in range(2)]`,
+        ' nombre="Persona Ficticia", sede=sede) for i in range(2)]',
     );
     await page.reload();
 

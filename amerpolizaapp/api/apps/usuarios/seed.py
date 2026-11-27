@@ -5,6 +5,7 @@ cuentas y su contraseña ficticia están documentadas en `docs/DATOS.md`. Son da
 inventados: ningún dato personal real entra al repositorio.
 """
 
+from apps.sedes.models import Sede
 from apps.usuarios.models import IntentoIngreso, Usuario
 
 PASSWORD_DEMO = "Amer2026*demo"  # noqa: S105 — ficticia y documentada en docs/DATOS.md
@@ -12,6 +13,7 @@ PASSWORD_DEMO = "Amer2026*demo"  # noqa: S105 — ficticia y documentada en docs
 CUENTAS = [
     {
         "correo": "laura.gomez@amerseguros.com",
+        "nombre_usuario": "laura.gomez",
         "nombre": "Laura Gómez",
         "rol": Usuario.Rol.ADMINISTRADOR,
         "sede": "Duitama",
@@ -19,6 +21,7 @@ CUENTAS = [
     },
     {
         "correo": "carlos.rincon@amerseguros.com",
+        "nombre_usuario": "carlos.rincon",
         "nombre": "Carlos Rincón",
         "rol": Usuario.Rol.ASESOR,
         "sede": "Tunja",
@@ -26,6 +29,7 @@ CUENTAS = [
     },
     {
         "correo": "julian.castro@amerseguros.com",
+        "nombre_usuario": "julian.castro",
         "nombre": "Julián Castro",
         "rol": Usuario.Rol.COBROS,
         "sede": "Duitama",
@@ -34,12 +38,18 @@ CUENTAS = [
     {
         # Cuenta inactiva: es la que permite probar CA-3.
         "correo": "paula.ruiz@amerseguros.com",
+        "nombre_usuario": "paula.ruiz",
         "nombre": "Paula Ruiz",
         "rol": Usuario.Rol.RECEPCION,
         "sede": "Duitama",
         "estado": Usuario.Estado.INACTIVO,
     },
 ]
+
+
+def _con_sede(datos: dict) -> dict:
+    """La cuenta con su `Sede` (HU-019 D4); la semilla de sedes corre antes (`ORDEN_APPS`)."""
+    return {**datos, "sede": Sede.objects.filter(nombre=datos["sede"]).first()}
 
 
 def sembrar(stdout) -> None:
@@ -49,7 +59,7 @@ def sembrar(stdout) -> None:
     la de demostración se usa `manage.py seed --limpiar`.
     """
     creadas = actualizadas = 0
-    for datos in CUENTAS:
+    for datos in map(_con_sede, CUENTAS):
         usuario = Usuario.objects.por_correo(datos["correo"])
         if usuario is None:
             Usuario.objects.create_user(password=PASSWORD_DEMO, **datos)

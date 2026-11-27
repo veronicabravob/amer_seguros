@@ -4,10 +4,13 @@ Nunca se devuelve el modelo crudo: `UsuarioOut` fija exactamente qué sale, y po
 contraseña ni su hash pueden escaparse en una respuesta.
 """
 
+from datetime import datetime
+
 from django.conf import settings
 from ninja import Schema
 from pydantic import Field
 
+from .models import Usuario
 from .permisos import secciones_de
 
 
@@ -28,6 +31,11 @@ class UsuarioOut(Schema):
     # HU-002: nombre de la agencia (barra superior) y secciones que el rol puede ver (menú).
     agencia: str
     permisos: list[str]
+
+    @staticmethod
+    def resolve_sede(obj) -> str:
+        """HU-019 D4: la sede es una relación, pero la sesión la sigue entregando como texto."""
+        return obj.nombre_sede
 
     @staticmethod
     def resolve_agencia(obj) -> str:
@@ -52,3 +60,57 @@ class ErrorOut(Schema):
 
 class MensajeOut(Schema):
     mensaje: str
+
+
+# --- Gestión de cuentas (HU-019) ------------------------------------------------------------
+
+
+class UsuarioGestionOut(Schema):
+    """Una cuenta tal como la ve el Administrador. Nunca lleva la contraseña ni su hash."""
+
+    id: int
+    nombre: str
+    correo: str
+    nombre_usuario: str
+    telefono: str
+    rol: str
+    sede_id: int | None
+    sede: str
+    estado: str
+    activo: bool
+    iniciales: str
+    creado_en: datetime
+
+    @staticmethod
+    def resolve_sede(obj) -> str:
+        return obj.nombre_sede
+
+    @staticmethod
+    def resolve_activo(obj) -> bool:
+        return obj.esta_activo
+
+
+class _UsuarioBaseIn(Schema):
+    nombre: str = Field(max_length=120)
+    correo: str = Field(max_length=254)
+    nombre_usuario: str = Field(max_length=40)
+    telefono: str = Field("", max_length=30)
+    rol: Usuario.Rol
+    sede_id: int
+
+
+class UsuarioCrearIn(_UsuarioBaseIn):
+    password: str = Field(max_length=128)
+    password_confirmacion: str = Field(max_length=128)
+    activo: bool = True
+
+
+class UsuarioEditarIn(_UsuarioBaseIn):
+    """La contraseña es opcional: vacía o ausente, se conserva la actual."""
+
+    password: str | None = Field(None, max_length=128)
+    password_confirmacion: str | None = Field(None, max_length=128)
+
+
+class EstadoUsuarioIn(Schema):
+    activo: bool

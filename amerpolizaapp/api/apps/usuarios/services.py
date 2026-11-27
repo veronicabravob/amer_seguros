@@ -103,7 +103,7 @@ def validar_token(token: str, ahora: datetime | None = None) -> SesionActiva:
     except (ValueError, TypeError) as exc:
         raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION) from exc
 
-    sesion = SesionToken.objects.select_related("usuario").filter(jti=jti).first()
+    sesion = SesionToken.objects.select_related("usuario", "usuario__sede").filter(jti=jti).first()
     if sesion is None or sesion.esta_revocada:
         raise NoAutenticado("sin_sesion", MENSAJE_SIN_SESION)
 

@@ -80,6 +80,8 @@ PASSWORD_HASHERS = [
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    # HU-019 RN-2: letras y números.
+    {"NAME": "apps.usuarios.validadores.LetrasYNumerosValidator"},
 ]
 
 LANGUAGE_CODE = "es-co"

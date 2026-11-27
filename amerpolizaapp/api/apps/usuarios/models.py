@@ -1,12 +1,23 @@
 """Usuario, sesión e intentos de ingreso (HU-001)."""
 
+import re
+
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import PermissionsMixin
 from django.contrib.auth.password_validation import MinimumLengthValidator
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
+
+from apps.core.busqueda import normalizar
+
+# HU-019 D1: identificador visible, en minúsculas, de 3 a 40 caracteres.
+PATRON_NOMBRE_USUARIO = r"^[a-z0-9._-]{3,40}$"
+MENSAJE_NOMBRE_USUARIO = (
+    "Usa de 3 a 40 caracteres: letras sin tildes, números, punto, guion o guion bajo"
+)
 
 
 def normalizar_correo(correo: str) -> str:
@@ -14,15 +25,38 @@ def normalizar_correo(correo: str) -> str:
     return (correo or "").strip().lower()
 
 
+def normalizar_nombre_usuario(valor: str) -> str:
+    """El nombre de usuario se guarda y se compara en minúsculas y sin espacios."""
+    return (valor or "").strip().lower()
+
+
+def base_nombre_usuario(correo: str) -> str:
+    """Propuesta de nombre de usuario a partir de la parte local del correo."""
+    local = normalizar_correo(correo).split("@", 1)[0]
+    base = re.sub(r"[^a-z0-9._-]", "", local)[:36]
+    return base if len(base) >= 3 else f"{base}usr"[:36].ljust(3, "0")
+
+
 class UsuarioManager(models.Manager):
     """Alta de usuarios con el correo como identificador."""
 
     use_in_migrations = True
 
+    def nombre_usuario_libre(self, correo: str) -> str:
+        """Nombre de usuario derivado del correo que todavía no usa nadie."""
+        base = base_nombre_usuario(correo)
+        candidato, n = base, 1
+        while self.filter(nombre_usuario=candidato).exists():
+            n += 1
+            candidato = f"{base}{n}"
+        return candidato
+
     def _crear(self, correo, password, **extra):
         correo = normalizar_correo(correo)
         if not correo:
             raise ValueError("El correo es obligatorio.")
+        if not extra.get("nombre_usuario"):
+            extra["nombre_usuario"] = self.nombre_usuario_libre(correo)
         usuario = self.model(correo=correo, **extra)
         usuario.fijar_password(password)
         usuario.save(using=self._db)
@@ -50,8 +84,9 @@ class UsuarioManager(models.Manager):
 class Usuario(AbstractBaseUser, PermissionsMixin):
     """Persona del equipo de la agencia.
 
-    El identificador es el correo, no un nombre de usuario. `rol` y `sede` son texto con
-    opciones fijas en esta HU; HU-007 y HU-020 los convertirán en relaciones.
+    Se ingresa con el correo; `nombre_usuario` es el identificador visible (HU-019 D1). `rol`
+    es texto con opciones fijas (los cuatro perfiles son fijos, HU-020) y `sede` es la relación
+    con `apps.sedes.Sede` (HU-019 D4).
     """
 
     class Rol(models.TextChoices):
@@ -65,9 +100,28 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
         INACTIVO = "Inactivo", "Inactivo"
 
     correo = models.EmailField("correo", unique=True, max_length=254)
+    nombre_usuario = models.CharField(
+        "nombre de usuario",
+        max_length=40,
+        unique=True,
+        validators=[RegexValidator(PATRON_NOMBRE_USUARIO, MENSAJE_NOMBRE_USUARIO)],
+    )
     nombre = models.CharField("nombre", max_length=120)
+    nombre_normalizado = models.CharField(
+        "nombre normalizado", max_length=120, editable=False, blank=True, db_index=True
+    )
+    telefono = models.CharField("teléfono", max_length=30, blank=True)
     rol = models.CharField("rol", max_length=30, choices=Rol.choices, default=Rol.ASESOR)
-    sede = models.CharField("sede", max_length=80, blank=True)
+    # `null` sólo para cuentas de `createsuperuser` o heredadas sin sede reconocible: la API de
+    # gestión siempre la exige (RN-3). PROTECT: una sede con usuarios no se borra (HU-007 CA-4).
+    sede = models.ForeignKey(
+        "sedes.Sede",
+        verbose_name="sede",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="usuarios_asignados",
+    )
     estado = models.CharField(
         "estado", max_length=10, choices=Estado.choices, default=Estado.ACTIVO
     )
@@ -89,9 +143,25 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     def __str__(self):
         return f"{self.nombre} <{self.correo}>"
 
-    def save(self, *args, **kwargs):
+    def _normalizar_campos(self):
         self.correo = normalizar_correo(self.correo)
+        self.nombre_usuario = normalizar_nombre_usuario(self.nombre_usuario)
+        self.nombre = " ".join((self.nombre or "").split())
+        self.telefono = (self.telefono or "").strip()
+        self.nombre_normalizado = normalizar(self.nombre)
+
+    def clean_fields(self, exclude=None):
+        self._normalizar_campos()
+        super().clean_fields(exclude=exclude)
+
+    def save(self, *args, **kwargs):
+        self._normalizar_campos()
         return super().save(*args, **kwargs)
+
+    @property
+    def nombre_sede(self) -> str:
+        """Nombre de la sede, o `""` si la cuenta no tiene (lo que entrega `/api/auth/me`)."""
+        return self.sede.nombre if self.sede_id else ""
 
     @property
     def esta_activo(self) -> bool:
@@ -117,7 +187,7 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
 
     def clean(self):
         super().clean()
-        self.correo = normalizar_correo(self.correo)
+        self._normalizar_campos()
         if not self.nombre.strip():
             raise ValidationError({"nombre": "El nombre es obligatorio."})
 
