@@ -40,6 +40,7 @@ describe('rutas', () => {
       ramo_principal: RAMOS_PRINCIPALES[0],
       subramo: 'Livianos',
       calcular_iva_gastos: true,
+      aplica_iva: true,
       mostrar_mapa_oportunidad: false,
       comisiones: [{ aseguradora_id: 1, pct: '15.00', gastos_defecto: '0' }],
     };

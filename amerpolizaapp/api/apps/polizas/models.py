@@ -198,6 +198,14 @@ class Poliza(ModeloAuditable):
     pct_comision = _porcentaje("% comisión")
     valor_comision = _dinero("comisión")
     valor_asegurado = _dinero("valor asegurado")
+    # HU-015 CA-5 (design D10): retenciones de la aseguradora sobre la comisión, congeladas.
+    pct_retencion = _porcentaje("% retención")
+    valor_retencion = _dinero("retención")
+    pct_retencion_iva = _porcentaje("% retención de IVA")
+    valor_retencion_iva = _dinero("retención de IVA")
+    pct_retencion_ica = _porcentaje("% retención de ICA")
+    valor_retencion_ica = _dinero("retención de ICA")
+    comision_neta = _dinero("comisión neta")
 
     objects = PolizaQuerySet.as_manager()
 

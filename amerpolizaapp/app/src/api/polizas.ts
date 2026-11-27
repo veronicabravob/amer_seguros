@@ -160,6 +160,68 @@ export function fechaDeDia(iso: string): string {
 
 // --- detalle (HU-013) -----------------------------------------------------------------------
 
+/**
+ * Liquidación de la póliza (HU-015), en texto decimal ("12504202.00"). Comisión, retenciones y
+ * comisión neta en `null` para quien no tiene `comisiones.ver` (HU-020 RN-2).
+ */
+export type Liquidacion = {
+  prima_neta: string;
+  iva_prima: string;
+  gastos_expedicion: string;
+  iva_gastos: string;
+  pct_iva: string;
+  valor_iva: string;
+  prima_total: string;
+  total_pagar: string;
+  valor_asegurado: string;
+  pct_comision: string | null;
+  valor_comision: string | null;
+  pct_retencion: string | null;
+  valor_retencion: string | null;
+  pct_retencion_iva: string | null;
+  valor_retencion_iva: string | null;
+  pct_retencion_ica: string | null;
+  valor_retencion_ica: string | null;
+  comision_neta: string | null;
+};
+
+export type ModoPrima = 'neta' | 'total';
+
+/** `POST /api/polizas/liquidar`: los opcionales ausentes toman la propuesta del ramo y la aseguradora. */
+export type EntradaLiquidacion = {
+  ramo_id: number;
+  aseguradora_id: number;
+  prima: string;
+  modo?: ModoPrima;
+  gastos_expedicion?: string | null;
+  pct_iva?: string | null;
+  pct_comision?: string | null;
+  valor_asegurado?: string | null;
+};
+
+export type LiquidacionCalculada = Liquidacion & {
+  modo: ModoPrima;
+  aplica_iva: boolean;
+  calcular_iva_gastos: boolean;
+  base_comision: 'prima_neta';
+};
+
+/** Previsualiza la liquidación sin guardar (HU-015 RN-1: todo cálculo es del backend). */
+export function liquidarPoliza(
+  entrada: EntradaLiquidacion,
+  signal?: AbortSignal,
+): Promise<LiquidacionCalculada> {
+  return pedir<LiquidacionCalculada>('/polizas/liquidar', { metodo: 'POST', cuerpo: entrada, signal });
+}
+
+/** Suma de las tres retenciones guardadas, o `null` si no se pueden ver. */
+export function totalRetenciones(liq: Liquidacion): number | null {
+  if (liq.valor_retencion === null || liq.valor_retencion_iva === null || liq.valor_retencion_ica === null) {
+    return null;
+  }
+  return Number(liq.valor_retencion) + Number(liq.valor_retencion_iva) + Number(liq.valor_retencion_ica);
+}
+
 export type ParteApi = {
   id: number;
   nombre: string;
@@ -179,17 +241,7 @@ export type PolizaDetalle = PolizaFila & {
   asegurado: ParteApi;
   relacion: string;
   beneficiario: { aplica: boolean; nombre: string; documento: string; en_remision: boolean };
-  liquidacion: {
-    prima_neta: string;
-    gastos_expedicion: string;
-    pct_iva: string;
-    valor_iva: string;
-    prima_total: string;
-    total_pagar: string;
-    valor_asegurado: string;
-    pct_comision: string | null;
-    valor_comision: string | null;
-  };
+  liquidacion: Liquidacion;
   contadores: { anexos: number; archivos: number; siniestros: number };
   /** HU-020 CA-2: ¿puede este usuario editar esta póliza? */
   puede_editar: boolean;

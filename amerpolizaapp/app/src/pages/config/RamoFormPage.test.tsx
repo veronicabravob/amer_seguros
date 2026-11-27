@@ -20,6 +20,7 @@ const RAMO = {
   ramo_principal: 'Autos/Vehículos',
   subramo: 'Pesados',
   calcular_iva_gastos: false,
+  aplica_iva: true,
   mostrar_mapa_oportunidad: true,
   activo: true,
   creado_en: '2026-11-10T10:00:00-05:00',
@@ -111,6 +112,8 @@ describe('alta', () => {
     await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), 'Autos/Vehículos');
     await userEvent.type(screen.getByTestId('campo-subramo'), 'Livianos');
     await userEvent.click(within(screen.getByTestId('switch-iva-gastos')).getByRole('switch'));
+    // HU-015 CA-2: un ramo exento de IVA.
+    await userEvent.click(within(screen.getByTestId('switch-aplica-iva')).getByRole('switch'));
     await userEvent.click(screen.getByTestId('btn-agregar-comision'));
     await userEvent.click(screen.getByTestId('btn-agregar-comision'));
     const selects = screen.getAllByTestId('comision-aseguradora');
@@ -134,6 +137,7 @@ describe('alta', () => {
       ramo_principal: 'Autos/Vehículos',
       subramo: 'Livianos',
       calcular_iva_gastos: true,
+      aplica_iva: false,
       mostrar_mapa_oportunidad: true,
       comisiones: [
         { aseguradora_id: 1, pct: '15.5', gastos_defecto: '45000' },

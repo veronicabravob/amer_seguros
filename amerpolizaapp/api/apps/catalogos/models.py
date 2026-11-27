@@ -90,6 +90,8 @@ class Ramo(ModeloAuditable):
     ramo_principal = models.CharField("ramo principal", max_length=40, choices=Principal.choices)
     subramo = models.CharField("subramo", max_length=120)
     calcular_iva_gastos = models.BooleanField("calcular IVA a gastos de expedición", default=False)
+    # HU-015 CA-2: un ramo exento (p. ej. Vida) liquida con IVA cero.
+    aplica_iva = models.BooleanField("aplica IVA a la prima", default=True)
     mostrar_mapa_oportunidad = models.BooleanField("mostrar en mapa de oportunidad", default=True)
     activo = models.BooleanField("activo", default=True)
 

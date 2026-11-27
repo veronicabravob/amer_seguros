@@ -65,7 +65,9 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     },
     liquidacion: {
       prima_neta: '12504202.00',
+      iva_prima: '2375798.00',
       gastos_expedicion: '38000.00',
+      iva_gastos: '7220.00',
       pct_iva: '19.00',
       valor_iva: '2383018.00',
       prima_total: '14880000.00',
@@ -73,6 +75,13 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
       valor_asegurado: '595200000.00',
       pct_comision: '20.00',
       valor_comision: '2500840.00',
+      pct_retencion: '11.00',
+      valor_retencion: '275092.00',
+      pct_retencion_iva: '1.00',
+      valor_retencion_iva: '25008.00',
+      pct_retencion_ica: '0.97',
+      valor_retencion_ica: '24258.00',
+      comision_neta: '2176482.00',
     },
     contadores: { anexos: 2, archivos: 0, siniestros: 1 },
     puede_editar: true,
@@ -153,16 +162,34 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(within(valores).getByTestId('poliza-comision')).toHaveTextContent('Comisión (20%)$ 2.500.840');
     expect(within(valores).getByTestId('poliza-valor-asegurado')).toHaveTextContent('$ 595.200.000');
     expect(within(valores).getByTestId('poliza-total')).toHaveTextContent('$ 14.925.220');
+    // HU-015 CA-5: retenciones sumadas y comisión neta.
+    expect(within(valores).getByTestId('poliza-retenciones')).toHaveTextContent('$ 324.358');
+    expect(within(valores).getByTestId('poliza-comision-neta')).toHaveTextContent('$ 2.176.482');
   });
 
   it('HU-020 RN-2 · sin comisión desde el API la fila no aparece', async () => {
     const base = detalle();
     vi.mocked(api.obtenerPoliza).mockResolvedValue(
-      detalle({ liquidacion: { ...base.liquidacion, pct_comision: null, valor_comision: null } }),
+      detalle({
+        liquidacion: {
+          ...base.liquidacion,
+          pct_comision: null,
+          valor_comision: null,
+          pct_retencion: null,
+          valor_retencion: null,
+          pct_retencion_iva: null,
+          valor_retencion_iva: null,
+          pct_retencion_ica: null,
+          valor_retencion_ica: null,
+          comision_neta: null,
+        },
+      }),
     );
     montar('/polizas/7', 'Cobros');
     await screen.findByTestId('poliza-valores');
     expect(screen.queryByTestId('poliza-comision')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('poliza-retenciones')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('poliza-comision-neta')).not.toBeInTheDocument();
     expect(screen.getByTestId('poliza-prima-neta')).toBeInTheDocument();
   });
 

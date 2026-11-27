@@ -3,22 +3,23 @@
 Datos ficticios (ver `docs/DATOS.md`). Se reparten entre los clientes, aseguradoras y ramos de
 las semillas anteriores (`ORDEN_APPS`) y sus fechas son **relativas a hoy** (HU-012 design D8):
 así los chips siempre muestran pólizas Vigentes, Por vencer, Vencidas y Nuevas. La liquidación
-se guarda coherente (neta + IVA = prima anual; total = neta + gastos + IVA) con la comisión del
-ramo para la aseguradora (`comision_aplicable`). Idempotente por (aseguradora, número).
+sale del servicio oficial de HU-015 (`liquidacion.liquidar_para`, modo total con IVA incluido),
+con la comisión del ramo para la aseguradora y sus retenciones. Idempotente por (aseguradora,
+número).
 
 Los prospectos de la semilla de clientes no reciben pólizas en vigor: su estado no cambia.
 """
 
 from datetime import timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from django.utils import timezone
 
-from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
-from apps.catalogos.services import comision_aplicable
+from apps.catalogos.models import Aseguradora, Ramo
 from apps.clientes.models import Cliente
 from apps.usuarios.models import Usuario
 
+from .liquidacion import liquidar_para
 from .models import Poliza
 
 LAURA = "laura.gomez@amerseguros.com"  # Administradora, sede Duitama
@@ -136,7 +137,6 @@ POLIZAS = [
         "ramo": (R.VIDA, "Vida Grupo"),
         "riesgo": "Grupo empleados",
         "prima": 18_600_000,
-        "pct_iva": 0,
         "inicio": -188,
         "fin": 177,
         "asesor": LAURA,
@@ -189,7 +189,6 @@ POLIZAS = [
         "ramo": (R.VIDA, "Vida Grupo"),
         "riesgo": "Vida deudores",
         "prima": 1_200_000,
-        "pct_iva": 0,
         "inicio": -500,
         "fin": -135,
         "asesor": LAURA,
@@ -197,33 +196,6 @@ POLIZAS = [
         "valor_asegurado": 48_000_000,
     },
 ]
-
-UN_PESO = Decimal("1")
-
-
-def _peso(valor: Decimal) -> Decimal:
-    return valor.quantize(UN_PESO, rounding=ROUND_HALF_UP)
-
-
-def liquidacion(prima: int, pct_iva: Decimal, pct_comision: Decimal, gastos: Decimal, ramo) -> dict:
-    """Liquidación coherente a partir de la prima anual con IVA (como la del prototipo).
-
-    Sólo para la semilla: el cálculo oficial (retenciones, base de la comisión) es de HU-015.
-    """
-    total_prima = Decimal(prima)
-    neta = _peso(total_prima / (1 + pct_iva / 100))
-    iva_prima = total_prima - neta
-    iva_gastos = _peso(gastos * pct_iva / 100) if ramo.calcular_iva_gastos else Decimal("0")
-    return {
-        "prima_neta": neta,
-        "gastos_expedicion": gastos,
-        "pct_iva": pct_iva,
-        "valor_iva": iva_prima + iva_gastos,
-        "prima_total": total_prima,
-        "total_pagar": neta + gastos + iva_prima + iva_gastos,
-        "pct_comision": pct_comision,
-        "valor_comision": _peso(neta * pct_comision / 100),
-    }
 
 
 def _cliente(documento: str) -> Cliente | None:
@@ -238,13 +210,14 @@ def _valores(datos: dict, hoy) -> dict | None:
     asesor = Usuario.objects.por_correo(datos["asesor"])
     if None in (aseguradora, ramo, tomador, asesor):
         return None
-    pct_iva = Decimal(datos.get("pct_iva", aseguradora.pct_iva))
-    pct_comision = comision_aplicable(ramo, aseguradora) or Decimal("0")
-    gastos = (
-        ComisionRamo.objects.filter(ramo=ramo, aseguradora=aseguradora)
-        .values_list("gastos_defecto", flat=True)
-        .first()
-    ) or Decimal("0")
+    # HU-015: la liquidación oficial, desde la prima del prototipo con IVA incluido.
+    liquidacion = liquidar_para(
+        ramo,
+        aseguradora,
+        Decimal(datos["prima"]),
+        modo="total",
+        valor_asegurado=Decimal(datos["valor_asegurado"]),
+    )
     nombre_benef, doc_benef = datos.get("beneficiario", ("", ""))
     inicio = hoy + timedelta(days=datos["inicio"])
     return {
@@ -266,8 +239,7 @@ def _valores(datos: dict, hoy) -> dict | None:
         "beneficiario_oneroso_nombre": nombre_benef,
         "beneficiario_oneroso_documento": doc_benef,
         "beneficiario_en_remision": bool(nombre_benef),
-        "valor_asegurado": Decimal(datos["valor_asegurado"]),
-        **liquidacion(datos["prima"], pct_iva, pct_comision, gastos, ramo),
+        **liquidacion.campos_poliza(),
     }
 
 

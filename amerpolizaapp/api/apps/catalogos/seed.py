@@ -39,6 +39,11 @@ ASEGURADORAS = [
 
 NITS = [nit for _, nit, _, _ in ASEGURADORAS]
 
+# HU-015 CA-5: retenciones de ejemplo (% retención, % retención de IVA, % ICA) para la demo de
+# la comisión neta. Las demás aseguradoras quedan sin retenciones.
+RETENCIONES = {"900.814.916-1": ("11.00", "1.00", "0.97")}  # Berkley
+SIN_RETENCIONES = ("0.00", "0.00", "0.00")
+
 P = Ramo.Principal
 AXA, BERKLEY, HDI, PREVISORA = "860.002.184-6", "900.814.916-1", "860.004.875-6", "860.002.400-2"
 
@@ -65,6 +70,7 @@ def sembrar(stdout) -> None:
     """Crea o repone por NIT las aseguradoras del prototipo. Idempotente."""
     creadas = actualizadas = 0
     for nombre, nit, email, telefono in ASEGURADORAS:
+        retencion, retencion_iva, ica = RETENCIONES.get(nit, SIN_RETENCIONES)
         _, creada = Aseguradora.objects.update_or_create(
             nit=nit,
             defaults={
@@ -72,6 +78,9 @@ def sembrar(stdout) -> None:
                 "email": email,
                 "telefono": telefono,
                 "pct_iva": Decimal("19.00"),
+                "pct_retencion": Decimal(retencion),
+                "pct_retencion_iva": Decimal(retencion_iva),
+                "pct_retencion_ica": Decimal(ica),
                 "activa": True,
             },
         )
@@ -91,7 +100,13 @@ def _sembrar_ramos(stdout) -> None:
         ramo, creado = Ramo.objects.update_or_create(
             ramo_principal=principal,
             subramo=subramo,
-            defaults={"calcular_iva_gastos": iva, "mostrar_mapa_oportunidad": True, "activo": True},
+            defaults={
+                "calcular_iva_gastos": iva,
+                # HU-015 CA-2: los seguros de vida están exentos de IVA.
+                "aplica_iva": principal != P.VIDA,
+                "mostrar_mapa_oportunidad": True,
+                "activo": True,
+            },
         )
         creados += int(creado)
         otras = [nit for nit in NITS if nit != nit_principal][:adicionales]

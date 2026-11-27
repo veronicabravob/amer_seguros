@@ -49,6 +49,7 @@ export default function RamoFormPage() {
   const [ramoPrincipal, setRamoPrincipal] = useState('');
   const [subramo, setSubramo] = useState('');
   const [ivaGastos, setIvaGastos] = useState(false);
+  const [aplicaIva, setAplicaIva] = useState(true);
   const [mostrarMapa, setMostrarMapa] = useState(true);
   const [filas, setFilas] = useState<FilaComision[]>([]);
   const [activo, setActivo] = useState(true);
@@ -67,6 +68,7 @@ export default function RamoFormPage() {
     setRamoPrincipal(ramo.ramo_principal);
     setSubramo(ramo.subramo);
     setIvaGastos(ramo.calcular_iva_gastos);
+    setAplicaIva(ramo.aplica_iva);
     setMostrarMapa(ramo.mostrar_mapa_oportunidad);
     setActivo(ramo.activo);
     setFilas(
@@ -145,6 +147,7 @@ export default function RamoFormPage() {
       ramo_principal: ramoPrincipal,
       subramo,
       calcular_iva_gastos: ivaGastos,
+      aplica_iva: aplicaIva,
       mostrar_mapa_oportunidad: mostrarMapa,
       comisiones: filas.map((f) => ({
         aseguradora_id: Number(f.aseguradora_id),
@@ -337,7 +340,11 @@ export default function RamoFormPage() {
                 )}
               </div>
             </div>
-            <div className="trow" style={{ marginTop: 6 }} data-testid="switch-iva-gastos">
+            <div className="trow" style={{ marginTop: 6 }} data-testid="switch-aplica-iva">
+              <span className="trow-l">Aplica IVA a la prima</span>
+              <Switch on={aplicaIva} onToggle={() => setAplicaIva((v) => !v)} />
+            </div>
+            <div className="trow" data-testid="switch-iva-gastos">
               <span className="trow-l">Calcular IVA a gastos de expedición</span>
               <Switch on={ivaGastos} onToggle={() => setIvaGastos((v) => !v)} />
             </div>
