@@ -45,9 +45,12 @@ a la espera de las pólizas.
 **Código modificado**
 - `api/config/settings/base.py`, `api/config/api.py`.
 - `api/apps/clientes/services.py`, `api/apps/catalogos/services.py`, `api/apps/sedes/services.py`.
-- `app/src/pages/polizas/PolizasListPage.tsx`, `app/src/data/helpers.ts`.
-- e2e de HU-010 y HU-011: los escenarios de pólizas usan datos reales en lugar de respuestas
-  simuladas.
+- `app/src/pages/polizas/PolizasListPage.tsx`.
+- e2e de HU-004 CA-6, HU-005 RN-3, HU-010 CA-2 y HU-011 CA-2/CA-4: los escenarios de pólizas
+  usan pólizas reales en lugar de respuestas simuladas; HU-002 y HU-020 abren pólizas reales en
+  lugar del identificador de ejemplo `PZ001`.
+- `GET /api/clientes/{id}/polizas` devuelve sólo las pólizas que el usuario puede abrir (alcance
+  por sede); el conteo de la ficha sigue siendo el del cliente.
 
 **No se toca**
 - El detalle de la póliza (HU-013), la búsqueda global (HU-003, aunque el API ya acepta `q`),

@@ -108,7 +108,7 @@ demás perfiles ven las pólizas de su sede (`Poliza.sede = usuario.sede`). Una 
 | Dónde | Función | Ahora |
 |---|---|---|
 | `clientes.services` | `contar_polizas`, `anotar_conteo_polizas` | pólizas donde es tomador **o** asegurado (subconsulta, sin N+1) |
-| `clientes.services` | `polizas_del_cliente` | `{id, numero, ramo, aseguradora, prima, estado}`; `prima` = prima total, `estado` = estado de vigencia |
+| `clientes.services` | `polizas_del_cliente` | `{id, numero, ramo, aseguradora, prima, estado}`; `prima` = prima total, `estado` = estado de vigencia; con el usuario de la petición, sólo las que puede abrir (D4) |
 | `clientes.services` | `contar_polizas_emitidas` | todas, en cualquier estado |
 | `clientes.services` | `contar_polizas_vigentes` | en vigor: `estado = Vigente` y `fecha_fin ≥ hoy` |
 | `catalogos.services` | `contar_polizas_vigentes(aseguradora)` | en vigor de la aseguradora |
