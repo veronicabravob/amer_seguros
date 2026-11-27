@@ -10,5 +10,5 @@
 ## 3. Cierre
 
 - [x] 3.1 Escribir `e2e/specs/hu-003-busqueda-global.spec.ts` con un `test()` por Scenario, sin `waitForTimeout`
-- [ ] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
-- [ ] 3.3 Archivar el cambio y crear `openspec/specs/busqueda-global/spec.md`
+- [x] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
+- [x] 3.3 Archivar el cambio y crear `openspec/specs/busqueda-global/spec.md`
