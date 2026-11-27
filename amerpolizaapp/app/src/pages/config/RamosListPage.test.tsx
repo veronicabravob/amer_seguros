@@ -16,6 +16,7 @@ function ramo(id: number, subramo: string, extra: Record<string, unknown> = {}) 
     ramo_principal: 'Autos/Vehículos',
     subramo,
     calcular_iva_gastos: false,
+    aplica_iva: true,
     mostrar_mapa_oportunidad: true,
     activo: true,
     creado_en: '2026-01-02T10:00:00-05:00',

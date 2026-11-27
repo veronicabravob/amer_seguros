@@ -1,7 +1,14 @@
 import type { Client, Policy, PolizaEstado } from '../types';
 
+/** HU-015 CA-6: pesos colombianos, separador de miles y sin decimales (`$ 14.880.000`). */
 export function fmt(n: number): string {
   return '$ ' + new Intl.NumberFormat('es-CO').format(Math.round(n));
+}
+
+/** Un valor monetario del API (texto decimal, "14880000.00") con el formato de `fmt`. */
+export function pesos(valor: string | number | null | undefined): string {
+  const n = Number(valor ?? 0);
+  return fmt(Number.isFinite(n) ? n : 0);
 }
 
 export function initialsOf(name: string): string {

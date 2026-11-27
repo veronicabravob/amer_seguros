@@ -238,3 +238,13 @@ def test_hu020_rn2_otro_perfil_recibe_las_comisiones_sin_valores(cliente_asesor,
         assert comision["gastos_defecto"] is None
         assert comision["aseguradora_nombre"] == "AXA Colpatria Seguros"
     assert detalle["aseguradora_principal"] == "AXA Colpatria Seguros"
+
+
+def test_hu015_ca2_el_ramo_guarda_si_aplica_iva(cliente_admin):
+    assert cliente_admin.post(URL, ramo()).json()["aplica_iva"] is True
+
+    r = cliente_admin.post(URL, ramo(subramo="Vida exenta", aplica_iva=False))
+
+    assert r.status_code == 201
+    assert r.json()["aplica_iva"] is False
+    assert Ramo.objects.get(pk=r.json()["id"]).aplica_iva is False

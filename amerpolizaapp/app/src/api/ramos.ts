@@ -30,6 +30,8 @@ export type Ramo = {
   ramo_principal: string;
   subramo: string;
   calcular_iva_gastos: boolean;
+  /** HU-015 CA-2: un ramo exento liquida con IVA cero. */
+  aplica_iva: boolean;
   mostrar_mapa_oportunidad: boolean;
   activo: boolean;
   creado_en: string;
@@ -44,6 +46,7 @@ export type RamoEntrada = {
   ramo_principal: string;
   subramo: string;
   calcular_iva_gastos: boolean;
+  aplica_iva: boolean;
   mostrar_mapa_oportunidad: boolean;
   comisiones: ComisionEntrada[];
 };

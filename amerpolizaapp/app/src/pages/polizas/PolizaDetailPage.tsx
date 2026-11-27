@@ -8,10 +8,11 @@ import {
   fechaDeDia,
   obtenerPoliza,
   porcentaje,
+  totalRetenciones,
   type PolizaDetalle,
 } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
-import { fmt } from '../../data/helpers';
+import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 
 function pestanas(d: PolizaDetalle): TabDef[] {
@@ -27,7 +28,7 @@ function pestanas(d: PolizaDetalle): TabDef[] {
   ].map((t) => ({ ...t, testId: `tab-${t.key}` }));
 }
 
-const dinero = (valor: string) => fmt(Number(valor));
+const dinero = (valor: string) => pesos(valor);
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -81,6 +82,7 @@ export default function PolizaDetailPage() {
   const tabs = pestanas(d);
   const curTab = tabs.find((t) => t.key === tab) ?? tabs[0];
   const liq = d.liquidacion;
+  const retenciones = totalRetenciones(liq);
   const ben = d.beneficiario;
 
   return (
@@ -195,6 +197,19 @@ export default function PolizaDetailPage() {
                 <span className="k">Comisión ({porcentaje(liq.pct_comision)})</span>
                 <span className="v money">{dinero(liq.valor_comision)}</span>
               </div>
+            )}
+            {/* HU-015 CA-5: retenciones de la aseguradora y comisión neta, también sólo con permiso. */}
+            {retenciones !== null && liq.comision_neta !== null && (
+              <>
+                <div className="kv" data-testid="poliza-retenciones">
+                  <span className="k">Retenciones</span>
+                  <span className="v money">{dinero(String(retenciones))}</span>
+                </div>
+                <div className="kv" data-testid="poliza-comision-neta">
+                  <span className="k">Comisión neta</span>
+                  <span className="v money">{dinero(liq.comision_neta)}</span>
+                </div>
+              </>
             )}
             <div className="kv" data-testid="poliza-valor-asegurado">
               <span className="k">Valor asegurado</span>

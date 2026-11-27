@@ -64,6 +64,7 @@ class RamoIn(Schema):
     ramo_principal: str = Field(max_length=40)
     subramo: str = Field(max_length=120)
     calcular_iva_gastos: bool = False
+    aplica_iva: bool = True
     mostrar_mapa_oportunidad: bool = True
     comisiones: list[ComisionIn] = []
 
@@ -114,6 +115,7 @@ class RamoOut(Schema):
     ramo_principal: str
     subramo: str
     calcular_iva_gastos: bool
+    aplica_iva: bool
     mostrar_mapa_oportunidad: bool
     activo: bool
     creado_en: datetime

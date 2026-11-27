@@ -1,5 +1,6 @@
 """Semilla de los catálogos (design.md D10)."""
 
+from decimal import Decimal
 from io import StringIO
 
 import pytest
@@ -127,3 +128,16 @@ def test_limpiar_borra_los_ramos_y_respeta_aseguradoras_con_ramos_propios(db, us
 
     assert list(Ramo.objects.values_list("subramo", flat=True)) == ["Propio"]
     assert list(Aseguradora.objects.all()) == [allianz]
+
+
+def test_hu015_vida_no_aplica_iva_y_berkley_tiene_retenciones(db):
+    seed.sembrar(StringIO())
+
+    assert not Ramo.objects.filter(ramo_principal=Ramo.Principal.VIDA, aplica_iva=True).exists()
+    assert Ramo.objects.filter(aplica_iva=True).exists()
+    berkley = Aseguradora.objects.get(nit="900.814.916-1")
+    assert (berkley.pct_retencion, berkley.pct_retencion_iva, berkley.pct_retencion_ica) == (
+        Decimal("11.00"),
+        Decimal("1.00"),
+        Decimal("0.97"),
+    )

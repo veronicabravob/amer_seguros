@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from ninja import Field, Schema
 
@@ -83,17 +83,53 @@ class BeneficiarioOut(Schema):
 
 
 class LiquidacionOut(Schema):
-    """Valores guardados con la póliza (HU-015 RN-3). Comisión `null` sin `comisiones.ver`."""
+    """Valores guardados con la póliza (HU-015 RN-3).
+
+    Comisión, retenciones y comisión neta en `null` sin `comisiones.ver` (HU-020 RN-2).
+    """
 
     prima_neta: Decimal
+    iva_prima: Decimal = Field(..., description="IVA de la prima: prima anual − prima neta")
     gastos_expedicion: Decimal
+    iva_gastos: Decimal = Field(..., description="IVA de los gastos (0 si el ramo no lo exige)")
     pct_iva: Decimal
-    valor_iva: Decimal
-    prima_total: Decimal
-    total_pagar: Decimal
+    valor_iva: Decimal = Field(..., description="IVA de la prima + IVA de los gastos")
+    prima_total: Decimal = Field(..., description="Prima anual, IVA incluido")
+    total_pagar: Decimal = Field(..., description="Prima neta + gastos + IVA")
     valor_asegurado: Decimal
     pct_comision: Decimal | None
-    valor_comision: Decimal | None
+    valor_comision: Decimal | None = Field(..., description="Sobre la prima neta")
+    pct_retencion: Decimal | None
+    valor_retencion: Decimal | None
+    pct_retencion_iva: Decimal | None
+    valor_retencion_iva: Decimal | None
+    pct_retencion_ica: Decimal | None
+    valor_retencion_ica: Decimal | None
+    comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
+
+
+Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
+Porcentaje = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+
+
+class LiquidarIn(Schema):
+    """`POST /api/polizas/liquidar` (HU-015 D9). Los opcionales en `null` toman la propuesta."""
+
+    ramo_id: int
+    aseguradora_id: int
+    prima: Dinero = Field(..., description="Prima neta (modo neta) o total con IVA (modo total)")
+    modo: Literal["neta", "total"] = "neta"
+    gastos_expedicion: Dinero | None = None
+    pct_iva: Porcentaje | None = None
+    pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
+    valor_asegurado: Dinero | None = None
+
+
+class LiquidacionCalculadaOut(LiquidacionOut):
+    modo: Literal["neta", "total"]
+    aplica_iva: bool
+    calcular_iva_gastos: bool
+    base_comision: Literal["prima_neta"]
 
 
 class ContadoresOut(Schema):

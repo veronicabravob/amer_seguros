@@ -10,6 +10,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
@@ -24,7 +25,7 @@ from apps.core.services import guardar, registrar_evento
 from apps.usuarios.models import Usuario
 from apps.usuarios.permisos import puede
 
-from . import vigencia
+from . import liquidacion, vigencia
 from .models import Poliza
 
 TAM_PAGINA = 25  # RN-4
@@ -333,20 +334,95 @@ def detalle(usuario, poliza_id: int) -> dict:
             "documento": poliza.beneficiario_oneroso_documento,
             "en_remision": poliza.beneficiario_en_remision,
         },
-        "liquidacion": {
-            "prima_neta": poliza.prima_neta,
-            "gastos_expedicion": poliza.gastos_expedicion,
-            "pct_iva": poliza.pct_iva,
-            "valor_iva": poliza.valor_iva,
-            "prima_total": poliza.prima_total,
-            "total_pagar": poliza.total_pagar,
-            "valor_asegurado": poliza.valor_asegurado,
-            # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
-            "pct_comision": poliza.pct_comision if ve_comision else None,
-            "valor_comision": poliza.valor_comision if ve_comision else None,
-        },
+        # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
+        "liquidacion": liquidacion_guardada(poliza, ve_comision),
         "contadores": contadores(poliza),
         "puede_editar": puede_editar(usuario, poliza),
+    }
+
+
+# --- liquidación (HU-015) -------------------------------------------------------------------
+
+# HU-020 RN-2: datos de comisión que no salen del backend sin `comisiones.ver`.
+CAMPOS_DE_COMISION = (
+    "pct_comision",
+    "valor_comision",
+    "pct_retencion",
+    "valor_retencion",
+    "pct_retencion_iva",
+    "valor_retencion_iva",
+    "pct_retencion_ica",
+    "valor_retencion_ica",
+    "comision_neta",
+)
+CAMPOS_GUARDADOS = (
+    "prima_neta",
+    "gastos_expedicion",
+    "pct_iva",
+    "valor_iva",
+    "prima_total",
+    "total_pagar",
+    "valor_asegurado",
+    *CAMPOS_DE_COMISION,
+)
+
+
+def _sin_comision(datos: dict, ve_comision: bool) -> dict:
+    if not ve_comision:
+        datos.update(dict.fromkeys(CAMPOS_DE_COMISION))
+    return datos
+
+
+def liquidacion_guardada(poliza: Poliza, ve_comision: bool) -> dict:
+    """La liquidación congelada con la póliza (HU-015 RN-3); los IVA parciales se derivan."""
+    datos = {campo: getattr(poliza, campo) for campo in CAMPOS_GUARDADOS}
+    datos["iva_prima"] = poliza.prima_total - poliza.prima_neta
+    datos["iva_gastos"] = poliza.valor_iva - datos["iva_prima"]
+    return _sin_comision(datos, ve_comision)
+
+
+def _catalogo(modelo, pk: int, campo: str, mensaje: str):
+    """El registro del catálogo o `ValidationError` en su campo (422)."""
+    registro = modelo.objects.filter(pk=pk).first()
+    if registro is None:
+        raise ValidationError({campo: mensaje})
+    return registro
+
+
+def calcular_liquidacion(usuario, datos: dict, ramo=None, aseguradora=None):
+    """Liquida con los ajustes permitidos al usuario (HU-015 design D8).
+
+    `datos`: `ramo_id`, `aseguradora_id`, `prima` y opcionales `modo`, `gastos_expedicion`,
+    `pct_iva`, `pct_comision` y `valor_asegurado`. El % de comisión sólo lo ajusta quien tiene
+    `comisiones.ver`; a los demás se les aplica el del ramo para la aseguradora.
+    """
+    ramo = ramo or _catalogo(Ramo, datos["ramo_id"], "ramo_id", "El ramo no existe")
+    aseguradora = aseguradora or _catalogo(
+        Aseguradora, datos["aseguradora_id"], "aseguradora_id", "La aseguradora no existe"
+    )
+    pct_comision = datos.get("pct_comision") if puede(usuario, "comisiones.ver") else None
+    return liquidacion.liquidar_para(
+        ramo,
+        aseguradora,
+        datos["prima"],
+        modo=datos.get("modo") or "neta",
+        gastos_expedicion=datos.get("gastos_expedicion"),
+        pct_iva=datos.get("pct_iva"),
+        pct_comision=pct_comision,
+        valor_asegurado=datos.get("valor_asegurado"),
+    )
+
+
+def previsualizar_liquidacion(usuario, datos: dict) -> dict:
+    """`POST /api/polizas/liquidar` (D9): la liquidación sin guardar nada."""
+    ramo = _catalogo(Ramo, datos["ramo_id"], "ramo_id", "El ramo no existe")
+    calculo = calcular_liquidacion(usuario, datos, ramo=ramo)
+    return {
+        **_sin_comision(calculo.como_dict(), puede(usuario, "comisiones.ver")),
+        "modo": datos.get("modo") or "neta",
+        "aplica_iva": ramo.aplica_iva,
+        "calcular_iva_gastos": ramo.calcular_iva_gastos,
+        "base_comision": liquidacion.BASE_COMISION,
     }
 
 

@@ -13,7 +13,14 @@ from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
 from . import services
-from .schemas import ConteosOut, EstadoFiltro, PolizaDetalleOut, PolizaPaginaOut
+from .schemas import (
+    ConteosOut,
+    EstadoFiltro,
+    LiquidacionCalculadaOut,
+    LiquidarIn,
+    PolizaDetalleOut,
+    PolizaPaginaOut,
+)
 
 router = Router(tags=["polizas"])
 
@@ -46,6 +53,23 @@ def listar(request, filtros: Query[ListadoIn]):
 def resumen(request, filtros: Query[FiltrosIn]):
     """Contadores de los chips con los filtros salvo el estado."""
     return services.resumen(request.auth, services.Filtros(**filtros.dict()))
+
+
+# --- HU-015: liquidación -------------------------------------------------------------------
+
+
+@router.post(
+    "/liquidar",
+    response={200: LiquidacionCalculadaOut, **ERRORES_LECTURA},
+    summary="Previsualizar la liquidación",
+)
+@requiere_permiso("polizas.crear")
+def liquidar(request, data: LiquidarIn):
+    """Prima neta, IVA, gastos, total, comisión y retenciones sin guardar (HU-015 RN-1).
+
+    Comisión y retenciones en `null` sin `comisiones.ver`. Prima ≤ 0 → 422 en `prima`.
+    """
+    return services.previsualizar_liquidacion(request.auth, data.dict())
 
 
 # --- HU-013: detalle ------------------------------------------------------------------------

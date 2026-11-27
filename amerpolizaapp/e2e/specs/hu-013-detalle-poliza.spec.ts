@@ -60,6 +60,11 @@ test.describe('Requirement · Valores liquidados', () => {
     const total = await valor('poliza-total');
     expect(anual).toBe(14_880_000);
     await expect(page.getByTestId('poliza-comision')).toContainText('Comisión (');
+    // HU-015 CA-5: retenciones de la aseguradora (Berkley) y comisión neta.
+    const comision = await valor('poliza-comision');
+    const retenciones = await valor('poliza-retenciones');
+    expect(retenciones).toBeGreaterThan(0);
+    expect(await valor('poliza-comision-neta')).toBe(comision - retenciones);
     await expect(page.getByTestId('poliza-valor-asegurado')).toContainText('$ ');
     // Neta + IVA de la prima = prima anual; total = neta + gastos + IVA (con el IVA de gastos).
     const ivaPrima = anual - neta;
@@ -74,9 +79,13 @@ test.describe('Requirement · Valores liquidados', () => {
 
     await expect(page.getByTestId('poliza-prima-neta')).toBeVisible();
     await expect(page.getByTestId('poliza-comision')).toHaveCount(0);
+    await expect(page.getByTestId('poliza-retenciones')).toHaveCount(0);
+    await expect(page.getByTestId('poliza-comision-neta')).toHaveCount(0);
     const cuerpo = await (await page.request.get(`/api/polizas/${id}`)).json();
     expect(cuerpo.liquidacion.pct_comision).toBeNull();
     expect(cuerpo.liquidacion.valor_comision).toBeNull();
+    expect(cuerpo.liquidacion.valor_retencion).toBeNull();
+    expect(cuerpo.liquidacion.comision_neta).toBeNull();
   });
 });
 
