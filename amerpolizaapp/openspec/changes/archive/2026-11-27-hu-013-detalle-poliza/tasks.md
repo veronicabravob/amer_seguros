@@ -11,5 +11,5 @@
 ## 3. Cierre
 
 - [x] 3.1 Escribir `e2e/specs/hu-013-detalle-poliza.spec.ts` con un `test()` por Scenario y verificar en HU-020 CA-2 la edición limitada con pólizas reales
-- [ ] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
-- [ ] 3.3 Archivar el cambio y fusionar la spec en `openspec/specs/polizas/spec.md`
+- [x] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
+- [x] 3.3 Archivar el cambio y fusionar la spec en `openspec/specs/polizas/spec.md`

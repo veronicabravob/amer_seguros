@@ -91,6 +91,13 @@ extensión de HU-027, HU-028 y HU-030); la pestaña muestra el número real.
   `poliza-no-encontrada`, `link-volver-polizas`, `actividad-item`.
 - `Tabs` acepta un `testId` opcional por pestaña (cambio compatible).
 
+## Decisiones pendientes del producto
+
+- **Alcance por sede de los perfiles distintos del Administrador** (heredado de HU-012 D4): el
+  producto sólo decidió que el Administrador ve todas las sedes. Asesor, Cobros y Recepción ven
+  de forma provisional sólo las pólizas de su sede, también en el detalle (otra sede → "Póliza no
+  encontrada"). Si el producto lo descarta, sólo cambia `services.polizas_visibles`.
+
 ## Risks / Trade-offs
 
 - [Beneficiario por ramo principal] Es una regla provisional en código; si el producto la quiere
