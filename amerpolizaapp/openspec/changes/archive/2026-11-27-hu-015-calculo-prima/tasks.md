@@ -15,5 +15,5 @@
 ## 3. Cierre
 
 - [x] 3.1 `e2e/specs/hu-015-calculo-prima.spec.ts` con un `test()` por Scenario
-- [ ] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
-- [ ] 3.3 Archivar el cambio y fusionar las specs
+- [x] 3.2 Gate: ruff, makemigrations, pytest con cobertura, lint, tsc, Vitest, build, `openspec validate --strict` y la suite e2e completa
+- [x] 3.3 Archivar el cambio y fusionar las specs
