@@ -55,8 +55,9 @@ blanco. Sin sesión, una ruta desconocida sigue llevando a `/login`.
 
 Con sesión activa, el pie de la barra lateral DEBE (MUST) mostrar el nombre y el rol del usuario
 autenticado, y la barra superior DEBE mostrar el nombre de la agencia. Ambos datos DEBEN venir de
-`GET /api/auth/me`, que DEBE incluir en el usuario los campos `agencia` (texto) y `permisos` (lista
-de secciones); la respuesta de `POST /api/auth/login` DEBE traer el usuario con la misma forma.
+`GET /api/auth/me`, que DEBE incluir en el usuario los campos `agencia` (texto), `permisos` (lista
+de secciones) y `acciones` (lista de acciones `"<modulo>.<accion>"` del rol, HU-020); la respuesta
+de `POST /api/auth/login` DEBE traer el usuario con la misma forma.
 
 #### Scenario: Sesión activa muestra nombre, rol y agencia
 
@@ -67,8 +68,9 @@ de secciones); la respuesta de `POST /api/auth/login` DEBE traer el usuario con 
 #### Scenario: Los datos de la sesión incluyen agencia y permisos
 
 - **WHEN** se pide `GET /api/auth/me` con una sesión válida
-- **THEN** el sistema responde `200` con `{nombre, correo, rol, sede, estado, iniciales, agencia, permisos}`
+- **THEN** el sistema responde `200` con `{nombre, correo, rol, sede, estado, iniciales, agencia, permisos, acciones}`
 - **AND** `permisos` es la lista de secciones (`dashboard`, `clientes`, `polizas`, `configuracion`) que el rol puede ver
+- **AND** `acciones` es la lista de acciones que el rol tiene en la matriz de `control-acceso`
 
 ### Requirement: Menú según permisos
 
@@ -79,8 +81,8 @@ Operación (Pólizas), Sistema (Configuración).
 
 Ocultar el ítem NO es control de acceso: abrir por la ruta directa una sección (o cualquiera de sus
 rutas hijas) sin permiso DEBE mostrar, dentro del marco de la aplicación, el mensaje "No tienes
-permiso" en lugar de la pantalla, sin redirigir. El backend sigue siendo quien valida cada
-operación (HU-020).
+permiso para esta sección" en lugar de la pantalla, sin redirigir. El backend sigue siendo quien
+valida cada operación (HU-020).
 
 #### Scenario: Rol sin acceso a Configuración
 
@@ -91,7 +93,7 @@ operación (HU-020).
 #### Scenario: Ruta directa sin permiso
 
 - **WHEN** un usuario cuyo rol no tiene permiso sobre Configuración abre `/configuracion` o una ruta hija como `/configuracion/usuarios`
-- **THEN** la aplicación muestra "No tienes permiso" dentro del marco de la aplicación
+- **THEN** la aplicación muestra "No tienes permiso para esta sección" dentro del marco de la aplicación
 - **AND** no muestra el contenido de Configuración
 - **AND** la ruta del navegador no cambia
 

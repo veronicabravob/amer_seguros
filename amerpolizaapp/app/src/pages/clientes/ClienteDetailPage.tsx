@@ -6,6 +6,7 @@ import type { Client } from '../../types';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Switch from '../../components/ui/Switch';
+import { usePuede } from '../../components/auth/permisos';
 
 function deriveClientDetail(c: Client) {
   const categoria = c.polizas >= 4 ? 'VIP' : c.tipo === 'Empresa' ? 'Corporativo' : 'Estándar';
@@ -39,6 +40,7 @@ function deriveClientDetail(c: Client) {
 
 export default function ClienteDetailPage() {
   const navigate = useNavigate();
+  const puede = usePuede();
   const { id } = useParams<{ id: string }>();
   const [tab, setTab] = useState('resumen');
 
@@ -122,12 +124,14 @@ export default function ClienteDetailPage() {
             </svg>
             Contactar
           </button>
-          <Link to="/polizas/nueva" className="btn btn-pri">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Nueva póliza
-          </Link>
+          {puede('polizas.crear') && (
+            <Link to="/polizas/nueva" className="btn btn-pri" data-testid="btn-crear-poliza">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Nueva póliza
+            </Link>
+          )}
         </div>
       </div>
 

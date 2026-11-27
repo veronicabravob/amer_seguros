@@ -18,7 +18,7 @@ export default function SinPermiso() {
       </div>
       <div className="card">
         <div className="empty" role="alert" data-testid="sin-permiso">
-          <p>No tienes permiso para ver esta sección.</p>
+          <p>No tienes permiso para esta sección.</p>
           <Link to="/dashboard" className="btn" data-testid="sin-permiso-inicio">
             Volver a Inicio
           </Link>

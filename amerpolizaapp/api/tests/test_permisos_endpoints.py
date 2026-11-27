@@ -1,0 +1,127 @@
+"""HU-020 — tabla endpoint × rol (RN-1: los permisos se validan en el backend).
+
+1. Cada operación del API (salvo `/auth`) declara su acción con `requiere_permiso`, y es la
+   esperada según esta tabla escrita a mano.
+2. Contra el API real, cada rol recibe `403 sin_permiso` exactamente en los endpoints cuya acción
+   no tiene en la matriz.
+"""
+
+import pytest
+
+from apps.usuarios.models import Usuario
+from apps.usuarios.permisos import alcance
+from config.api import api
+
+CATALOGOS = ("coberturas", "motivos", "estados-siniestro", "tipos-afiliacion")
+
+ESPERADA: dict[tuple[str, str], str] = {
+    ("GET", "/aseguradoras"): "aseguradoras.ver",
+    ("POST", "/aseguradoras"): "aseguradoras.gestionar",
+    ("GET", "/aseguradoras/{aseguradora_id}"): "aseguradoras.ver",
+    ("PUT", "/aseguradoras/{aseguradora_id}"): "aseguradoras.gestionar",
+    ("PATCH", "/aseguradoras/{aseguradora_id}/estado"): "aseguradoras.gestionar",
+    ("GET", "/ramos"): "ramos.ver",
+    ("POST", "/ramos"): "ramos.gestionar",
+    ("GET", "/ramos/{ramo_id}"): "ramos.ver",
+    ("PUT", "/ramos/{ramo_id}"): "ramos.gestionar",
+    ("PATCH", "/ramos/{ramo_id}/estado"): "ramos.gestionar",
+    ("DELETE", "/ramos/{ramo_id}"): "ramos.gestionar",
+    ("GET", "/sedes"): "sedes.ver",
+    ("POST", "/sedes"): "sedes.gestionar",
+    ("PUT", "/sedes/{sede_id}"): "sedes.gestionar",
+    ("PATCH", "/sedes/{sede_id}/principal"): "sedes.gestionar",
+    ("DELETE", "/sedes/{sede_id}"): "sedes.gestionar",
+    ("GET", "/usuarios"): "usuarios.ver",
+    ("POST", "/usuarios"): "usuarios.gestionar",
+    ("GET", "/usuarios/{usuario_id}"): "usuarios.ver",
+    ("PUT", "/usuarios/{usuario_id}"): "usuarios.gestionar",
+    ("PATCH", "/usuarios/{usuario_id}/estado"): "usuarios.gestionar",
+}
+for _c in CATALOGOS:
+    ESPERADA |= {
+        ("GET", f"/parametros/{_c}"): "parametros.ver",
+        ("POST", f"/parametros/{_c}"): "parametros.gestionar",
+        ("PUT", f"/parametros/{_c}/{{elemento_id}}"): "parametros.gestionar",
+        ("PATCH", f"/parametros/{_c}/{{elemento_id}}/estado"): "parametros.gestionar",
+        ("DELETE", f"/parametros/{_c}/{{elemento_id}}"): "parametros.gestionar",
+    }
+
+
+def _operaciones():
+    """(método, ruta) → vista de cada operación montada en el API principal."""
+    resultado = {}
+    for prefijo, router in api._routers:
+        for ruta, vista_ruta in router.path_operations.items():
+            completa = "/" + "/".join(p.strip("/") for p in (prefijo, ruta) if p.strip("/"))
+            for operacion in vista_ruta.operations:
+                for metodo in operacion.methods:
+                    resultado[(metodo, completa)] = operacion.view_func
+    return resultado
+
+
+def test_hu020_rn1_cada_endpoint_fuera_de_auth_declara_su_permiso():
+    operaciones = {
+        clave: vista for clave, vista in _operaciones().items() if not clave[1].startswith("/auth")
+    }
+
+    declaradas = {
+        clave: getattr(vista, "accion_requerida", None) for clave, vista in operaciones.items()
+    }
+
+    assert declaradas == ESPERADA
+
+
+# --- contra el API real ---------------------------------------------------------------
+
+CUERPOS_PATCH = {
+    "/aseguradoras/{aseguradora_id}/estado": {"activa": True},
+    "/usuarios/{usuario_id}/estado": {"activo": True},
+}
+
+ROLES = [
+    Usuario.Rol.ADMINISTRADOR,
+    Usuario.Rol.ASESOR,
+    Usuario.Rol.COBROS,
+    Usuario.Rol.RECEPCION,
+]
+
+# Los POST y PUT se cubren con la tabla de arriba: un cuerpo inválido se rechaza (422) antes de
+# llegar al permiso. Los demás se llaman con un id que no existe: 404 si hay permiso, 403 si no.
+SIN_CUERPO = [
+    (metodo, ruta, accion)
+    for (metodo, ruta), accion in ESPERADA.items()
+    if metodo in ("GET", "DELETE") or (metodo == "PATCH")
+]
+
+
+@pytest.fixture
+def clientes_por_rol(crear_usuario, cliente_de):
+    clientes = {}
+    for n, rol in enumerate(ROLES):
+        usuario = crear_usuario(correo=f"rol{n}@amerseguros.com", rol=rol)
+        clientes[rol] = cliente_de(usuario)
+    return clientes
+
+
+def _llamar(cliente, metodo, ruta):
+    url = "/api" + ruta.split("{")[0] + ("999999" + ruta.split("}")[1] if "{" in ruta else "")
+    if metodo == "GET":
+        return cliente.get(url)
+    if metodo == "DELETE":
+        return cliente.delete(url)
+    cuerpo = CUERPOS_PATCH.get(ruta, {"activo": True})
+    if ruta.endswith("/principal"):
+        cuerpo = None
+    return cliente.patch(url, cuerpo)
+
+
+@pytest.mark.parametrize(("metodo", "ruta", "accion"), SIN_CUERPO)
+def test_hu020_ca5_tabla_endpoint_por_rol(clientes_por_rol, metodo, ruta, accion):
+    for rol, cliente in clientes_por_rol.items():
+        respuesta = _llamar(cliente, metodo, ruta)
+
+        if alcance(rol, accion) is None:
+            assert respuesta.status_code == 403, (rol, respuesta.content)
+            assert respuesta.json()["codigo"] == "sin_permiso"
+        else:
+            assert respuesta.status_code != 403, (rol, respuesta.content)

@@ -53,6 +53,8 @@ class Bitacora(models.Model):
         EDITAR = "editar", "Editar"
         CAMBIAR_ESTADO = "cambiar_estado", "Cambiar estado"
         ELIMINAR = "eliminar", "Eliminar"
+        # HU-020 RN-3: intento denegado por la matriz de permisos.
+        ACCESO_DENEGADO = "acceso_denegado", "Acceso denegado"
 
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,

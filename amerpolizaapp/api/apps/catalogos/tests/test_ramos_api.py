@@ -208,3 +208,35 @@ def test_el_asesor_no_puede_modificar(usuario_admin, cliente_asesor, metodo, rut
     existente.refresh_from_db()
     assert (existente.subramo, existente.activo) == ("Livianos", True)
     assert Ramo.objects.count() == 1
+
+
+# --- HU-020 RN-2: valores de comisión sólo para el Administrador ----------------------------
+
+
+@pytest.fixture
+def ramo_con_comision(cliente_admin, dos_aseguradoras):
+    axa, _ = dos_aseguradoras
+    comision = {"aseguradora_id": axa["id"], "pct": "12.50", "gastos_defecto": "8000.00"}
+    r = cliente_admin.post(URL, ramo(comisiones=[comision]))
+    assert r.status_code == 201, r.content
+    return r.json()
+
+
+def test_hu020_rn2_el_administrador_ve_porcentaje_y_gastos(cliente_admin, ramo_con_comision):
+    comision = cliente_admin.get(f"{URL}/{ramo_con_comision['id']}").json()["comisiones"][0]
+
+    assert comision["pct"] == "12.50"
+    assert comision["gastos_defecto"] == "8000.00"
+
+
+def test_hu020_rn2_otro_perfil_recibe_las_comisiones_sin_valores(
+    cliente_asesor, ramo_con_comision
+):
+    lista = cliente_asesor.get(URL).json()
+    detalle = cliente_asesor.get(f"{URL}/{ramo_con_comision['id']}").json()
+
+    for comision in (lista[0]["comisiones"][0], detalle["comisiones"][0]):
+        assert comision["pct"] is None
+        assert comision["gastos_defecto"] is None
+        assert comision["aseguradora_nombre"] == "AXA Colpatria Seguros"
+    assert detalle["aseguradora_principal"] == "AXA Colpatria Seguros"

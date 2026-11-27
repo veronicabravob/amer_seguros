@@ -9,16 +9,15 @@ el mismo contrato:
     PATCH  /api/parametros/<catalogo>/{id}/estado      {"activo": bool}
     DELETE /api/parametros/<catalogo>/{id}
 
-Consultar: cualquier usuario con sesión. Escribir: sólo el Administrador.
+Consultar: `parametros.ver` (todos los perfiles). Escribir: `parametros.gestionar` (HU-020).
 """
 
 from dataclasses import dataclass
 
 from ninja import Router, Schema, Status
 
-from apps.core.permisos import requiere_rol
+from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
-from apps.usuarios.models import Usuario
 
 from . import services
 from .models import CatalogoSimple, Cobertura, EstadoSiniestro, MotivoPoliza, TipoAfiliacion
@@ -32,7 +31,6 @@ from .schemas import (
     MotivoOut,
 )
 
-ADMIN = Usuario.Rol.ADMINISTRADOR
 ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
 
@@ -79,7 +77,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         response={200: list[Salida], 422: ErrorOut},
         summary=f"Listar {nombre}",
         operation_id=f"{op}_listar",
-    )(listar)
+    )(requiere_permiso("parametros.ver")(listar))
 
     @router.post(
         "",
@@ -87,7 +85,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Crear en {nombre}",
         operation_id=f"{op}_crear",
     )
-    @requiere_rol(ADMIN)
+    @requiere_permiso("parametros.gestionar")
     def crear(request, data: Entrada):
         return Status(201, services.crear(modelo, request.auth, data.dict()))
 
@@ -97,7 +95,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Editar en {nombre}",
         operation_id=f"{op}_editar",
     )
-    @requiere_rol(ADMIN)
+    @requiere_permiso("parametros.gestionar")
     def editar(request, elemento_id: int, data: Entrada):
         return services.editar(modelo, request.auth, elemento_id, data.dict())
 
@@ -107,7 +105,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Activar o inactivar en {nombre}",
         operation_id=f"{op}_estado",
     )
-    @requiere_rol(ADMIN)
+    @requiere_permiso("parametros.gestionar")
     def cambiar_estado(request, elemento_id: int, data: EstadoIn):
         return services.cambiar_estado(modelo, request.auth, elemento_id, data.activo)
 
@@ -117,7 +115,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Eliminar de {nombre}",
         operation_id=f"{op}_eliminar",
     )
-    @requiere_rol(ADMIN)
+    @requiere_permiso("parametros.gestionar")
     def eliminar(request, elemento_id: int):
         """Responde 409 `en_uso` si algún registro usa el elemento: hay que inactivarlo."""
         services.eliminar(modelo, request.auth, elemento_id)
