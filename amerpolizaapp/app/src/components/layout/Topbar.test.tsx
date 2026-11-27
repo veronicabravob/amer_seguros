@@ -1,6 +1,8 @@
 /** La barra superior muestra la agencia (HU-002) y la sede de quien inició sesión. */
 
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { UsuarioSesion } from '../../api/sesion';
 import { SearchProvider } from '../../context/SearchContext';
@@ -19,7 +21,11 @@ const laura: UsuarioSesion = {
   acciones: ['dashboard.ver', 'configuracion.ver'],
 };
 
-function montar(usuario: UsuarioSesion | null) {
+function Ruta() {
+  return <div data-testid="ruta">{useLocation().pathname}</div>;
+}
+
+function montar(usuario: UsuarioSesion | null, ruta = '/clientes') {
   const sesion: Sesion = {
     usuario,
     cargando: false,
@@ -33,7 +39,12 @@ function montar(usuario: UsuarioSesion | null) {
   return render(
     <SesionCtx.Provider value={sesion}>
       <SearchProvider>
-        <Topbar />
+        <MemoryRouter initialEntries={[ruta]}>
+          <Topbar />
+          <Routes>
+            <Route path="*" element={<Ruta />} />
+          </Routes>
+        </MemoryRouter>
       </SearchProvider>
     </SesionCtx.Provider>,
   );
@@ -63,5 +74,25 @@ describe('Topbar', () => {
     montar({ ...laura, agencia: '' });
 
     expect(screen.getByTestId('topbar-agencia')).toHaveTextContent('AMER Seguros');
+  });
+
+  it('HU-003 · el campo de búsqueda tiene etiqueta y Enter lleva al listado de pólizas', async () => {
+    const usuario = userEvent.setup();
+    montar(laura, '/clientes');
+    const campo = screen.getByRole('textbox', { name: 'Buscar póliza, cliente o documento' });
+
+    await usuario.type(campo, 'andina');
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/clientes');
+    await usuario.keyboard('{Enter}');
+
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas');
+    expect(screen.getByTestId('busqueda-global')).toHaveValue('andina');
+  });
+
+  it('HU-003 · en el listado de pólizas Enter no navega', async () => {
+    const usuario = userEvent.setup();
+    montar(laura, '/polizas');
+    await usuario.type(screen.getByTestId('busqueda-global'), 'x{Enter}');
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas');
   });
 });
