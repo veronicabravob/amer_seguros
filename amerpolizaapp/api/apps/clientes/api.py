@@ -15,11 +15,15 @@ from .permisos import ROLES_EDICION
 from .schemas import (
     BorradorFilaOut,
     BorradorIn,
+    ClienteFichaOut,
     ClienteIn,
     ClienteOut,
     ClientePaginaOut,
     DocumentoDisponibleOut,
     EstadoCliente,
+    EventoOut,
+    PolizaClienteOut,
+    PreferenciasIn,
     TipoCliente,
     TipoDocumento,
 )
@@ -114,3 +118,43 @@ def actualizar_borrador(request, borrador_id: int, data: BorradorIn):
 def descartar_borrador(request, borrador_id: int):
     services.descartar_borrador(request.auth, borrador_id)
     return Status(204, None)
+
+
+# --- HU-010: ficha -------------------------------------------------------------------------
+
+
+@router.get(
+    "/{cliente_id}", response={200: ClienteFichaOut, **ERRORES_LECTURA}, summary="Ficha del cliente"
+)
+def obtener(request, cliente_id: int):
+    """Datos, preferencias y conteo de pólizas. Un borrador o un id inexistente → 404."""
+    return services.obtener_cliente(cliente_id)
+
+
+@router.get(
+    "/{cliente_id}/polizas",
+    response={200: list[PolizaClienteOut], **ERRORES_LECTURA},
+    summary="Pólizas del cliente (tomador o asegurado)",
+)
+def polizas(request, cliente_id: int):
+    return services.polizas_del_cliente(services.obtener_cliente(cliente_id))
+
+
+@router.get(
+    "/{cliente_id}/actividad",
+    response={200: list[EventoOut], **ERRORES_LECTURA},
+    summary="Últimos 10 eventos del cliente",
+)
+def actividad(request, cliente_id: int):
+    return services.actividad_del_cliente(services.obtener_cliente(cliente_id))
+
+
+@router.patch(
+    "/{cliente_id}/notificaciones",
+    response={200: ClienteFichaOut, **ERRORES_ESCRITURA},
+    summary="Cambiar preferencias de notificación",
+)
+@requiere_rol(*ROLES_EDICION)
+def notificaciones(request, cliente_id: int, data: PreferenciasIn):
+    cambios = data.dict(exclude_none=True)
+    return services.cambiar_preferencias(request.auth, cliente_id, cambios)

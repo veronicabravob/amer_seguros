@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from ninja import Field, Schema
 
@@ -158,3 +158,59 @@ class DocumentoDisponibleOut(Schema):
     disponible: bool
     documento: str = Field(..., description="El documento normalizado (o el recibido)")
     mensaje: str
+
+
+# --- HU-010: ficha, pólizas, actividad y preferencias -------------------------------------
+
+
+class ClienteFichaOut(ClienteOut):
+    polizas: int = Field(..., description="Pólizas asociadas (tomador o asegurado), calculado")
+
+
+class PolizaClienteOut(Schema):
+    """Contrato de una póliza en la ficha. Hoy no hay pólizas: lo llena E4/E5."""
+
+    id: int
+    numero: str
+    ramo: str
+    aseguradora: str
+    prima: Decimal
+    estado: str
+
+
+class CambioOut(Schema):
+    campo: str
+    antes: Any = None
+    despues: Any = None
+
+
+class EventoOut(Schema):
+    id: int
+    accion: str
+    resumen: str
+    usuario: str | None
+    fecha: datetime
+    cambios: list[CambioOut]
+
+    @staticmethod
+    def resolve_usuario(obj) -> str | None:
+        return obj.usuario.nombre if obj.usuario is not None else None
+
+    @staticmethod
+    def resolve_cambios(obj) -> list[dict]:
+        cambios = (obj.datos or {}).get("cambios") or {}
+        return [
+            {"campo": campo, "antes": valores.get("antes"), "despues": valores.get("despues")}
+            for campo, valores in cambios.items()
+        ]
+
+
+class PreferenciasIn(Schema):
+    """Cualquier subconjunto de las preferencias y la autorización de datos."""
+
+    autoriza_datos: bool | None = None
+    notif_poliza_por_vencer: bool | None = None
+    notif_cobros_por_vencer: bool | None = None
+    notif_soat_por_vencer: bool | None = None
+    notif_cumpleanos: bool | None = None
+    notif_aviso_cancelacion: bool | None = None
