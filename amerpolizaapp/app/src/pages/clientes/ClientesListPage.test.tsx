@@ -1,0 +1,245 @@
+/** HU-008 — listado de clientes conectado al API. */
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as api from '../../api/clientes';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
+import ClientesListPage from './ClientesListPage';
+
+vi.mock('../../api/clientes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/clientes')>()),
+  listarClientes: vi.fn(),
+}));
+
+function fila(id: number, extra: Partial<api.ClienteFila> = {}): api.ClienteFila {
+  return {
+    id,
+    tipo: 'Persona',
+    nombre: `Persona ${id}`,
+    tipo_documento: 'C.C.',
+    documento: `79.512.${String(id).padStart(3, '0')}`,
+    telefono: '+57 310 200 1102',
+    correo: '',
+    ciudad: 'Duitama',
+    estado: 'Cliente',
+    polizas: 0,
+    creado_en: '2026-11-10T10:00:00-05:00',
+    ...extra,
+  };
+}
+
+function pagina(
+  resultados: api.ClienteFila[],
+  extra: Partial<api.PaginaClientes> = {},
+): api.PaginaClientes {
+  return {
+    resultados,
+    total: resultados.length,
+    total_agencia: 12,
+    pagina: 1,
+    tam: 25,
+    paginas: 1,
+    conteos: { todos: 12, Cliente: 9, Prospecto: 2, Inactivo: 1 },
+    ciudades: ['Duitama', 'Sogamoso', 'Tunja'],
+    ...extra,
+  };
+}
+
+function Detalle() {
+  return <div>detalle {useParams().id}</div>;
+}
+
+function montar(rol = 'Asesor comercial', ruta = '/clientes') {
+  return render(
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <MemoryRouter initialEntries={[ruta]}>
+        <Routes>
+          <Route path="/clientes" element={<ClientesListPage />} />
+          <Route path="/clientes/nuevo" element={<div>formulario</div>} />
+          <Route path="/clientes/:id" element={<Detalle />} />
+        </Routes>
+      </MemoryRouter>
+    </ConSesion>,
+  );
+}
+
+const ultimaLlamada = () => vi.mocked(api.listarClientes).mock.calls.at(-1)?.[0];
+
+beforeEach(() => {
+  vi.mocked(api.listarClientes)
+    .mockReset()
+    .mockResolvedValue(
+      pagina([
+        fila(1, {
+          tipo: 'Empresa',
+          nombre: 'Andina Construcciones SAS',
+          tipo_documento: 'NIT',
+          polizas: 3,
+        }),
+        fila(2, { nombre: 'Alberto Guzmán Latorre' }),
+        fila(3, { tipo: 'Consorcio', nombre: 'Consorcio Vial Boyacá', estado: 'Inactivo' }),
+      ]),
+    );
+});
+
+describe('ClientesListPage', () => {
+  it('CA-1 · muestra las filas, el conteo "X de Y" y los contadores de los chips', async () => {
+    montar();
+
+    expect(await screen.findAllByTestId('cliente-fila')).toHaveLength(3);
+    expect(screen.getByTestId('clientes-conteo')).toHaveTextContent('3 de 12 clientes');
+    expect(screen.getByTestId('chip-prospecto')).toHaveTextContent('2');
+    expect(screen.getByTestId('chip-inactivo')).toHaveTextContent('1');
+    expect(screen.getAllByTestId('cliente-polizas')[0]).toHaveTextContent('3');
+    expect(ultimaLlamada()).toMatchObject({ pagina: 1, estado: undefined });
+  });
+
+  it('CA-7 · etiqueta de tipo, avatar con iniciales y fila inactiva atenuada', async () => {
+    montar();
+    const filas = await screen.findAllByTestId('cliente-fila');
+
+    expect(within(filas[0]).getByTestId('cliente-tipo')).toHaveTextContent('EMPRESA');
+    expect(within(filas[0]).getByTestId('cliente-avatar')).toHaveTextContent('AC');
+    expect(within(filas[0]).getByTestId('cliente-avatar')).toHaveClass('emp');
+    expect(within(filas[1]).getByTestId('cliente-tipo')).toHaveTextContent('PERSONA');
+    expect(within(filas[1]).getByTestId('cliente-avatar')).toHaveTextContent('AG');
+    expect(within(filas[2]).getByTestId('cliente-tipo')).toHaveTextContent('CONSORCIO');
+    expect(within(filas[2]).getByTestId('cliente-avatar')).toHaveClass('con');
+    expect(filas[2]).toHaveClass('off');
+    expect(filas[1]).not.toHaveClass('off');
+  });
+
+  it('CA-2 · el chip Prospectos filtra por estado en el API', async () => {
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(screen.getByTestId('chip-prospecto'));
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toMatchObject({ estado: 'Prospecto', pagina: 1 }),
+    );
+  });
+
+  it('el estado de la URL inicializa el chip', async () => {
+    montar('Asesor comercial', '/clientes?estado=Prospecto');
+    await screen.findAllByTestId('cliente-fila');
+
+    expect(ultimaLlamada()).toMatchObject({ estado: 'Prospecto' });
+    expect(screen.getByTestId('chip-prospecto')).toHaveClass('on');
+  });
+
+  it('CA-3 y CA-4 · búsqueda, tipo, ciudad y estado se combinan en la consulta', async () => {
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.type(screen.getByTestId('cliente-buscador'), 'gil');
+    await userEvent.selectOptions(screen.getByTestId('cliente-filtro-tipo'), 'Persona');
+    await userEvent.selectOptions(screen.getByTestId('cliente-filtro-ciudad'), 'Duitama');
+    await userEvent.click(screen.getByTestId('chip-cliente'));
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toEqual({
+        q: 'gil',
+        estado: 'Cliente',
+        tipo: 'Persona',
+        ciudad: 'Duitama',
+        pagina: 1,
+      }),
+    );
+  });
+
+  it('CA-5 · sin resultados ofrece "Limpiar filtros", que restablece todo', async () => {
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+    vi.mocked(api.listarClientes).mockResolvedValue(pagina([]));
+
+    await userEvent.type(screen.getByTestId('cliente-buscador'), 'zzz');
+    await userEvent.click(screen.getByTestId('chip-inactivo'));
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent(
+      'Ningún cliente cumple los criterios',
+    );
+    await userEvent.click(screen.getByTestId('btn-limpiar-filtros'));
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toEqual({
+        q: '',
+        estado: undefined,
+        tipo: undefined,
+        ciudad: '',
+        pagina: 1,
+      }),
+    );
+    expect(screen.getByTestId('cliente-buscador')).toHaveValue('');
+  });
+
+  it('sin clientes y sin filtros no ofrece limpiar', async () => {
+    vi.mocked(api.listarClientes).mockResolvedValue(pagina([], { total_agencia: 0 }));
+    montar();
+
+    expect(await screen.findByTestId('clientes-vacio')).toHaveTextContent(
+      'Aún no hay clientes registrados',
+    );
+    expect(screen.queryByTestId('btn-limpiar-filtros')).toBeNull();
+  });
+
+  it('RN-2 · la paginación pide la página siguiente al API', async () => {
+    vi.mocked(api.listarClientes).mockResolvedValue(pagina([fila(1)], { total: 30, paginas: 2 }));
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(screen.getByTestId('clientes-pagina-siguiente'));
+
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ pagina: 2 }));
+  });
+
+  it('CA-6 · el clic en la fila abre el detalle', async () => {
+    montar();
+    const filas = await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(within(filas[1]).getByTestId('cliente-nombre'));
+
+    expect(screen.getByText('detalle 2')).toBeInTheDocument();
+  });
+
+  it('CA-6 · el botón de ver abre el detalle', async () => {
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver Andina Construcciones SAS' }));
+
+    expect(screen.getByText('detalle 1')).toBeInTheDocument();
+  });
+
+  it('el botón Crear cliente sólo aparece a quien puede editar', async () => {
+    montar('Cobros');
+    await screen.findAllByTestId('cliente-fila');
+
+    expect(screen.queryByTestId('btn-crear-cliente')).toBeNull();
+  });
+
+  it('Crear cliente abre el selector de tipo y lleva al formulario', async () => {
+    montar();
+    await screen.findAllByTestId('cliente-fila');
+
+    await userEvent.click(screen.getByTestId('btn-crear-cliente'));
+    await userEvent.click(screen.getByTestId('tipo-cliente-empresa'));
+
+    expect(screen.getByText('formulario')).toBeInTheDocument();
+  });
+
+  it('un error del API ofrece reintentar', async () => {
+    vi.mocked(api.listarClientes)
+      .mockRejectedValueOnce(new Error('Servicio caído'))
+      .mockResolvedValue(pagina([fila(1)]));
+    montar();
+
+    expect(await screen.findByTestId('clientes-error')).toHaveTextContent('Servicio caído');
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findAllByTestId('cliente-fila')).toHaveLength(1);
+  });
+});

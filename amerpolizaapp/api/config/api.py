@@ -26,6 +26,7 @@ from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 
 from apps.catalogos.api import aseguradoras_router, ramos_router
+from apps.clientes.api import router as clientes_router
 from apps.core.excepciones import ReglaDeNegocio
 from apps.parametros.api import router as parametros_router
 from apps.sedes.api import router as sedes_router
@@ -49,6 +50,7 @@ api.add_router("/aseguradoras", aseguradoras_router)
 api.add_router("/ramos", ramos_router)
 api.add_router("/sedes", sedes_router)
 api.add_router("/parametros", parametros_router)
+api.add_router("/clientes", clientes_router)
 
 
 def _error(request, estado: int, codigo: str, mensaje: str, campo=None, detalle=None):
