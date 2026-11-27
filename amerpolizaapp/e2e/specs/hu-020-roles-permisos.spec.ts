@@ -220,7 +220,10 @@ test.describe('Requirement · Denegación de acceso directo', () => {
     expect(respuesta.status()).toBe(403);
     expect((await respuesta.json()).codigo).toBe('sin_permiso');
     const busqueda = await page.request.get('/api/aseguradoras', { params: { q: nombre } });
-    expect(await busqueda.json()).toEqual([]);
+    // La búsqueda de aseguradoras también compara los dígitos con el NIT: los dígitos al azar del
+    // sufijo pueden traer otra aseguradora. Lo que importa es que la intrusa no exista.
+    const encontradas = (await busqueda.json()) as { nombre: string }[];
+    expect(encontradas.map((a) => a.nombre)).not.toContain(nombre);
   });
 });
 

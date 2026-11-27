@@ -341,3 +341,39 @@ describe('api/polizas · utilidades', () => {
     expect(api.fechaDeDia('no')).toBe('');
   });
 });
+
+describe('HU-003 · búsqueda global en el listado', () => {
+  it('RN-1 · con un solo carácter no se aplica la búsqueda', async () => {
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    const llamadas = vi.mocked(api.listarPolizas).mock.calls.length;
+    act(() => fijarBusqueda('a'));
+    await new Promise((r) => setTimeout(r, 350));
+    expect(vi.mocked(api.listarPolizas).mock.calls.length).toBe(llamadas);
+  });
+
+  it('CA-3 · estado vacío con el texto buscado y "Limpiar búsqueda"', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    vi.mocked(api.listarPolizas).mockResolvedValueOnce(pagina([], { total: 0 }));
+    act(() => fijarBusqueda('zzz'));
+
+    expect(await screen.findByTestId('polizas-vacio')).toHaveTextContent('Ninguna póliza coincide con "zzz"');
+    expect(screen.queryByTestId('btn-limpiar-filtros')).not.toBeInTheDocument();
+    await usuario.click(screen.getByTestId('btn-limpiar-busqueda'));
+
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ q: '' }));
+    expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
+  });
+
+  it('CA-3 · con filtros activos ofrece limpiar ambos', async () => {
+    vi.mocked(api.listarPolizas).mockResolvedValue(pagina([], { total: 0 }));
+    montar('Asesor comercial', '/polizas?estado=vencida');
+    act(() => fijarBusqueda('zzz'));
+    await waitFor(() => expect(screen.getByTestId('polizas-vacio')).toHaveTextContent('coincide con "zzz"'));
+    expect(screen.getByTestId('btn-limpiar-busqueda')).toBeInTheDocument();
+    expect(screen.getByTestId('btn-limpiar-filtros')).toBeInTheDocument();
+  });
+});
+

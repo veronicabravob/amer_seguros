@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { useSesion } from '../../context/useSesion';
 
@@ -6,6 +7,8 @@ const AGENCIA_POR_DEFECTO = 'AMER Seguros';
 export default function Topbar() {
   const { search, setSearch } = useGlobalSearch();
   const { usuario } = useSesion();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   // HU-002 CA-4: el nombre de la agencia viene de /api/auth/me; la sede (HU-001) lo acompaña.
   const agencia = usuario?.agencia?.trim() || AGENCIA_POR_DEFECTO;
   const sede = usuario?.sede?.trim() ?? '';
@@ -19,8 +22,14 @@ export default function Topbar() {
         </svg>
         <input
           placeholder="Buscar póliza, cliente, documento…"
+          aria-label="Buscar póliza, cliente o documento"
+          data-testid="busqueda-global"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            // HU-003 D6: el alcance es el listado de pólizas; Enter lleva allí desde otra pantalla.
+            if (e.key === 'Enter' && pathname !== '/polizas') navigate('/polizas');
+          }}
         />
       </div>
       <div style={{ flex: 1 }} />

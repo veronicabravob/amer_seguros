@@ -14,9 +14,10 @@ from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
-from apps.catalogos.models import Ramo
+from apps.catalogos.models import Aseguradora, Ramo
+from apps.clientes.models import documento_para_buscar
 from apps.clientes.services import marcar_cliente_por_poliza_vigente
-from apps.core.busqueda import buscar, normalizar
+from apps.core.busqueda import normalizar
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
@@ -116,9 +117,39 @@ def _condicion_estado(estado: str, dia: date) -> Q:
     raise ValueError(f"Estado de filtro desconocido: {estado!r}")
 
 
+def _aseguradoras_que_coinciden(termino: str) -> list[int]:
+    """Ids de las aseguradoras cuyo nombre normalizado contiene `termino` (HU-003 D1).
+
+    El catálogo es pequeño y no tiene columna normalizada: se normaliza en memoria.
+    """
+    return [
+        pk
+        for pk, nombre in Aseguradora.objects.values_list("pk", "nombre")
+        if termino in normalizar(nombre)
+    ]
+
+
 def buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
-    """Búsqueda por número de póliza o nombre del cliente (HU-003 la amplía)."""
-    return buscar(queryset, q, "numero_normalizado", "cliente__nombre_normalizado")
+    """HU-003 D2: número, tomador o asegurado (nombre o documento) y aseguradora.
+
+    Sin mayúsculas ni acentos (`apps.core.busqueda`); el documento se compara sólo por letras y
+    dígitos. Con `q` vacío devuelve el queryset sin filtrar.
+    """
+    termino = normalizar(q)
+    if not termino:
+        return queryset
+    condicion = (
+        Q(numero_normalizado__contains=termino)
+        | Q(cliente__nombre_normalizado__contains=termino)
+        | Q(asegurado__nombre_normalizado__contains=termino)
+        | Q(aseguradora_id__in=_aseguradoras_que_coinciden(termino))
+    )
+    documento = documento_para_buscar(q)
+    if any(c.isdigit() for c in documento):
+        condicion |= Q(cliente__documento_normalizado__contains=documento) | Q(
+            asegurado__documento_normalizado__contains=documento
+        )
+    return queryset.filter(condicion)
 
 
 @dataclass

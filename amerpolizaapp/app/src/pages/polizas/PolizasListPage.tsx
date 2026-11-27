@@ -13,6 +13,7 @@ import {
   type PolizaFila,
 } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
+import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { fmt } from '../../data/helpers';
 import Chips from '../../components/ui/Chips';
@@ -30,7 +31,9 @@ export default function PolizasListPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const puede = usePuede();
-  const { search } = useGlobalSearch();
+  const { search: escrita, setSearch } = useGlobalSearch();
+  // HU-003 RN-1: 2 caracteres o más y 300 ms sin escribir.
+  const search = useBusquedaAplicada(escrita);
   const [params, setParams] = useSearchParams();
   const filtros = leerListado(params);
   const [sel, setSel] = useState<Record<number, boolean>>({});
@@ -212,12 +215,23 @@ export default function PolizasListPage() {
         <div className="card empty">Cargando pólizas…</div>
       ) : filas.length === 0 ? (
         <div className="card empty" data-testid="polizas-vacio">
-          {hayFiltros ? 'Ninguna póliza cumple los filtros' : 'No hay pólizas para mostrar'}
-          {hayFiltros && (
-            <div style={{ marginTop: 12 }}>
-              <button className="btn btn-sm" type="button" onClick={limpiarFiltros} data-testid="btn-limpiar-filtros">
-                Limpiar filtros
-              </button>
+          {search !== ''
+            ? `Ninguna póliza coincide con "${search}"`
+            : hayFiltros
+              ? 'Ninguna póliza cumple los filtros'
+              : 'No hay pólizas para mostrar'}
+          {(search !== '' || hayFiltros) && (
+            <div style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'center' }}>
+              {search !== '' && (
+                <button className="btn btn-sm" type="button" onClick={() => setSearch('')} data-testid="btn-limpiar-busqueda">
+                  Limpiar búsqueda
+                </button>
+              )}
+              {hayFiltros && (
+                <button className="btn btn-sm" type="button" onClick={limpiarFiltros} data-testid="btn-limpiar-filtros">
+                  Limpiar filtros
+                </button>
+              )}
             </div>
           )}
         </div>

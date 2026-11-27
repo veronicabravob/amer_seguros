@@ -133,25 +133,28 @@ test.describe('Requirement · Filtro por aseguradora y ramo', () => {
 test.describe('Requirement · Cambio de vista', () => {
   test('@regresion CA-4 · paso a tarjetas conservando filtros', async ({ page }, testInfo) => {
     await abrirPolizas(page);
-    await page.getByTestId('chip-por_vencer').click();
-    const buscador = page.getByPlaceholder('Buscar póliza, cliente, documento…');
-    await buscador.fill('100-05');
-    await expect(filas(page)).toHaveCount(2);
+    await page.getByTestId('chip-vigente').click();
+    // Texto sin dígitos: la búsqueda (HU-003) también compara dígitos con los documentos.
+    const buscador = page.getByTestId('busqueda-global');
+    await buscador.fill('andina');
+    const esperadas = await listarPolizasPorApi(page, '?estado=vigente&q=andina');
+    expect(esperadas.total).toBeGreaterThan(0);
+    await expect(filas(page)).toHaveCount(esperadas.total);
     const numeros = await filas(page).getByTestId('poliza-numero').allTextContents();
 
     await page.getByTestId('vista-tarjetas').click();
 
     const tarjetas = page.getByTestId('poliza-tarjeta');
-    await expect(tarjetas).toHaveCount(2);
+    await expect(tarjetas).toHaveCount(esperadas.total);
     expect(await tarjetas.getByTestId('poliza-numero').allTextContents()).toEqual(numeros);
     const primera = tarjetas.first();
     for (const dato of ['poliza-cliente', 'poliza-aseguradora', 'poliza-ramo', 'poliza-prima', 'poliza-vence']) {
       await expect(primera.getByTestId(dato)).not.toBeEmpty();
     }
     await expect(primera.getByTestId('poliza-prima')).toHaveText(/^\$ [\d.]+$/);
-    await expect(page.getByTestId('chip-por_vencer')).toHaveClass(/\bon\b/);
-    await expect(buscador).toHaveValue('100-05');
-    await expect(page).toHaveURL(/estado=por_vencer&vista=tarjetas/);
+    await expect(page.getByTestId('chip-vigente')).toHaveClass(/\bon\b/);
+    await expect(buscador).toHaveValue('andina');
+    await expect(page).toHaveURL(/estado=vigente&vista=tarjetas/);
     await page.screenshot({ path: testInfo.outputPath('hu-012-ca4-tarjetas.png'), fullPage: true });
   });
 });
