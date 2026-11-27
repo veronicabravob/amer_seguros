@@ -1,6 +1,6 @@
 """Esquemas de entrada y salida de las pólizas."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -151,3 +151,59 @@ class PolizaDetalleOut(PolizaFilaOut):
     liquidacion: LiquidacionOut
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
+
+
+# --- HU-014: emisión ------------------------------------------------------------------------
+
+TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
+
+
+class PolizaIn(Schema):
+    """`POST /api/polizas` (HU-014 D2, D3). Los ajustes en `null` toman la propuesta (RN-4)."""
+
+    tipo: TipoPoliza = "Individual"
+    numero: str = Field("", max_length=40)
+    cliente_id: int | None = None
+    aseguradora_id: int | None = None
+    ramo_id: int | None = None
+    tipo_colectivo: str | None = Field(None, description="Obligatorio en Colectiva")
+    numero_asegurados: int | None = Field(None, description="Obligatorio en Colectiva (≥ 1)")
+    criterio_agrupacion: str | None = Field(None, description="Obligatorio en Agrupadora")
+    polizas_a_agrupar: int | None = Field(None, ge=0)
+    fecha_inicio: date | None = None
+    fecha_fin: date | None = None
+    renovable: bool = True
+    riesgo: str = Field("", max_length=200, description="Obligatorio en Individual")
+    prima_neta: Dinero | None = None
+    gastos_expedicion: Dinero | None = None
+    pct_iva: Porcentaje | None = None
+    pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
+    valor_asegurado: Dinero | None = None
+    asesor_id: int | None = Field(None, description="Por defecto, quien emite")
+    fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
+
+
+class NumeroDisponibleOut(Schema):
+    disponible: bool
+    mensaje: str
+
+
+class AsesorOut(Schema):
+    id: int
+    nombre: str
+    sede: str | None
+
+    @staticmethod
+    def resolve_sede(obj):
+        return obj.sede.nombre if obj.sede_id else None
+
+
+class BorradorIn(Schema):
+    datos: dict = Field(default_factory=dict, description="Lo capturado en el asistente, tal cual")
+    paso: int = Field(1, ge=1, le=4)
+
+
+class BorradorOut(Schema):
+    datos: dict
+    paso: int
+    actualizado_en: datetime

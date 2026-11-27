@@ -1,10 +1,37 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { asesores, ramosCatalogo } from '../../data/mockData';
-import { fmt } from '../../data/helpers';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { listarAseguradoras } from '../../api/aseguradoras';
+import { ApiError } from '../../api/client';
+import { listarClientes, obtenerCliente } from '../../api/clientes';
+import {
+  CRITERIOS_AGRUPACION,
+  PASO_DE_CAMPO,
+  TIPOS_COLECTIVO,
+  descartarBorrador,
+  emitirPoliza,
+  formularioDeBorrador,
+  formularioVacio,
+  guardarBorrador,
+  hoyIso,
+  listarAsesores,
+  obtenerBorrador,
+  porcentajeDe,
+  soloDigitos,
+  validarNumero,
+  validarPaso,
+  type Borrador,
+  type Errores,
+  type FormularioPoliza,
+  type TipoPoliza,
+} from '../../api/emision';
+import { fechaDeDia, liquidarPoliza, porcentaje, type LiquidacionCalculada } from '../../api/polizas';
+import { listarRamos } from '../../api/ramos';
+import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
+import Switch from '../../components/ui/Switch';
+import { pesos } from '../../data/helpers';
 
-type Tipo = 'Individual' | 'Colectiva' | 'Agrupadora';
+type Campo = keyof FormularioPoliza;
 
 const STEP_DEFS = [
   { n: 1, title: 'Identificación', desc: 'Tipo, cliente, aseguradora' },
@@ -13,30 +40,298 @@ const STEP_DEFS = [
   { n: 4, title: 'Vendedor', desc: 'Asesor y confirmación' },
 ];
 
+/** D4: retardo antes de pedir la liquidación al backend. */
+const RETARDO_LIQUIDAR_MS = 300;
+/** D5: retardo del autoguardado del borrador. */
+const RETARDO_BORRADOR_MS = 1000;
+
+/** "1234567" → "1.234.567" para mostrar en el campo. */
+const miles = (digitos: string) => (digitos === '' ? '' : new Intl.NumberFormat('es-CO').format(Number(digitos)));
+
+/** Número decimal del API ("19.00") como texto editable ("19"). */
+const decimalDe = (valor: string | null | undefined) =>
+  valor === null || valor === undefined ? '' : String(Number(valor));
+
+function idDe(valor: string | null): number | null {
+  return valor !== null && /^\d+$/.test(valor) ? Number(valor) : null;
+}
+
+/**
+ * Asistente de emisión (HU-014): `/polizas/nueva`, o `/polizas/nueva?cliente=<id>` desde la
+ * ficha del cliente. Cuatro pasos validados, total del backend (HU-015) y borrador privado.
+ */
 export default function PolizaCreatePage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const clienteInicial = idDe(params.get('cliente'));
   const puede = usePuede();
   const veComisiones = puede('comisiones.ver');
+
+  const [form, setForm] = useState<FormularioPoliza>(formularioVacio);
   const [step, setStep] = useState(1);
-  const [tipo, setTipo] = useState<Tipo>('Individual');
-  const [num, setNum] = useState('');
-  const [cli, setCli] = useState('');
-  const [aseg, setAseg] = useState('');
-  const [ramo, setRamo] = useState('');
-  const [prima, setPrima] = useState('');
+  const [alcanzado, setAlcanzado] = useState(1);
+  const [errores, setErrores] = useState<Errores>({});
+  const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [validando, setValidando] = useState(false);
+  const [sucio, setSucio] = useState(false);
+  const [estadoBorrador, setEstadoBorrador] = useState<'' | 'guardando' | 'guardado'>('');
+  const [pendiente, setPendiente] = useState<Borrador | null>(null);
+  const [revisado, setRevisado] = useState(false);
+  // Ajustes del paso 3 que la persona tocó: los demás muestran la propuesta (RN-4).
+  const [tocados, setTocados] = useState<Set<Campo>>(new Set());
+
+  // --- catálogos ------------------------------------------------------------------------------
+  const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
+  const ramos = useConsulta((signal) => listarRamos({ activo: true }, signal), []);
+  const asesores = useConsulta((signal) => listarAsesores(signal), []);
+
+  // Ramos asociados a la aseguradora elegida (tienen comisión configurada).
+  const ramosDeAseguradora = useMemo(
+    () =>
+      (ramos.datos ?? []).filter((r) =>
+        r.comisiones.some((c) => c.aseguradora_id === form.aseguradora_id),
+      ),
+    [ramos.datos, form.aseguradora_id],
+  );
+  const ramoElegido = (ramos.datos ?? []).find((r) => r.id === form.ramo_id) ?? null;
+  const aseguradoraElegida = (aseguradoras.datos ?? []).find((a) => a.id === form.aseguradora_id) ?? null;
+  const asesorElegido = (asesores.datos ?? []).find((a) => a.id === form.asesor_id) ?? null;
+
+  // El asesor por defecto es quien emite (o el único que puede asignar).
+  useEffect(() => {
+    const lista = asesores.datos;
+    if (lista === null || lista.length === 0 || form.asesor_id !== null) return;
+    setForm((f) => ({ ...f, asesor_id: lista[0].id }));
+  }, [asesores.datos, form.asesor_id]);
+
+  // --- borrador (CA-8) ------------------------------------------------------------------------
+  useEffect(() => {
+    const control = new AbortController();
+    obtenerBorrador(control.signal)
+      .then((b) => setPendiente(b))
+      .catch(() => undefined) // 404: no hay borrador.
+      .finally(() => {
+        if (!control.signal.aborted) setRevisado(true);
+      });
+    return () => control.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!revisado || pendiente !== null || !sucio) return;
+    const temporizador = window.setTimeout(() => {
+      setEstadoBorrador('guardando');
+      guardarBorrador(form, step)
+        .then(() => setEstadoBorrador('guardado'))
+        .catch(() => setEstadoBorrador(''));
+    }, RETARDO_BORRADOR_MS);
+    return () => window.clearTimeout(temporizador);
+  }, [form, step, sucio, revisado, pendiente]);
+
+  const retomar = () => {
+    if (pendiente === null) return;
+    const recuperado = formularioDeBorrador(pendiente.datos);
+    const paso = Math.min(4, Math.max(1, pendiente.paso || 1));
+    setForm(recuperado);
+    setStep(paso);
+    setAlcanzado(paso);
+    setPendiente(null);
+    setEstadoBorrador('guardado');
+  };
+
+  const descartar = () => {
+    setPendiente(null);
+    descartarBorrador().catch(() => undefined);
+  };
+
+  // --- cliente preseleccionado (?cliente=<id>) ----------------------------------------------
+  useEffect(() => {
+    if (clienteInicial === null) return;
+    const control = new AbortController();
+    obtenerCliente(clienteInicial, control.signal)
+      .then((c) => {
+        if (c.estado === 'Inactivo') return;
+        setForm((f) => (f.cliente_id === null ? { ...f, cliente_id: c.id, cliente_nombre: c.nombre } : f));
+      })
+      .catch(() => undefined);
+    return () => control.abort();
+  }, [clienteInicial]);
+
+  // --- edición --------------------------------------------------------------------------------
+  const cambiar = <C extends Campo>(campo: C, valor: FormularioPoliza[C]) => {
+    setForm((f) => ({ ...f, [campo]: valor }));
+    if (campo === 'pct_iva' || campo === 'pct_comision' || campo === 'gastos_expedicion') {
+      setTocados((t) => new Set(t).add(campo));
+    }
+    setSucio(true);
+    setErrores((previos) => {
+      if (!(campo in previos)) return previos;
+      const siguientes = { ...previos };
+      delete siguientes[campo];
+      return siguientes;
+    });
+  };
+
+  const cambiarAseguradora = (valor: string) => {
+    const id = valor === '' ? null : Number(valor);
+    cambiar('aseguradora_id', id);
+    // Otra aseguradora: el ramo y los ajustes se vuelven a proponer (RN-4).
+    setForm((f) => ({
+      ...f,
+      ramo_id: (ramos.datos ?? []).some((r) => r.id === f.ramo_id && r.comisiones.some((c) => c.aseguradora_id === id))
+        ? f.ramo_id
+        : null,
+      pct_iva: '',
+      pct_comision: '',
+      gastos_expedicion: '',
+    }));
+    setTocados(new Set());
+  };
+
+  const cambiarRamo = (valor: string) => {
+    cambiar('ramo_id', valor === '' ? null : Number(valor));
+    setForm((f) => ({ ...f, pct_iva: '', pct_comision: '', gastos_expedicion: '' }));
+    setTocados(new Set());
+  };
+
+  /** Lo que muestra un ajuste: lo escrito si se tocó (o venía del borrador), si no la propuesta. */
+  const ajuste = (campo: 'pct_iva' | 'pct_comision' | 'gastos_expedicion', propuesta: string) =>
+    tocados.has(campo) || form[campo] !== '' ? form[campo] : propuesta;
+
+  // --- liquidación en vivo (CA-6, D4) --------------------------------------------------------
+  const [liquidacion, setLiquidacion] = useState<LiquidacionCalculada | null>(null);
+  const [calculando, setCalculando] = useState(false);
+  const puedeLiquidar =
+    form.ramo_id !== null && form.aseguradora_id !== null && Number(form.prima_neta || 0) > 0;
+
+  useEffect(() => {
+    if (!puedeLiquidar) {
+      setLiquidacion(null);
+      return;
+    }
+    const control = new AbortController();
+    const temporizador = window.setTimeout(() => {
+      setCalculando(true);
+      liquidarPoliza(
+        {
+          ramo_id: form.ramo_id!,
+          aseguradora_id: form.aseguradora_id!,
+          prima: form.prima_neta,
+          modo: 'neta',
+          gastos_expedicion: form.gastos_expedicion === '' ? null : form.gastos_expedicion,
+          pct_iva: porcentajeDe(form.pct_iva),
+          pct_comision: veComisiones ? porcentajeDe(form.pct_comision) : null,
+          valor_asegurado: form.valor_asegurado === '' ? null : form.valor_asegurado,
+        },
+        control.signal,
+      )
+        .then((r) => {
+          setLiquidacion(r);
+          // Un cálculo correcto limpia los errores de los ajustes del paso 3.
+          setErrores((e) => {
+            const resto = { ...e };
+            delete resto.pct_iva;
+            delete resto.pct_comision;
+            delete resto.gastos_expedicion;
+            return resto;
+          });
+        })
+        .catch((fallo: unknown) => {
+          if (control.signal.aborted) return;
+          if (fallo instanceof ApiError && fallo.campo) {
+            setErrores((e) => ({ ...e, [fallo.campo === 'prima' ? 'prima_neta' : fallo.campo!]: fallo.message }));
+          }
+        })
+        .finally(() => {
+          if (!control.signal.aborted) setCalculando(false);
+        });
+    }, RETARDO_LIQUIDAR_MS);
+    return () => {
+      window.clearTimeout(temporizador);
+      control.abort();
+    };
+  }, [
+    puedeLiquidar,
+    form.ramo_id,
+    form.aseguradora_id,
+    form.prima_neta,
+    form.gastos_expedicion,
+    form.pct_iva,
+    form.pct_comision,
+    form.valor_asegurado,
+    veComisiones,
+  ]);
+
+  // --- navegación entre pasos (CA-1, CA-2) ---------------------------------------------------
+  const irA = (paso: number) => {
+    if (paso <= alcanzado) setStep(paso);
+  };
+
+  const siguiente = async () => {
+    setErrorGeneral(null);
+    const faltan = validarPaso(step, form);
+    if (Object.keys(faltan).length > 0) {
+      setErrores((e) => ({ ...e, ...faltan }));
+      return;
+    }
+    if (step === 1) {
+      // CA-5: aviso temprano; el backend lo vuelve a exigir al emitir.
+      setValidando(true);
+      try {
+        const r = await validarNumero(form.numero.trim(), form.aseguradora_id!);
+        if (!r.disponible) {
+          setErrores((e) => ({ ...e, numero: r.mensaje }));
+          return;
+        }
+      } catch {
+        // Sin respuesta no se bloquea: el guardado vuelve a validar.
+      } finally {
+        setValidando(false);
+      }
+    }
+    if (step === 3 && form.fecha_expedicion === '') {
+      const hoy = hoyIso();
+      setForm((f) => ({ ...f, fecha_expedicion: f.fecha_inicio < hoy ? f.fecha_inicio : hoy }));
+    }
+    const proximo = Math.min(4, step + 1);
+    setStep(proximo);
+    setAlcanzado((a) => Math.max(a, proximo));
+  };
+
+  const confirmar = async () => {
+    setErrorGeneral(null);
+    for (const paso of [1, 2, 3, 4]) {
+      const faltan = validarPaso(paso, form);
+      if (Object.keys(faltan).length > 0) {
+        setErrores(faltan);
+        setStep(paso);
+        return;
+      }
+    }
+    setEnviando(true);
+    try {
+      await emitirPoliza(form);
+      navigate('/polizas');
+    } catch (fallo) {
+      setEnviando(false);
+      if (fallo instanceof ApiError && fallo.campo) {
+        setErrores({ [fallo.campo]: fallo.message });
+        setStep(PASO_DE_CAMPO[fallo.campo] ?? step);
+        return;
+      }
+      setErrorGeneral(fallo instanceof Error ? fallo.message : 'No se pudo crear la póliza');
+    }
+  };
 
   const steps = STEP_DEFS.map((s) => ({
     ...s,
     mark: step > s.n ? '✓' : String(s.n),
-    cls: step === s.n ? 'on' : step > s.n ? 'done' : '',
+    cls: step === s.n ? 'on' : alcanzado > s.n || step > s.n ? 'done' : '',
   }));
 
-  const sSub = tipo + (ramo && ramo !== 'Seleccionar…' ? ' · ' + ramo : '');
-  const sPrima = prima ? fmt(+String(prima).replace(/[^0-9]/g, '') || 0) : '$ 0';
-
-  function submit() {
-    navigate('/polizas');
-  }
+  const nombreRamo = ramoElegido ? ramoElegido.subramo : '';
+  const sSub = form.tipo + (nombreRamo ? ' · ' + nombreRamo : '');
+  const ivaBloqueado = liquidacion !== null && !liquidacion.aplica_iva;
 
   return (
     <>
@@ -47,6 +342,22 @@ export default function PolizaCreatePage() {
         Volver al listado
       </div>
 
+      {pendiente !== null && (
+        <div className="card" style={{ padding: '14px 18px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 12 }} data-testid="borrador-aviso">
+          <span style={{ fontSize: 13, color: 'var(--ink2)' }}>
+            Tienes un borrador de póliza sin terminar
+            {pendiente.datos.numero ? <b> ({pendiente.datos.numero})</b> : null}.
+          </span>
+          <div style={{ flex: 1 }} />
+          <button className="btn" type="button" onClick={descartar} data-testid="btn-descartar-borrador">
+            Descartar
+          </button>
+          <button className="btn btn-pri" type="button" onClick={retomar} data-testid="btn-retomar-borrador">
+            Retomar borrador
+          </button>
+        </div>
+      )}
+
       <div className="c2-wrap">
         <div className="card c2-scr">
           <div className="c2-top">
@@ -55,18 +366,29 @@ export default function PolizaCreatePage() {
               <div className="psub" style={{ marginTop: 2 }}>{sSub}</div>
             </div>
             <div style={{ flex: 1 }} />
-            <span className="c2-save">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0C8A62" strokeWidth="2.4">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
-              Borrador guardado
-            </span>
+            {estadoBorrador !== '' && (
+              <span className="c2-save" data-testid="borrador-estado">
+                {estadoBorrador === 'guardado' && (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0C8A62" strokeWidth="2.4">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                )}
+                {estadoBorrador === 'guardado' ? 'Borrador guardado' : 'Guardando borrador…'}
+              </span>
+            )}
           </div>
 
           <div className="c2-pane">
             <div className="c2-idx">
               {steps.map((s) => (
-                <div key={s.n} className={`c2-item ${s.cls}`} onClick={() => setStep(s.n)}>
+                <div
+                  key={s.n}
+                  className={`c2-item ${s.cls}`}
+                  onClick={() => irA(s.n)}
+                  data-testid={`paso-${s.n}`}
+                  data-estado={s.cls || 'pendiente'}
+                  aria-current={step === s.n ? 'step' : undefined}
+                >
                   <span className="c2-dot">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2">
                       <path d="M20 6L9 17l-5-5" />
@@ -82,7 +404,7 @@ export default function PolizaCreatePage() {
 
             <div className="c2-form">
               <div className="form-top">
-                <span className="form-step">Paso {step} de 4</span>
+                <span className="form-step" data-testid="paso-actual">Paso {step} de 4</span>
                 <div className="mini-prog"><i style={{ width: (step / 4) * 100 + '%' }} /></div>
               </div>
 
@@ -91,80 +413,138 @@ export default function PolizaCreatePage() {
                   <h2 className="form-h">Identificación</h2>
                   <p className="form-hd">Tipo de póliza, número, cliente y aseguradora.</p>
                   <div className="c2-seg">
-                    <div className={tipo === 'Individual' ? 'on' : ''} onClick={() => setTipo('Individual')}>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="12" cy="8" r="4" />
-                        <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
-                      </svg>
-                      Individual
-                    </div>
-                    <div className={tipo === 'Colectiva' ? 'on' : ''} onClick={() => setTipo('Colectiva')}>Colectiva</div>
-                    <div className={tipo === 'Agrupadora' ? 'on' : ''} onClick={() => setTipo('Agrupadora')}>Agrupadora</div>
+                    {(['Individual', 'Colectiva', 'Agrupadora'] as TipoPoliza[]).map((t) => (
+                      <div
+                        key={t}
+                        className={form.tipo === t ? 'on' : ''}
+                        onClick={() => cambiar('tipo', t)}
+                        data-testid={`poliza-tipo-${t}`}
+                        role="radio"
+                        aria-checked={form.tipo === t}
+                      >
+                        {t === 'Individual' && (
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <circle cx="12" cy="8" r="4" />
+                            <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+                          </svg>
+                        )}
+                        {t}
+                      </div>
+                    ))}
                   </div>
                   <div className="fgrid">
-                    <div className="field">
-                      <label className="lbl">Número de póliza <span className="req">*</span></label>
-                      <input className="inp" placeholder="Ej. 994-0031-88" value={num} onChange={(e) => setNum(e.target.value)} />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Cliente <span className="req">*</span></label>
-                      <input className="inp" placeholder="Buscar cliente…" value={cli} onChange={(e) => setCli(e.target.value)} />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Aseguradora <span className="req">*</span></label>
-                      <select className="inp" value={aseg} onChange={(e) => setAseg(e.target.value)}>
-                        <option>Seleccionar…</option>
-                        <option>Seguros SURA</option>
-                        <option>Seguros Bolívar</option>
-                        <option>Mundial de Seguros</option>
-                        <option>Solidaria</option>
-                        <option>Allianz</option>
+                    <Campo id="numero" label="Número de póliza" requerido error={errores.numero}>
+                      <input
+                        id="numero"
+                        className={`inp${errores.numero ? ' err' : ''}`}
+                        placeholder="Ej. 994-0031-88"
+                        value={form.numero}
+                        onChange={(e) => cambiar('numero', e.target.value)}
+                        data-testid="campo-numero"
+                      />
+                    </Campo>
+                    <Campo id="cliente" label="Cliente" requerido error={errores.cliente_id} testError="cliente_id">
+                      <BuscadorCliente
+                        valor={form.cliente_nombre}
+                        seleccionado={form.cliente_id !== null}
+                        error={!!errores.cliente_id}
+                        onElegir={(id, nombre) => {
+                          cambiar('cliente_id', id);
+                          setForm((f) => ({ ...f, cliente_nombre: nombre }));
+                        }}
+                        onEscribir={(texto) => {
+                          setForm((f) => ({ ...f, cliente_id: null, cliente_nombre: texto }));
+                          setSucio(true);
+                        }}
+                      />
+                    </Campo>
+                    <Campo id="aseguradora" label="Aseguradora" requerido error={errores.aseguradora_id} testError="aseguradora_id">
+                      <select
+                        id="aseguradora"
+                        className={`inp${errores.aseguradora_id ? ' err' : ''}`}
+                        value={form.aseguradora_id ?? ''}
+                        onChange={(e) => cambiarAseguradora(e.target.value)}
+                        data-testid="campo-aseguradora_id"
+                      >
+                        <option value="">Seleccionar…</option>
+                        {(aseguradoras.datos ?? []).map((a) => (
+                          <option key={a.id} value={a.id}>{a.nombre}</option>
+                        ))}
                       </select>
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Ramo <span className="req">*</span></label>
-                      <select className="inp" value={ramo} onChange={(e) => setRamo(e.target.value)}>
-                        <option>Seleccionar…</option>
-                        {ramosCatalogo.map((r) => <option key={r}>{r}</option>)}
+                    </Campo>
+                    <Campo id="ramo" label="Ramo" requerido error={errores.ramo_id} testError="ramo_id">
+                      <select
+                        id="ramo"
+                        className={`inp${errores.ramo_id ? ' err' : ''}`}
+                        value={form.ramo_id ?? ''}
+                        onChange={(e) => cambiarRamo(e.target.value)}
+                        disabled={form.aseguradora_id === null}
+                        data-testid="campo-ramo_id"
+                      >
+                        <option value="">{form.aseguradora_id === null ? 'Elige primero la aseguradora' : 'Seleccionar…'}</option>
+                        {ramosDeAseguradora.map((r) => (
+                          <option key={r.id} value={r.id}>{r.ramo_principal} · {r.subramo}</option>
+                        ))}
                       </select>
-                    </div>
+                    </Campo>
                   </div>
 
-                  {tipo === 'Colectiva' && (
+                  {form.tipo === 'Colectiva' && (
                     <>
                       <div className="fgrid" style={{ marginTop: 16 }}>
-                        <div className="field">
-                          <label className="lbl">Tipo de colectivo <span className="req">*</span></label>
-                          <select className="inp">
-                            <option>Empleados</option>
-                            <option>Deudores</option>
-                            <option>Estudiantes</option>
-                            <option>Asociados</option>
+                        <Campo id="tipo_colectivo" label="Tipo de colectivo" requerido error={errores.tipo_colectivo}>
+                          <select
+                            id="tipo_colectivo"
+                            className={`inp${errores.tipo_colectivo ? ' err' : ''}`}
+                            value={form.tipo_colectivo}
+                            onChange={(e) => cambiar('tipo_colectivo', e.target.value)}
+                            data-testid="campo-tipo_colectivo"
+                          >
+                            <option value="">Seleccionar…</option>
+                            {TIPOS_COLECTIVO.map((t) => <option key={t}>{t}</option>)}
                           </select>
-                        </div>
-                        <div className="field">
-                          <label className="lbl">Número de asegurados <span className="req">*</span></label>
-                          <input className="inp" placeholder="Ej. 45" />
-                        </div>
+                        </Campo>
+                        <Campo id="numero_asegurados" label="Número de asegurados" requerido error={errores.numero_asegurados}>
+                          <input
+                            id="numero_asegurados"
+                            className={`inp${errores.numero_asegurados ? ' err' : ''}`}
+                            placeholder="Ej. 45"
+                            inputMode="numeric"
+                            value={form.numero_asegurados}
+                            onChange={(e) => cambiar('numero_asegurados', soloDigitos(e.target.value))}
+                            data-testid="campo-numero_asegurados"
+                          />
+                        </Campo>
                       </div>
                       <div className="hint" style={{ marginTop: 9 }}>En pólizas colectivas los asegurados y beneficiarios se gestionan como grupo desde la pestaña «Asegurados».</div>
                     </>
                   )}
-                  {tipo === 'Agrupadora' && (
+                  {form.tipo === 'Agrupadora' && (
                     <>
                       <div className="fgrid" style={{ marginTop: 16 }}>
-                        <div className="field">
-                          <label className="lbl">Criterio de agrupación <span className="req">*</span></label>
-                          <select className="inp">
-                            <option>Por cliente</option>
-                            <option>Por ramo</option>
-                            <option>Por aseguradora</option>
+                        <Campo id="criterio_agrupacion" label="Criterio de agrupación" requerido error={errores.criterio_agrupacion}>
+                          <select
+                            id="criterio_agrupacion"
+                            className={`inp${errores.criterio_agrupacion ? ' err' : ''}`}
+                            value={form.criterio_agrupacion}
+                            onChange={(e) => cambiar('criterio_agrupacion', e.target.value)}
+                            data-testid="campo-criterio_agrupacion"
+                          >
+                            <option value="">Seleccionar…</option>
+                            {CRITERIOS_AGRUPACION.map((c) => <option key={c}>{c}</option>)}
                           </select>
-                        </div>
-                        <div className="field">
-                          <label className="lbl">Nº de pólizas a agrupar</label>
-                          <input className="inp" placeholder="Ej. 6" />
-                        </div>
+                        </Campo>
+                        <Campo id="polizas_a_agrupar" label="Nº de pólizas a agrupar" error={errores.polizas_a_agrupar}>
+                          <input
+                            id="polizas_a_agrupar"
+                            className="inp"
+                            placeholder="Ej. 6"
+                            inputMode="numeric"
+                            value={form.polizas_a_agrupar}
+                            onChange={(e) => cambiar('polizas_a_agrupar', soloDigitos(e.target.value))}
+                            data-testid="campo-polizas_a_agrupar"
+                          />
+                        </Campo>
                       </div>
                       <div className="hint" style={{ marginTop: 9 }}>Una póliza agrupadora consolida varias pólizas hijas; la prima total es la suma de las agrupadas.</div>
                     </>
@@ -177,47 +557,72 @@ export default function PolizaCreatePage() {
                   <h2 className="form-h">Vigencia y riesgo</h2>
                   <p className="form-hd">Fechas de cobertura y descripción del riesgo asegurado.</p>
                   <div className="fgrid">
+                    <Campo id="fecha_inicio" label="Fecha de inicio" requerido error={errores.fecha_inicio}>
+                      <input
+                        id="fecha_inicio"
+                        className={`inp${errores.fecha_inicio ? ' err' : ''}`}
+                        type="date"
+                        value={form.fecha_inicio}
+                        onChange={(e) => cambiar('fecha_inicio', e.target.value)}
+                        data-testid="campo-fecha_inicio"
+                      />
+                    </Campo>
+                    <Campo id="fecha_fin" label="Fecha de fin" requerido error={errores.fecha_fin}>
+                      <input
+                        id="fecha_fin"
+                        className={`inp${errores.fecha_fin ? ' err' : ''}`}
+                        type="date"
+                        value={form.fecha_fin}
+                        onChange={(e) => cambiar('fecha_fin', e.target.value)}
+                        data-testid="campo-fecha_fin"
+                      />
+                    </Campo>
                     <div className="field">
-                      <label className="lbl">Fecha de inicio <span className="req">*</span></label>
-                      <input className="inp" type="date" />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Fecha de fin <span className="req">*</span></label>
-                      <input className="inp" type="date" />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Estado</label>
-                      <select className="inp">
+                      <label className="lbl" htmlFor="estado">Estado</label>
+                      {/* CA-7: la póliza nace Vigente; la vigencia por fechas la calcula el listado. */}
+                      <select id="estado" className="inp" value="Vigente" disabled data-testid="campo-estado">
                         <option>Vigente</option>
-                        <option>Pendiente</option>
-                        <option>Renovación</option>
                       </select>
                     </div>
                     <div className="field">
                       <label className="lbl">¿Es renovable?</label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 42 }}>
-                        <div className="switch"><i /></div>
-                        <span style={{ fontSize: 13, color: 'var(--ink2)' }}>Sí — aviso 30 días antes</span>
+                        <Switch
+                          on={form.renovable}
+                          onToggle={() => cambiar('renovable', !form.renovable)}
+                          label="Es renovable"
+                          testId="campo-renovable"
+                        />
+                        <span style={{ fontSize: 13, color: 'var(--ink2)' }}>
+                          {form.renovable ? 'Sí — aviso 30 días antes' : 'No'}
+                        </span>
                       </div>
                     </div>
-                    {tipo === 'Individual' && (
-                      <div className="field full">
-                        <label className="lbl">Riesgo (placa, dirección, contrato…)</label>
-                        <input className="inp" placeholder="Descripción del riesgo asegurado" />
-                      </div>
-                    )}
-                    {tipo === 'Colectiva' && (
-                      <div className="field full">
-                        <label className="lbl">Descripción del grupo asegurado</label>
-                        <input className="inp" placeholder="Ej. Empleados de nómina 2026" />
-                      </div>
-                    )}
-                    {tipo === 'Agrupadora' && (
-                      <div className="field full">
-                        <label className="lbl">Alcance de la agrupación</label>
-                        <input className="inp" placeholder="Ej. Todas las pólizas de autos del cliente" />
-                      </div>
-                    )}
+                    <div className="field full">
+                      <label className="lbl" htmlFor="riesgo">
+                        {form.tipo === 'Individual'
+                          ? 'Riesgo (placa, dirección, contrato…)'
+                          : form.tipo === 'Colectiva'
+                            ? 'Descripción del grupo asegurado'
+                            : 'Alcance de la agrupación'}
+                        {form.tipo === 'Individual' && <> <span className="req">*</span></>}
+                      </label>
+                      <input
+                        id="riesgo"
+                        className={`inp${errores.riesgo ? ' err' : ''}`}
+                        placeholder={
+                          form.tipo === 'Individual'
+                            ? 'Descripción del riesgo asegurado'
+                            : form.tipo === 'Colectiva'
+                              ? 'Ej. Empleados de nómina 2026'
+                              : 'Ej. Todas las pólizas de autos del cliente'
+                        }
+                        value={form.riesgo}
+                        onChange={(e) => cambiar('riesgo', e.target.value)}
+                        data-testid="campo-riesgo"
+                      />
+                      {errores.riesgo && <span className="hint err" role="alert" data-testid="error-riesgo">{errores.riesgo}</span>}
+                    </div>
                   </div>
                 </>
               )}
@@ -227,30 +632,77 @@ export default function PolizaCreatePage() {
                   <h2 className="form-h">Prima y comisiones</h2>
                   <p className="form-hd">Los gastos, IVA y comisión se autocalculan; puedes ajustarlos.</p>
                   <div className="fgrid">
-                    <div className="field">
-                      <label className="lbl">Prima neta <span className="req">*</span></label>
-                      <input className="inp" placeholder="$ 0" value={prima} onChange={(e) => setPrima(e.target.value)} />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Valor asegurado</label>
-                      <input className="inp" placeholder="$ 0" />
-                    </div>
-                    <div className="field">
-                      <label className="lbl">% IVA</label>
-                      <input className="inp" defaultValue="19.00" />
-                    </div>
+                    <Campo id="prima_neta" label="Prima neta" requerido error={errores.prima_neta}>
+                      <input
+                        id="prima_neta"
+                        className={`inp money${errores.prima_neta ? ' err' : ''}`}
+                        placeholder="$ 0"
+                        inputMode="numeric"
+                        value={miles(form.prima_neta)}
+                        onChange={(e) => cambiar('prima_neta', soloDigitos(e.target.value))}
+                        data-testid="campo-prima_neta"
+                      />
+                    </Campo>
+                    <Campo id="valor_asegurado" label="Valor asegurado" error={errores.valor_asegurado}>
+                      <input
+                        id="valor_asegurado"
+                        className="inp money"
+                        placeholder="$ 0"
+                        inputMode="numeric"
+                        value={miles(form.valor_asegurado)}
+                        onChange={(e) => cambiar('valor_asegurado', soloDigitos(e.target.value))}
+                        data-testid="campo-valor_asegurado"
+                      />
+                    </Campo>
+                    <Campo id="gastos_expedicion" label="Gastos de expedición" error={errores.gastos_expedicion}>
+                      <input
+                        id="gastos_expedicion"
+                        className="inp money"
+                        placeholder={liquidacion ? miles(decimalDe(liquidacion.gastos_expedicion)) : '$ 0'}
+                        inputMode="numeric"
+                        value={miles(ajuste('gastos_expedicion', decimalDe(liquidacion?.gastos_expedicion)))}
+                        onChange={(e) => cambiar('gastos_expedicion', soloDigitos(e.target.value))}
+                        data-testid="campo-gastos_expedicion"
+                      />
+                    </Campo>
+                    <Campo id="pct_iva" label="% IVA" error={errores.pct_iva}>
+                      <input
+                        id="pct_iva"
+                        className={`inp${errores.pct_iva ? ' err' : ''}`}
+                        value={ajuste('pct_iva', decimalDe(liquidacion?.pct_iva))}
+                        onChange={(e) => cambiar('pct_iva', e.target.value)}
+                        disabled={ivaBloqueado}
+                        title={ivaBloqueado ? 'El ramo no aplica IVA' : undefined}
+                        data-testid="campo-pct_iva"
+                      />
+                    </Campo>
                     {/* HU-020 RN-2: el porcentaje de comisión sólo para quien puede verlo. */}
                     {veComisiones && (
                       <div className="field" data-testid="poliza-campo-comision">
-                        <label className="lbl">% Comisión</label>
-                        <input className="inp" defaultValue="20.00" />
+                        <label className="lbl" htmlFor="pct_comision">% Comisión</label>
+                        <input
+                          id="pct_comision"
+                          className={`inp${errores.pct_comision ? ' err' : ''}`}
+                          value={ajuste('pct_comision', decimalDe(liquidacion?.pct_comision))}
+                          onChange={(e) => cambiar('pct_comision', e.target.value)}
+                          data-testid="campo-pct_comision"
+                        />
+                        {errores.pct_comision && <span className="hint err" role="alert">{errores.pct_comision}</span>}
                       </div>
                     )}
                   </div>
                   <div className="c2-tot">
                     <span className="tl">Total estimado (IVA incluido)</span>
-                    <span className="tv">{sPrima}</span>
+                    <span className="tv money" data-testid="total-estimado" aria-busy={calculando || undefined}>
+                      {pesos(liquidacion?.total_pagar)}
+                    </span>
                   </div>
+                  {liquidacion !== null && (
+                    <div className="hint" style={{ marginTop: 8 }} data-testid="total-detalle">
+                      Prima neta {pesos(liquidacion.prima_neta)} · IVA ({porcentaje(liquidacion.pct_iva)}) {pesos(liquidacion.valor_iva)} · Gastos {pesos(liquidacion.gastos_expedicion)}
+                      {veComisiones && liquidacion.valor_comision !== null && <> · Comisión {pesos(liquidacion.valor_comision)}</>}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -259,31 +711,63 @@ export default function PolizaCreatePage() {
                   <h2 className="form-h">Vendedor y resumen</h2>
                   <p className="form-hd">Asigna el asesor y revisa antes de guardar.</p>
                   <div className="fgrid" style={{ marginBottom: 22 }}>
-                    <div className="field">
-                      <label className="lbl">Asesor asignado <span className="req">*</span></label>
-                      <select className="inp">
-                        {asesores.map((a) => <option key={a}>{a}</option>)}
+                    <Campo id="asesor" label="Asesor asignado" requerido error={errores.asesor_id} testError="asesor_id">
+                      <select
+                        id="asesor"
+                        className={`inp${errores.asesor_id ? ' err' : ''}`}
+                        value={form.asesor_id ?? ''}
+                        onChange={(e) => cambiar('asesor_id', e.target.value === '' ? null : Number(e.target.value))}
+                        disabled={(asesores.datos ?? []).length <= 1}
+                        data-testid="campo-asesor_id"
+                      >
+                        {(asesores.datos ?? []).map((a) => (
+                          <option key={a.id} value={a.id}>{a.nombre}{a.sede ? ` · ${a.sede}` : ''}</option>
+                        ))}
                       </select>
-                    </div>
-                    <div className="field">
-                      <label className="lbl">Fecha de expedición</label>
-                      <input className="inp" type="date" />
-                    </div>
+                    </Campo>
+                    <Campo id="fecha_expedicion" label="Fecha de expedición" error={errores.fecha_expedicion}>
+                      <input
+                        id="fecha_expedicion"
+                        className={`inp${errores.fecha_expedicion ? ' err' : ''}`}
+                        type="date"
+                        value={form.fecha_expedicion}
+                        onChange={(e) => cambiar('fecha_expedicion', e.target.value)}
+                        data-testid="campo-fecha_expedicion"
+                      />
+                    </Campo>
                   </div>
-                  <div className="sum">
-                    <div className="sum-row"><span className="sum-l">Tipo de póliza</span><b>{tipo}</b></div>
-                    <div className="sum-row"><span className="sum-l">Prima neta</span><b>{sPrima}</b></div>
-                    <div className="sum-row"><span className="sum-l">IVA (19%)</span><b>Autocalculado</b></div>
-                    {veComisiones && (
-                      <div className="sum-row"><span className="sum-l">Comisión agencia (20%)</span><b>Autocalculado</b></div>
+                  <div className="sum" data-testid="resumen">
+                    <Fila etiqueta="Tipo de póliza" dato="tipo">{form.tipo}</Fila>
+                    <Fila etiqueta="Número" dato="numero">{form.numero}</Fila>
+                    <Fila etiqueta="Cliente" dato="cliente">{form.cliente_nombre}</Fila>
+                    <Fila etiqueta="Aseguradora" dato="aseguradora">{aseguradoraElegida?.nombre ?? ''}</Fila>
+                    <Fila etiqueta="Ramo" dato="ramo">{ramoElegido ? `${ramoElegido.ramo_principal} · ${ramoElegido.subramo}` : ''}</Fila>
+                    <Fila etiqueta="Vigencia" dato="vigencia">
+                      {form.fecha_inicio && form.fecha_fin ? `${fechaDeDia(form.fecha_inicio)} – ${fechaDeDia(form.fecha_fin)}` : ''}
+                    </Fila>
+                    <Fila etiqueta="Prima neta" dato="prima-neta">{pesos(liquidacion?.prima_neta ?? form.prima_neta)}</Fila>
+                    <Fila etiqueta={`IVA (${porcentaje(liquidacion?.pct_iva ?? '0')})`} dato="iva">{pesos(liquidacion?.valor_iva)}</Fila>
+                    <Fila etiqueta="Gastos de expedición" dato="gastos">{pesos(liquidacion?.gastos_expedicion)}</Fila>
+                    {veComisiones && liquidacion?.valor_comision != null && (
+                      <Fila etiqueta={`Comisión agencia (${porcentaje(liquidacion.pct_comision ?? '0')})`} dato="comision">
+                        {pesos(liquidacion.valor_comision)}
+                      </Fila>
                     )}
+                    <Fila etiqueta="Total a pagar" dato="total">{pesos(liquidacion?.total_pagar)}</Fila>
+                    <Fila etiqueta="Asesor" dato="asesor">{asesorElegido?.nombre ?? ''}</Fila>
                   </div>
                 </>
               )}
 
+              {errorGeneral && (
+                <div className="hint err" role="alert" style={{ marginTop: 14 }} data-testid="poliza-error-general">
+                  {errorGeneral}
+                </div>
+              )}
+
               <div className="form-foot">
                 {step > 1 ? (
-                  <button className="btn" onClick={() => setStep((s) => Math.max(1, s - 1))} type="button">
+                  <button className="btn" onClick={() => setStep((s) => Math.max(1, s - 1))} type="button" data-testid="btn-anterior">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M19 12H5M12 19l-7-7 7-7" />
                     </svg>
@@ -291,18 +775,18 @@ export default function PolizaCreatePage() {
                   </button>
                 ) : <span />}
                 {step < 4 ? (
-                  <button className="btn btn-pri" onClick={() => setStep((s) => Math.min(4, s + 1))} type="button">
+                  <button className="btn btn-pri" onClick={siguiente} type="button" disabled={validando} data-testid="btn-siguiente">
                     Siguiente sección
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M5 12h14M12 5l7 7-7 7" />
                     </svg>
                   </button>
                 ) : (
-                  <button className="btn btn-pri" onClick={submit} type="button">
+                  <button className="btn btn-pri" onClick={confirmar} type="button" disabled={enviando} data-testid="btn-confirmar-poliza">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M20 6L9 17l-5-5" />
                     </svg>
-                    Crear póliza
+                    {enviando ? 'Creando…' : 'Crear póliza'}
                   </button>
                 )}
               </div>
@@ -311,5 +795,116 @@ export default function PolizaCreatePage() {
         </div>
       </div>
     </>
+  );
+}
+
+function Campo({
+  id,
+  label,
+  requerido,
+  error,
+  testError,
+  children,
+}: {
+  id: string;
+  label: string;
+  requerido?: boolean;
+  error?: string;
+  /** Nombre del campo en el `data-testid` del error (por defecto, `id`). */
+  testError?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="field">
+      <label className="lbl" htmlFor={id}>
+        {label} {requerido && <span className="req">*</span>}
+      </label>
+      {children}
+      {error && (
+        <span className="hint err" role="alert" data-testid={`error-${testError ?? id}`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Fila({ etiqueta, dato, children }: { etiqueta: string; dato: string; children: ReactNode }) {
+  return (
+    <div className="sum-row">
+      <span className="sum-l">{etiqueta}</span>
+      <b data-testid={`resumen-${dato}`}>{children}</b>
+    </div>
+  );
+}
+
+/** Buscador de clientes activos (RN-3) sobre `GET /api/clientes?q=`. */
+function BuscadorCliente({
+  valor,
+  seleccionado,
+  error,
+  onElegir,
+  onEscribir,
+}: {
+  valor: string;
+  seleccionado: boolean;
+  error: boolean;
+  onElegir: (id: number, nombre: string) => void;
+  onEscribir: (texto: string) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const termino = valor.trim();
+  const buscar = abierto && !seleccionado && termino.length >= 2;
+  // Se busca 250 ms después de la última tecla.
+  const [debounced, setDebounced] = useState(termino);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebounced(termino), 250);
+    return () => window.clearTimeout(t);
+  }, [termino]);
+  const resultados = useConsulta((signal) => listarClientes({ q: debounced }, signal), [debounced], {
+    activa: buscar && debounced.length >= 2,
+  });
+  const opciones = (resultados.datos?.resultados ?? []).filter((c) => c.estado !== 'Inactivo').slice(0, 8);
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        id="cliente"
+        className={`inp${error ? ' err' : ''}`}
+        placeholder="Buscar cliente…"
+        value={valor}
+        autoComplete="off"
+        onChange={(e) => {
+          onEscribir(e.target.value);
+          setAbierto(true);
+        }}
+        onFocus={() => setAbierto(true)}
+        data-testid="campo-cliente_id"
+        aria-autocomplete="list"
+      />
+      {buscar && opciones.length > 0 && (
+        <div className="card" role="listbox" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: '100%', marginTop: 4, padding: 6, maxHeight: 280, overflowY: 'auto' }}>
+          {opciones.map((c) => (
+            <div
+              key={c.id}
+              className="ctype"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onElegir(c.id, c.nombre);
+                setAbierto(false);
+              }}
+              data-testid="cliente-opcion"
+            >
+              <div>
+                <div className="ctype-t">{c.nombre}</div>
+                <div className="ctype-d">{c.tipo_documento} {c.documento} · {c.estado}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

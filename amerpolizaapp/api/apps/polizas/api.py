@@ -6,19 +6,24 @@ por sede lo aplica `services.polizas_visibles` (design D4).
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """
 
-from ninja import Query, Router, Schema
+from ninja import Query, Router, Schema, Status
 
 from apps.clientes.schemas import EventoOut
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import services
+from . import emision, services
 from .schemas import (
+    AsesorOut,
+    BorradorIn,
+    BorradorOut,
     ConteosOut,
     EstadoFiltro,
     LiquidacionCalculadaOut,
     LiquidarIn,
+    NumeroDisponibleOut,
     PolizaDetalleOut,
+    PolizaIn,
     PolizaPaginaOut,
 )
 
@@ -53,6 +58,75 @@ def listar(request, filtros: Query[ListadoIn]):
 def resumen(request, filtros: Query[FiltrosIn]):
     """Contadores de los chips con los filtros salvo el estado."""
     return services.resumen(request.auth, services.Filtros(**filtros.dict()))
+
+
+# --- HU-014: emisión -----------------------------------------------------------------------
+
+ERRORES_ESCRITURA = {**ERRORES_LECTURA, 409: ErrorOut}
+
+
+@router.post("", response={201: PolizaDetalleOut, **ERRORES_ESCRITURA}, summary="Emitir una póliza")
+@requiere_permiso("polizas.crear")
+def crear(request, data: PolizaIn):
+    """Crea la póliza en estado Vigente con su liquidación (HU-014 D3).
+
+    Obligatorios por tipo y vigencia → 422; número repetido en la aseguradora → 409
+    `numero_duplicado`; el Asesor que asigna a otro asesor → 403.
+    """
+    poliza = emision.crear_poliza(request.auth, data.dict(), request)
+    return Status(201, services.detalle(request.auth, poliza.pk))
+
+
+class ValidarNumeroIn(Schema):
+    num: str = ""
+    aseguradora: int | None = None
+
+
+@router.get(
+    "/validar-numero",
+    response={200: NumeroDisponibleOut, **ERRORES_LECTURA},
+    summary="¿Está libre el número en la aseguradora?",
+)
+@requiere_permiso("polizas.crear")
+def validar_numero(request, filtros: Query[ValidarNumeroIn]):
+    return emision.validar_numero(filtros.num, filtros.aseguradora)
+
+
+@router.get(
+    "/asesores",
+    response={200: list[AsesorOut], **ERRORES_LECTURA},
+    summary="Vendedores que el usuario puede asignar",
+)
+@requiere_permiso("polizas.crear")
+def asesores(request):
+    """El Administrador ve todos los vendedores activos; el Asesor, sólo a sí mismo (D1)."""
+    return list(emision.asesores_asignables(request.auth))
+
+
+@router.get(
+    "/borrador", response={200: BorradorOut, **ERRORES_LECTURA}, summary="Mi borrador de póliza"
+)
+@requiere_permiso("polizas.crear")
+def obtener_borrador(request):
+    """El borrador del usuario (privado) o 404 si no tiene (CA-8)."""
+    return emision.obtener_borrador(request.auth)
+
+
+@router.post(
+    "/borrador", response={200: BorradorOut, **ERRORES_LECTURA}, summary="Guardar mi borrador"
+)
+@requiere_permiso("polizas.crear")
+def guardar_borrador(request, data: BorradorIn):
+    return emision.guardar_borrador(request.auth, data.datos, data.paso)
+
+
+@router.delete(
+    "/borrador", response={204: None, **ERRORES_LECTURA}, summary="Descartar mi borrador"
+)
+@requiere_permiso("polizas.crear")
+def descartar_borrador(request):
+    emision.descartar_borrador(request.auth)
+    return Status(204, None)
 
 
 # --- HU-015: liquidación -------------------------------------------------------------------

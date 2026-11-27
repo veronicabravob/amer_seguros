@@ -66,7 +66,7 @@ export type PolizaNueva = {
 };
 
 /**
- * Registra una póliza directamente en la base E2E (todavía no hay pantalla de alta: HU-014) y
+ * Registra una póliza directamente en la base E2E (sin pasar por el asistente de HU-014) y
  * devuelve su id. Pasa por `services.registrar_alta`, así que aplica las mismas reglas.
  */
 export function crearPolizaEnBase(p: PolizaNueva): number {
