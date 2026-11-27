@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api/clientes';
-import { ConSesion, usuarioDePrueba } from '../../test/sesion';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
 import ClientesListPage from './ClientesListPage';
 
 vi.mock('../../api/clientes', async (importOriginal) => ({
