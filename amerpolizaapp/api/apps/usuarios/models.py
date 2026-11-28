@@ -76,6 +76,10 @@ class UsuarioManager(models.Manager):
             raise ValueError("Un superusuario debe tener is_staff e is_superuser en True.")
         return self._crear(correo, password, **extra)
 
+    def get_by_natural_key(self, correo):
+        """Lo usan `createsuperuser` y los backends de autenticación de Django."""
+        return self.get(correo=normalizar_correo(correo))
+
     def por_correo(self, correo):
         """Busca por correo normalizado; devuelve None si no existe."""
         return self.filter(correo=normalizar_correo(correo)).first()
