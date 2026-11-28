@@ -9,3 +9,15 @@ dist/
 *.sqlite3
 .DS_Store
 Thumbs.db
+
+# Exportaciones del sistema anterior (datos personales reales de clientes): nunca se suben.
+# Van ancladas a la raíz del repositorio, donde se dejan para importarlas con
+# `manage.py importar_excel` (ver amerpolizaapp/api/apps/importacion).
+/*.xlsx
+/*.xlsm
+/*.xls
+/*.csv
+# Archivos de bloqueo que deja Excel al abrirlas.
+~$*
+# Reportes de la importación (traen valores de las celdas con incidencia), en cualquier carpeta.
+reporte-importacion*

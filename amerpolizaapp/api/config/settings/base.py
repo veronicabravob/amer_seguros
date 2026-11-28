@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "apps.exportaciones",
     "apps.notificaciones",
     "apps.comisiones",
+    "apps.importacion",
 ]
 
 MIDDLEWARE = [
