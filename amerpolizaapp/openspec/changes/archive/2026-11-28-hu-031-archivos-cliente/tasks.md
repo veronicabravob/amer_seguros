@@ -8,11 +8,11 @@
 
 ## 2. Frontend
 
-- [ ] 2.1 Extraer `ArchivosAdjuntos` de la pestaña Archivos de la póliza (D7)
-- [ ] 2.2 Sección "Archivos del cliente" en la ficha con contador, tipo de documento y permisos por `usePuede()`; verificar con Vitest
+- [x] 2.1 Extraer `ArchivosAdjuntos` de la pestaña Archivos de la póliza (D7)
+- [x] 2.2 Sección "Archivos del cliente" en la ficha con contador, tipo de documento y permisos por `usePuede()`; verificar con Vitest
 
 ## 3. Cierre
 
-- [ ] 3.1 `e2e/specs/hu-031-archivos-cliente.spec.ts` con un `test()` por Scenario
-- [ ] 3.2 Gate completo
-- [ ] 3.3 Archivar el cambio y fusionar las specs
+- [x] 3.1 `e2e/specs/hu-031-archivos-cliente.spec.ts` con un `test()` por Scenario
+- [x] 3.2 Gate completo
+- [x] 3.3 Archivar el cambio y fusionar las specs

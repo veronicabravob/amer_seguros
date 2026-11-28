@@ -26,7 +26,8 @@ describe('archivos del cliente', () => {
     expect(cuerpo.get('archivo')).toBeInstanceOf(File);
     expect(cuerpo.get('tipo_documento')).toBe('rut');
     // El navegador pone el Content-Type multipart con su límite.
-    expect((opciones?.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    const encabezados = (opciones?.headers ?? {}) as Record<string, string>;
+    expect(encabezados['Content-Type']).toBeUndefined();
   });
 
   it('CA-6 · sin tipo no manda el campo', async () => {
