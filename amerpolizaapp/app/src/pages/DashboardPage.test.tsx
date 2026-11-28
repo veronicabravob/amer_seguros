@@ -230,8 +230,8 @@ describe('HU-022 · bandeja "Requiere tu atención"', () => {
     expect(tipos.map((t) => t.className)).toEqual(['att-type red', 'att-type amb', 'att-type teal']);
   });
 
-  it('CA-3 "Renovar" abre la póliza; "Contactar" el cliente; "Gestionar" la póliza', async () => {
-    expect(api.destinoDeAccion(elemento())).toBe('/polizas/7');
+  it('CA-3 "Renovar" abre la renovación; "Contactar" el cliente; "Gestionar" la póliza', async () => {
+    expect(api.destinoDeAccion(elemento())).toBe('/polizas/7/renovar');
     expect(api.destinoDeAccion(elemento({ accion: 'contactar' }))).toBe('/clientes/3');
     expect(api.destinoDeAccion(elemento({ accion: 'gestionar' }))).toBe('/polizas/7');
     expect(api.destinoDeAccion(elemento({ accion: 'recordar' }))).toBe('/polizas/7');
@@ -239,7 +239,7 @@ describe('HU-022 · bandeja "Requiere tu atención"', () => {
     vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()]));
     montar();
     await userEvent.click(await screen.findByRole('button', { name: 'Renovar' }));
-    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/7');
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/7/renovar');
   });
 
   it('CA-4 sin pendientes muestra "No tienes pendientes por ahora"', async () => {

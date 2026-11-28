@@ -66,11 +66,11 @@ export function obtenerAtencion(signal?: AbortSignal): Promise<Atencion> {
 }
 
 /**
- * HU-022 CA-3: a dónde lleva "Renovar". Punto de extensión: hasta que HU-016 (E6) publique el
- * asistente de renovación precargado, abre el detalle de la póliza, donde está su botón "Renovar".
+ * HU-022 CA-3: a dónde lleva "Renovar": el asistente de renovación precargado de HU-016. Si la
+ * póliza ya no se puede renovar, esa pantalla lo dice y ofrece volver al detalle.
  */
 export function rutaRenovacion(polizaId: number): string {
-  return `/polizas/${polizaId}`;
+  return `/polizas/${polizaId}/renovar`;
 }
 
 /** Pantalla que resuelve cada fila: renovar, la ficha del cliente o la póliza. */

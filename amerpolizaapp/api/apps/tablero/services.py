@@ -246,7 +246,12 @@ def _elemento(usuario, poliza: Poliza, tipo: str, dia: date) -> dict:
 
 
 def renovaciones_en_curso(polizas: QuerySet) -> QuerySet:
-    """Punto de extensión (HU-016): renovaciones iniciadas y sin emitir. Hoy no existen."""
+    """Punto de extensión (HU-016): renovaciones iniciadas y sin emitir.
+
+    Siguen sin existir: la renovación de HU-016 emite la póliza nueva y cierra la de origen en una
+    sola operación (`polizas.renovacion.renovar`), sin estado intermedio. Si algún día la renovación
+    guarda borradores enlazados a su origen, aquí se filtran las pólizas con borrador abierto.
+    """
     return polizas.none()
 
 

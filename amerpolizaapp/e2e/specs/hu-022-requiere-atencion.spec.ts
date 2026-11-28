@@ -79,9 +79,9 @@ test.describe('Requirement · Acción directa', () => {
     await entrarCon(page, asesor);
     const fila = page.getByTestId('atencion-fila').filter({ hasText: poliza.numero });
     await fila.getByRole('button', { name: 'Renovar' }).click();
-    await expect(page).toHaveURL(new RegExp(`/polizas/${poliza.id}$`));
-    await expect(page.getByTestId('poliza-numero')).toHaveText(poliza.numero);
-    await expect(page.getByTestId('btn-renovar-poliza')).toBeVisible();
+    // HU-016: lleva al asistente de renovación precargado con la póliza de origen.
+    await expect(page).toHaveURL(new RegExp(`/polizas/${poliza.id}/renovar$`));
+    await expect(page.getByTestId('renovacion-origen')).toContainText(poliza.numero);
     await page.screenshot({ path: testInfo.outputPath('hu-022-ca3-renovar.png') });
 
     // RN-3: renovada, sale de la bandeja.

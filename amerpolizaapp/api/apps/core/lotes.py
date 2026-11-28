@@ -19,10 +19,13 @@ Cada app registra sus acciones desde su `AppConfig.ready()`::
 `ejecutar` lanza `ReglaDeNegocio` (o `ValidationError`) con un mensaje legible cuando el registro
 no puede procesarse; ese mensaje es el motivo que ve el usuario.
 
-Punto de extensión HU-016 (renovación masiva, E6): cuando exista el servicio de renovación se
-registra aquí una `AccionMasiva("polizas", "renovar", permiso="polizas.editar", …)` cuyo
-`ejecutar` verifique `exigir_edicion` por póliza; la interfaz ofrece el botón en cuanto el
-perfil tenga el permiso y la acción esté en `ACCIONES_POLIZAS` del frontend.
+Punto de extensión HU-016 (renovación masiva): el servicio ya existe
+(`polizas.renovacion.renovar`) pero **no** se registra como acción masiva, porque cada renovación
+exige el número de la póliza nueva que expide la aseguradora (y suele traer prima y valor
+asegurado nuevos): no hay datos que aplicar igual a todo el lote. Cuando el producto defina de
+dónde salen esos datos por póliza, se registra una `AccionMasiva("polizas", "renovar",
+permiso="polizas.editar", …)` cuyo `ejecutar` llame a `renovacion.renovar` (que ya verifica
+`exigir_edicion`) y se agrega a `ACCIONES_POLIZAS` del frontend.
 """
 
 import logging
