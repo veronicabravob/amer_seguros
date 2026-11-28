@@ -34,7 +34,16 @@ import {
  * Acciones por lote de la barra (HU-024 D6): cada una exige su permiso de la matriz y se
  * registra en el backend (`apps/core/lotes.py`). Punto de extensión: "Renovar" (HU-016, E6).
  */
-const ACCIONES_POLIZAS: (AccionDeLote & { permiso: Accion })[] = [];
+const ACCIONES_POLIZAS: (AccionDeLote & { permiso: Accion })[] = [
+  {
+    // HU-026 (design D8): el aviso de vencimiento por correo, a pedido del asesor.
+    clave: 'enviar_aviso',
+    etiqueta: 'Enviar aviso de vencimiento',
+    permiso: 'notificaciones.enviar',
+    descripcion:
+      'Se enviará por correo al tomador de cada póliza. No lo reciben los clientes sin autorización de datos, con el aviso desactivado o sin correo.',
+  },
+];
 
 const CHIPS: { key: ChipPoliza; label: string }[] = [
   { key: 'todas', label: 'Todas' },

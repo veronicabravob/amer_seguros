@@ -18,6 +18,8 @@ export type Accion =
   | 'cobros.ver'
   | 'cobros.registrar'
   | 'comisiones.ver'
+  | 'notificaciones.enviar'
+  | 'notificaciones.procesar'
   | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios'}.${'ver' | 'gestionar'}`;
 
 export type UsuarioSesion = {

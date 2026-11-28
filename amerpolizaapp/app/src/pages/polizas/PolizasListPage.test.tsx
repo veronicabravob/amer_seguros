@@ -478,3 +478,26 @@ describe('HU-025 · exportar desde el listado de pólizas', () => {
     expect(screen.getByTestId('exportar-aviso')).toHaveTextContent('No hay registros para exportar');
   });
 });
+
+describe('HU-026 · "Enviar aviso de vencimiento" en la barra', () => {
+  it('el asesor la ve y pide confirmación con el número de pólizas', async () => {
+    const u = userEvent.setup();
+    montar('Asesor comercial');
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    await u.click(casillas[0]);
+    await u.click(casillas[1]);
+    await u.click(screen.getByTestId('bulk-accion-enviar_aviso'));
+    expect(screen.getByTestId('confirmar-lote-texto')).toHaveTextContent(
+      'Se aplicará «Enviar aviso de vencimiento» a 2 pólizas.',
+    );
+    expect(screen.getByTestId('confirmar-lote-texto')).toHaveTextContent('sin autorización de datos');
+  });
+
+  it.each(['Cobros', 'Recepción'])('%s no la ve (HU-024 RN-2)', async (rol) => {
+    const u = userEvent.setup();
+    montar(rol);
+    await u.click((await screen.findAllByTestId('poliza-casilla'))[0]);
+    expect(screen.getByTestId('bulkbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-accion-enviar_aviso')).not.toBeInTheDocument();
+  });
+});
