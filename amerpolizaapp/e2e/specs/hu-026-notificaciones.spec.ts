@@ -84,13 +84,14 @@ test.describe('Requirement · Fallo de envío', () => {
   test('@regresion CA-4 · correo inválido o servicio caído', async ({ page }, testInfo) => {
     await entrarComo(page, 'asesor');
     const cliente = await clienteNotificable(page);
-    fijarCorreoDelCliente(cliente.id, 'correo-sin-arroba');
     const poliza = crearPolizaEnBase({
       numero: numeroUnico('FALLA'),
       clienteId: cliente.id,
       fin: 15,
       correoAsesor: 'carlos.rincon@amerseguros.com',
     });
+    // Después de emitir: la emisión valida al cliente y rechazaría un correo inválido.
+    fijarCorreoDelCliente(cliente.id, 'correo-sin-arroba');
 
     expect(correrAvisos(cliente.id)).toContain('1 fallidos');
 

@@ -43,7 +43,8 @@ export function correrAvisos(clienteId: number, extra: string[] = []): string {
   return execFileSync(
     'uv',
     ['run', 'python', 'manage.py', 'enviar_avisos', `--cliente=${clienteId}`, ...extra],
-    { cwd: API, encoding: 'utf-8', env: { ...process.env, AMER_DB: 'e2e' } },
+    // UTF-8: en Windows la consola de Python usa otra página de códigos y dañaría las tildes.
+    { cwd: API, encoding: 'utf-8', env: { ...process.env, AMER_DB: 'e2e', PYTHONIOENCODING: 'utf-8' } },
   );
 }
 
