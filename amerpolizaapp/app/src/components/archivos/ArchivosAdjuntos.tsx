@@ -5,7 +5,7 @@
  * dónde salen los datos lo decide `fuente`.
  */
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { haceCuanto } from '../../api/clientes';
 import { FORMATOS_ARCHIVO, tamanoLegible, TAMANO_MAXIMO_ARCHIVO, validarArchivo } from '../../api/expediente';
 import { useConsulta } from '../../api/useConsulta';
@@ -31,6 +31,14 @@ export type FuenteAdjuntos<A extends Adjunto> = {
   eliminar: (archivo: A) => Promise<void>;
   urlDescarga: (archivo: A) => string;
 };
+
+/** Etiqueta y color del icono según el formato del archivo. */
+function formatoDe(a: Adjunto): { etiqueta: string; clase: string } {
+  const ext = a.nombre.split('.').pop()?.toUpperCase() ?? '';
+  if (a.tipo_contenido === 'application/pdf' || ext === 'PDF') return { etiqueta: 'PDF', clase: 'pdf' };
+  if (a.tipo_contenido.startsWith('image/')) return { etiqueta: ext === 'JPEG' ? 'JPG' : ext || 'IMG', clase: 'img' };
+  return { etiqueta: ext.slice(0, 4) || 'DOC', clase: '' };
+}
 
 export type OpcionTipo = { valor: string; etiqueta: string };
 
@@ -69,6 +77,7 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
   const [tipo, setTipo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [subiendo, setSubiendo] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false);
   const [porEliminar, setPorEliminar] = useState<A | null>(null);
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
 
@@ -122,11 +131,58 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
     );
   }
 
+  function soltar(ev: DragEvent<HTMLDivElement>) {
+    ev.preventDefault();
+    setArrastrando(false);
+    if (!subiendo) cargar(ev.dataTransfer.files?.[0]);
+  }
+
   return (
     <div className="card" data-testid={testId}>
-      <EncabezadoPestana titulo={encabezado}>
-        {puedeEditar && (
-          <>
+      <EncabezadoPestana titulo={encabezado} />
+      {puedeEditar && (
+        <div
+          className={`upz${arrastrando ? ' on' : ''}${subiendo ? ' busy' : ''}`}
+          onDragOver={(ev) => {
+            ev.preventDefault();
+            if (!arrastrando) setArrastrando(true);
+          }}
+          onDragLeave={() => setArrastrando(false)}
+          onDrop={soltar}
+          data-testid="archivo-zona"
+        >
+          <div className="upz-ic">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+            </svg>
+          </div>
+          <div className="upz-txt">
+            <div className="upz-tt">
+              {subiendo ? (
+                'Cargando archivo…'
+              ) : (
+                <>
+                  Arrastra un archivo aquí o{' '}
+                  <button className="upz-link" type="button" onClick={() => entrada.current?.click()}>
+                    selecciónalo
+                  </button>
+                </>
+              )}
+            </div>
+            <p className="hint" id={`${testId}-formatos`} style={{ marginTop: 3 }}>
+              {FORMATOS_ARCHIVO.texto} · máximo {tamanoLegible(TAMANO_MAXIMO_ARCHIVO)} por archivo
+            </p>
+          </div>
+          <input
+            ref={entrada}
+            type="file"
+            accept={FORMATOS_ARCHIVO.accept}
+            onChange={(ev) => cargar(ev.target.files?.[0])}
+            style={{ display: 'none' }}
+            aria-label="Archivo a cargar"
+            data-testid="archivo-carga"
+          />
+          <div className="upz-acc">
             {conTipo && (
               <select
                 className="sel"
@@ -144,15 +200,6 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
                 ))}
               </select>
             )}
-            <input
-              ref={entrada}
-              type="file"
-              accept={FORMATOS_ARCHIVO.accept}
-              onChange={(ev) => cargar(ev.target.files?.[0])}
-              style={{ display: 'none' }}
-              aria-label="Archivo a cargar"
-              data-testid="archivo-carga"
-            />
             <button
               className="btn btn-pri btn-sm"
               type="button"
@@ -163,16 +210,11 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
             >
               {subiendo ? 'Cargando…' : 'Cargar archivo'}
             </button>
-          </>
-        )}
-      </EncabezadoPestana>
-      {puedeEditar && (
-        <p className="hint" id={`${testId}-formatos`} style={{ margin: '10px 18px 0' }}>
-          {FORMATOS_ARCHIVO.texto} · máximo {tamanoLegible(TAMANO_MAXIMO_ARCHIVO)} por archivo
-        </p>
+          </div>
+        </div>
       )}
       {error !== null && (
-        <div style={{ margin: '10px 18px 0' }}>
+        <div className="upz-err">
           <AvisoError mensaje={error} testid="archivo-error" />
         </div>
       )}
@@ -181,63 +223,92 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
       ) : archivos.datos === null ? (
         <div className="empty">Cargando archivos…</div>
       ) : archivos.datos.length === 0 ? (
-        <div className="empty" data-testid="archivos-vacio">{vacio}</div>
+        <div className="fempty" data-testid="archivos-vacio">
+          <div className="upz-ic">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+              <path d="M14 3v6h6" />
+            </svg>
+          </div>
+          {vacio}
+        </div>
       ) : (
-        <div className="tblwrap">
+        <div className="tblwrap" style={{ marginTop: puedeEditar ? 12 : 0 }}>
           <table className="tbl">
             <thead>
               <tr>
-                <th>Nombre</th>
+                <th>Archivo</th>
                 {conTipo && <th>Tipo</th>}
-                <th>Tamaño</th>
                 <th>Subido por</th>
                 <th>Fecha</th>
                 <th aria-label="Acciones" />
               </tr>
             </thead>
             <tbody>
-              {archivos.datos.map((a) => (
-                <tr key={a.id} className="prow" data-testid="archivo-fila">
-                  <td style={{ fontWeight: 600 }} data-testid="archivo-nombre">{a.nombre}</td>
-                  {conTipo && <td data-testid="archivo-tipo-documento">{a.tipo_documento_texto ?? '—'}</td>}
-                  <td data-testid="archivo-tamano">{tamanoLegible(a.tamano)}</td>
-                  <td data-testid="archivo-autor">{a.subido_por ?? '—'}</td>
-                  <td data-testid="archivo-fecha">{haceCuanto(a.subido_en)}</td>
-                  <td>
-                    <div className="rowact" style={{ opacity: 1 }}>
-                      <a
-                        className="actbtn"
-                        href={fuente.urlDescarga(a)}
-                        download={a.nombre}
-                        aria-label={`Descargar ${a.nombre}`}
-                        title="Descargar"
-                        data-testid="archivo-descargar"
-                      >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
-                        </svg>
-                      </a>
-                      {puedeEditar && (
-                        <button
+              {archivos.datos.map((a) => {
+                const formato = formatoDe(a);
+                return (
+                  <tr key={a.id} data-testid="archivo-fila">
+                    <td>
+                      <div className="fnm">
+                        <span className={`fic ${formato.clase}`} aria-hidden="true">
+                          {formato.etiqueta}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="fnm-t" title={a.nombre} data-testid="archivo-nombre">
+                            {a.nombre}
+                          </div>
+                          <div className="fnm-s" data-testid="archivo-tamano">
+                            {tamanoLegible(a.tamano)}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    {conTipo && (
+                      <td data-testid="archivo-tipo-documento">
+                        {a.tipo_documento_texto ? <span className="ftag">{a.tipo_documento_texto}</span> : '—'}
+                      </td>
+                    )}
+                    <td data-testid="archivo-autor">{a.subido_por ?? '—'}</td>
+                    <td data-testid="archivo-fecha" style={{ color: 'var(--ink2)' }}>
+                      {haceCuanto(a.subido_en)}
+                    </td>
+                    <td>
+                      <div className="rowact" style={{ opacity: 1 }}>
+                        <a
                           className="actbtn"
-                          type="button"
-                          aria-label={`Eliminar ${a.nombre}`}
-                          title="Eliminar"
-                          onClick={() => {
-                            setErrorEliminar(null);
-                            setPorEliminar(a);
-                          }}
-                          data-testid="archivo-eliminar"
+                          href={fuente.urlDescarga(a)}
+                          download={a.nombre}
+                          aria-label={`Descargar ${a.nombre}`}
+                          title="Descargar"
+                          data-testid="archivo-descargar"
                         >
                           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+                            <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
                           </svg>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        </a>
+                        {puedeEditar && (
+                          <button
+                            className="actbtn del"
+                            type="button"
+                            aria-label={`Eliminar ${a.nombre}`}
+                            title="Eliminar"
+                            onClick={() => {
+                              setErrorEliminar(null);
+                              setPorEliminar(a);
+                            }}
+                            data-testid="archivo-eliminar"
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
