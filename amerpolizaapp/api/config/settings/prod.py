@@ -9,6 +9,15 @@ Variables de entorno:
   (`django.db.backends.postgresql`) hay que instalar además el controlador `psycopg[binary]`,
   que no está en `pyproject.toml` todavía.
 - `DJANGO_LOG_LEVEL` (por omisión `INFO`).
+- Correo de los avisos al cliente (HU-026): `DJANGO_EMAIL_BACKEND` (por omisión SMTP,
+  `django.core.mail.backends.smtp.EmailBackend`), `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`
+  (587), `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS` (1),
+  `DJANGO_EMAIL_USE_SSL` (0), `DJANGO_EMAIL_TIMEOUT` (segundos, 20) y
+  `DJANGO_DEFAULT_FROM_EMAIL` (remitente). Las credenciales nunca van al repositorio.
+- Avisos: `NOTIFICACIONES_VENTANAS_DIAS` (días separados por coma, por omisión `30,7`) y
+  `NOTIFICACIONES_MAX_REINTENTOS` (por omisión 3). El proceso diario es
+  `python manage.py enviar_avisos`, programado con cron o el Programador de tareas (ver el
+  comando en `apps/notificaciones/management/commands/enviar_avisos.py`).
 """
 
 import os
@@ -43,6 +52,26 @@ else:
             "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
         }
     }
+
+# --- Correo (HU-026) ---------------------------------------------------------
+EMAIL_BACKEND = os.environ.get(
+    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("DJANGO_EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.environ.get("DJANGO_EMAIL_USE_SSL", "0") == "1"
+EMAIL_TIMEOUT = int(os.environ.get("DJANGO_EMAIL_TIMEOUT", "20"))
+if os.environ.get("DJANGO_DEFAULT_FROM_EMAIL"):
+    DEFAULT_FROM_EMAIL = os.environ["DJANGO_DEFAULT_FROM_EMAIL"]
+if os.environ.get("NOTIFICACIONES_VENTANAS_DIAS"):
+    NOTIFICACIONES_VENTANAS_DIAS = tuple(
+        int(d) for d in os.environ["NOTIFICACIONES_VENTANAS_DIAS"].split(",") if d.strip()
+    )
+if os.environ.get("NOTIFICACIONES_MAX_REINTENTOS"):
+    NOTIFICACIONES_MAX_REINTENTOS = int(os.environ["NOTIFICACIONES_MAX_REINTENTOS"])
 
 # --- HTTPS y cabeceras -------------------------------------------------------
 # La SPA y el API se sirven bajo el mismo dominio (design.md D2): la cookie de sesión

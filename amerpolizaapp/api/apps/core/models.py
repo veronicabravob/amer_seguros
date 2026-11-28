@@ -59,6 +59,8 @@ class Bitacora(models.Model):
         ACCION_MASIVA = "accion_masiva", "Acción masiva"
         # HU-025 RN-3: cada exportación queda auditada.
         EXPORTAR = "exportar", "Exportar"
+        # HU-026 RN-3: aviso enviado (o no entregado) al cliente.
+        NOTIFICAR = "notificar", "Notificar"
 
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,

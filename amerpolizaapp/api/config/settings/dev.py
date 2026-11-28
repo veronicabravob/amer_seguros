@@ -18,6 +18,14 @@ if os.environ.get("AMER_VENTANA_BLOQUEO_SEGUNDOS"):
     INGRESO_DURACION_BLOQUEO = INGRESO_VENTANA_BLOQUEO
 
 DEBUG = True
+
+# HU-026: en desarrollo el correo se imprime en la terminal del API (nunca sale a un buzón real).
+# Se puede cambiar, p. ej. al de archivos, con DJANGO_EMAIL_BACKEND y EMAIL_FILE_PATH.
+EMAIL_BACKEND = os.environ.get(
+    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+)
+if os.environ.get("EMAIL_FILE_PATH"):
+    EMAIL_FILE_PATH = os.environ["EMAIL_FILE_PATH"]
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
 # En desarrollo no hay HTTPS y la SPA llega por el proxy de Vite (mismo origen).

@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "apps.polizas",
     "apps.tablero",
     "apps.exportaciones",
+    "apps.notificaciones",
 ]
 
 MIDDLEWARE = [
@@ -137,3 +138,11 @@ AGENCIA_NOMBRE = "AMER Seguros"
 # --- Exportaciones (HU-025) --------------------------------------------------------------------
 # RN-2 (design D6): por encima de este número de filas no se genera el archivo en la petición.
 EXPORTAR_LIMITE_SINCRONO = 5000
+
+# --- Notificaciones al cliente (HU-026) --------------------------------------------------------
+# Correo: cada entorno fija su backend (dev: consola, test: memoria, prod: SMTP por variables).
+DEFAULT_FROM_EMAIL = "AMER Seguros <no-responder@amerseguros.example>"
+# Días antes del fin de la póliza en que sale el aviso (design D4).
+NOTIFICACIONES_VENTANAS_DIAS = (30, 7)
+# CA-4: reintentos tras el primer fallo (4 intentos en total).
+NOTIFICACIONES_MAX_REINTENTOS = 3

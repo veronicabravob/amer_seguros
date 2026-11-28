@@ -44,6 +44,8 @@ ESPERADA = {
     "parametros.gestionar": {A: T},
     "usuarios.ver": {A: T},
     "usuarios.gestionar": {A: T},
+    "notificaciones.enviar": {A: T, S: T},
+    "notificaciones.procesar": {A: T},
 }
 
 
