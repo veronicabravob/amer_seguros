@@ -1,7 +1,7 @@
 """Endpoints de pólizas (HU-012 listado, HU-013 detalle). Montado en `/api/polizas`.
 
 Permisos de la matriz de HU-020 con `requiere_permiso`: `polizas.ver` para consultar. El alcance
-por sede lo aplica `services.polizas_visibles` (design D4).
+lo decide `services.polizas_visibles` (design D4): todo usuario ve todas las sedes.
 
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """

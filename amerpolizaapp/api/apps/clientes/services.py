@@ -429,7 +429,7 @@ def polizas_del_cliente(cliente: Cliente, usuario=None) -> list[dict]:
 
     Más recientes primero, con el contrato `PolizaClienteOut`: `prima` es la prima anual con
     IVA y `estado`, el estado de vigencia calculado hoy (HU-012 design D6). Con `usuario`, sólo
-    las que ese usuario puede abrir (alcance por sede de HU-012 D4).
+    las que ese usuario puede abrir (`polizas_visibles`, HU-012 D4: hoy todas las sedes).
     """
     from apps.polizas import services as polizas
 

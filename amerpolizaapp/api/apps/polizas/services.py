@@ -1,7 +1,7 @@
 """Lógica de negocio de las pólizas (HU-012 listado, HU-013 detalle).
 
 Toda consulta parte de `polizas_visibles(usuario)` (design D4): es el único lugar donde se decide
-qué pólizas ve cada perfil y cada sede. El estado de vigencia se calcula con
+qué pólizas ve cada perfil (hoy, todas las de todas las sedes). El estado de vigencia se calcula con
 `apps.polizas.vigencia` contra `hoy()`; para filtrar y contar en la base se traduce a rangos de
 `fecha_fin` (`_condicion_estado`).
 """
@@ -22,7 +22,6 @@ from apps.core.busqueda import normalizar
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
-from apps.usuarios.models import Usuario
 from apps.usuarios.permisos import puede
 
 from . import liquidacion, vigencia
@@ -43,17 +42,14 @@ def hoy() -> date:
 # --- alcance (D4) ---------------------------------------------------------------------------
 
 
-def ve_todas_las_sedes(usuario) -> bool:
-    """El Administrador ve todas las sedes (decisión del producto); una cuenta sin sede, también."""
-    return usuario.rol == Usuario.Rol.ADMINISTRADOR or usuario.sede_id is None
-
-
 def polizas_visibles(usuario) -> QuerySet:
-    """Pólizas que el usuario puede consultar: todas o las de su sede."""
-    polizas = Poliza.objects.all()
-    if not ve_todas_las_sedes(usuario):
-        polizas = polizas.filter(sede_id=usuario.sede_id)
-    return polizas
+    """Pólizas que el usuario puede consultar: todas, de todas las sedes.
+
+    Decisión del producto (2026-11-27): todo usuario, sea cual sea su perfil, ve las pólizas de
+    todas las sedes. Lo que cada perfil puede **editar** lo decide `puede_editar` (HU-020).
+    Se conserva como único punto de alcance por si el producto vuelve a acotarlo.
+    """
+    return Poliza.objects.all()
 
 
 def _con_relaciones(queryset: QuerySet) -> QuerySet:

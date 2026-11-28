@@ -108,7 +108,7 @@ test.describe('Requirement · Alcance del perfil Asesor comercial', () => {
     expect(lista).toContain('polizas.editar');
     expect(lista).not.toContain('configuracion.ver');
 
-    // "Sus pólizas": el asesor asignado (design.md D2), con pólizas reales de su sede (HU-013).
+    // "Sus pólizas": el asesor asignado (design.md D2), con pólizas reales (HU-013).
     const clienteId = await crearClientePorApi(page);
     const comun = { clienteId, sede: 'Tunja' };
     const propia = crearPolizaEnBase({ ...comun, numero: numeroUnico('MIA'), correoAsesor: CUENTAS.asesor.correo });

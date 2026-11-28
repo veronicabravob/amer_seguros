@@ -27,7 +27,7 @@ async function abrirDetalle(page: Page, numero: string, cuenta: 'administradora'
 
 test.describe('Requirement · Resumen de la póliza', () => {
   test('@regresion CA-1 · apertura de /polizas/{id}', async ({ page }, testInfo) => {
-    // Carlos Rincón (asesor, sede Tunja) abre una póliza de su sede.
+    // Carlos Rincón (asesor, sede Tunja) abre una póliza (todo perfil ve todas las sedes).
     await abrirDetalle(page, '100-0575-31', 'asesor');
 
     const dato = (campo: string) => page.getByTestId(`poliza-dato-${campo}`);

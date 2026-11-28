@@ -215,8 +215,8 @@ test.describe('Requirement · Resultado vacío', () => {
   });
 });
 
-test.describe('Requirement · Alcance del listado por perfil y sede', () => {
-  test('@regresion D4 · administrador y asesor de una sede', async ({ page, browser, request }) => {
+test.describe('Requirement · Alcance del listado: todas las sedes para todo perfil', () => {
+  test('@regresion D4 · administrador y asesor de una sede ven las mismas pólizas', async ({ page, browser, request }) => {
     await entrarComo(page, 'administradora');
     const admin = await listarPolizasPorApi(page, '?tam=100');
     const numerosAdmin = admin.resultados.map((p) => p.numero);
@@ -228,10 +228,10 @@ test.describe('Requirement · Alcance del listado por perfil y sede', () => {
       await entrarComo(otra, 'asesor');
       const asesor = await listarPolizasPorApi(otra, '?tam=100');
       const numerosAsesor = asesor.resultados.map((p) => p.numero);
-      // Carlos Rincón es asesor de la sede Tunja: ve sus pólizas, no las de Duitama.
-      expect(numerosAsesor).toEqual(expect.arrayContaining(['100-0575-31', 'AUT-4451-08']));
-      expect(numerosAsesor).not.toContain('994-0024-14');
-      expect(asesor.total_agencia).toBeLessThan(admin.total_agencia);
+      // Carlos Rincón es asesor de la sede Tunja y también ve las de Duitama (decisión del
+      // producto: todo perfil ve las pólizas de todas las sedes).
+      expect(numerosAsesor).toEqual(expect.arrayContaining(['100-0575-31', 'AUT-4451-08', '994-0024-14']));
+      expect(asesor.total_agencia).toBe(admin.total_agencia);
       await otra.goto('/polizas');
       await expect(filas(otra)).toHaveCount(asesor.total);
     } finally {
