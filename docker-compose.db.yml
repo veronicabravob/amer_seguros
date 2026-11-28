@@ -10,6 +10,10 @@ services:
       POSTGRES_DB: ${DJANGO_DB_NAME:-poliza_bd}
       POSTGRES_USER: ${DJANGO_DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DJANGO_DB_PASSWORD:?Set DJANGO_DB_PASSWORD in .env}
+    # Bound to the server's loopback only: reach it from pgAdmin through an SSH tunnel.
+    # Never publish it on 0.0.0.0 (it would expose PostgreSQL to the internet).
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18 images keep the cluster in a versioned subfolder of /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
