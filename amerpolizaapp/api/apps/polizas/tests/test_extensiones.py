@@ -132,7 +132,7 @@ def test_hu007_sede_con_una_poliza_mensaje_singular(usuario, crear_poliza, crear
         sedes.eliminar_sede(usuario, otra.pk)
 
 
-def test_hu010_polizas_del_cliente_segun_la_sede_del_usuario(
+def test_hu010_polizas_del_cliente_de_todas_las_sedes(
     tomador, crear_poliza, crear_sede, crear_usuario
 ):
     from apps.usuarios.models import Usuario
@@ -140,9 +140,9 @@ def test_hu010_polizas_del_cliente_segun_la_sede_del_usuario(
     tunja, duitama = crear_sede("Tunja"), crear_sede("Duitama")
     asesor = crear_usuario(correo="a.tunja@amerseguros.com", rol=Usuario.Rol.ASESOR, sede=tunja)
     de_tunja = crear_poliza(cliente=tomador, sede=tunja)
-    crear_poliza(cliente=tomador, sede=duitama)
-    assert [f["id"] for f in clientes.polizas_del_cliente(tomador, asesor)] == [de_tunja.pk]
-    # El conteo de la ficha es del cliente, no del usuario: cuenta todas.
+    de_duitama = crear_poliza(cliente=tomador, sede=duitama)
+    ids = {f["id"] for f in clientes.polizas_del_cliente(tomador, asesor)}
+    assert ids == {de_tunja.pk, de_duitama.pk}
     assert clientes.contar_polizas(tomador) == 2
 
 

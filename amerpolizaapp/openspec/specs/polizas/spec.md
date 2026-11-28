@@ -3,7 +3,7 @@
 ## Purpose
 Define cómo se consultan las pólizas de la agencia: el listado con su estado de vigencia calculado
 contra la fecha del sistema, los filtros y las vistas, el detalle de cada póliza y el alcance de lo
-que ve cada perfil y cada sede.
+que ve cada perfil: todas las pólizas de todas las sedes.
 
 ## Requirements
 
@@ -95,17 +95,19 @@ vacío con la acción "Limpiar filtros", que restablece el chip y los selectores
 - **THEN** se muestra el estado vacío con la acción "Limpiar filtros"
 - **AND** al usarla vuelve a verse el listado completo
 
-### Requirement: Alcance del listado por perfil y sede
+### Requirement: Alcance del listado: todas las sedes para todo perfil
 
-El listado y sus conteos DEBEN (MUST) limitarse a las pólizas que el usuario puede ver: el
-Administrador ve las pólizas de todas las sedes; los demás perfiles, las de su sede. El API DEBE
-rechazar sin sesión con `401`.
+Por decisión del producto (2026-11-27), todo usuario con `polizas.ver`, sea cual sea su perfil,
+DEBE (MUST) ver en el listado, sus conteos, el detalle y las pólizas de la ficha del cliente las
+pólizas de **todas las sedes**. La sede no restringe la consulta; lo que cada perfil puede editar
+lo sigue decidiendo HU-020 (el asesor edita sólo las suyas). El API DEBE rechazar sin sesión con
+`401`.
 
 #### Scenario: Administrador y asesor de una sede
 
 - **WHEN** la administradora y un asesor de la sede Tunja consultan `GET /api/polizas`
-- **THEN** la administradora recibe las pólizas de todas las sedes
-- **AND** el asesor recibe sólo las de la sede Tunja
+- **THEN** ambos reciben las pólizas de todas las sedes, también las de Duitama
+- **AND** el total de la agencia es el mismo para los dos
 
 ### Requirement: Resumen de la póliza
 
@@ -188,7 +190,7 @@ tenía al abrir el detalle.
 
 ### Requirement: Póliza inexistente
 
-Al abrir un identificador que no existe, o que el usuario no puede ver, el sistema DEBE (MUST)
+Al abrir un identificador que no existe el sistema DEBE (MUST)
 mostrar "Póliza no encontrada" con un enlace al listado, sin error técnico.
 
 #### Scenario: Identificador que no existe
@@ -205,6 +207,6 @@ asignado.
 
 #### Scenario: Asesor con una póliza propia y una ajena
 
-- **WHEN** un asesor abre una póliza donde es el asesor asignado y otra de otro asesor de su sede
+- **WHEN** un asesor abre una póliza donde es el asesor asignado y otra de otro asesor (de su sede o de otra)
 - **THEN** ve "Editar" y "Renovar" en la propia
 - **AND** no los ve en la ajena

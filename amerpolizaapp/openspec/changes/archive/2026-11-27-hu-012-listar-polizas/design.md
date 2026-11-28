@@ -74,6 +74,12 @@ El filtro por estado se traduce a rangos de `fecha_fin` en SQL para paginar en l
 
 ### D4 — Alcance por perfil y sede (decisión abierta 4)
 
+> **Decisión del producto (2026-11-27, `fix/E5-visibilidad-sedes`) — reemplaza lo de abajo:**
+> todo usuario, sea cual sea su perfil, ve las pólizas de **todas las sedes**.
+> `polizas_visibles(usuario)` devuelve todas las pólizas y se eliminó `ve_todas_las_sedes`.
+> Los permisos de edición no cambian: el asesor edita sólo las suyas (HU-020). El texto
+> siguiente queda como historia de la regla provisional, ya descartada.
+
 `services.polizas_visibles(usuario)` es el único punto de alcance. `polizas.ver` lo tienen los
 cuatro perfiles con alcance `todas` (HU-020): el asesor **ve** pólizas de otros asesores y sólo
 **edita** las suyas. Por la decisión del producto, el **Administrador ve todas las sedes**; los

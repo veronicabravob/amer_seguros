@@ -58,7 +58,7 @@ test.describe('Requirement · Pólizas del cliente', () => {
   test('@regresion CA-2 · cliente con pólizas asociadas', async ({ page }, testInfo) => {
     await abrirClientes(page);
     const cliente = await crearCliente(page);
-    // Sede Tunja y asesor Carlos Rincón: la sesión del asesor de Tunja puede abrir ambas.
+    // Sede Tunja y asesor Carlos Rincón (todo perfil ve las pólizas de todas las sedes).
     const comun = { clienteId: cliente.id, sede: 'Tunja', correoAsesor: 'carlos.rincon@amerseguros.com' };
     const vencida = numeroUnico('VDA');
     const vigente = numeroUnico('VIG');

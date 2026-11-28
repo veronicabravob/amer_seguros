@@ -1,4 +1,4 @@
-"""HU-012: listado, filtros, conteos, alcance por sede y alta común (services)."""
+"""HU-012: listado, filtros, conteos, alcance (todas las sedes) y alta común (services)."""
 
 from datetime import timedelta
 
@@ -170,15 +170,24 @@ def test_condicion_de_estado_desconocida():
 # --- alcance por sede (D4) ------------------------------------------------------------------
 
 
-def test_hu012_d4_admin_ve_todas_las_sedes_y_el_asesor_solo_la_suya(
-    admin, asesor_tunja, crear_poliza
-):
+def test_hu012_d4_todo_perfil_ve_las_polizas_de_todas_las_sedes(admin, asesor_tunja, crear_poliza):
     duitama = crear_poliza(numero="DUI-1", sede=admin.sede, asesor=admin)
     tunja = crear_poliza(numero="TUN-1", sede=asesor_tunja.sede, asesor=asesor_tunja)
     assert set(services.polizas_visibles(admin)) == {duitama, tunja}
-    assert list(services.polizas_visibles(asesor_tunja)) == [tunja]
+    assert set(services.polizas_visibles(asesor_tunja)) == {duitama, tunja}
     pagina = services.listar_polizas(asesor_tunja, services.Filtros())
-    assert (pagina.total, pagina.total_agencia, numeros(pagina)) == (1, 1, {"TUN-1"})
+    assert (pagina.total, pagina.total_agencia, numeros(pagina)) == (2, 2, {"DUI-1", "TUN-1"})
+
+
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+def test_hu012_d4_cobros_y_recepcion_tambien_ven_todas(
+    rol, crear_usuario, crear_poliza, crear_sede
+):
+    tunja, duitama = crear_sede("Tunja"), crear_sede("Duitama")
+    usuario = crear_usuario(correo=f"{rol}.tunja@amerseguros.com".lower(), rol=rol, sede=tunja)
+    crear_poliza(sede=tunja)
+    crear_poliza(sede=duitama)
+    assert services.polizas_visibles(usuario).count() == 2
 
 
 def test_hu012_d4_cuenta_sin_sede_ve_todas(crear_usuario, crear_poliza, crear_sede):
