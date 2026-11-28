@@ -55,6 +55,8 @@ class Bitacora(models.Model):
         ELIMINAR = "eliminar", "Eliminar"
         # HU-020 RN-3: intento denegado por la matriz de permisos.
         ACCESO_DENEGADO = "acceso_denegado", "Acceso denegado"
+        # HU-024 RN-3: una acción masiva queda auditada como un lote.
+        ACCION_MASIVA = "accion_masiva", "Acción masiva"
 
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,

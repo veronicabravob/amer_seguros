@@ -9,8 +9,9 @@ Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 from ninja import Query, Router, Schema, Status
 
 from apps.clientes.schemas import EventoOut
+from apps.core import lotes
 from apps.core.permisos import requiere_permiso
-from apps.core.schemas import ErrorOut
+from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
 from . import emision, services
 from .schemas import (
@@ -144,6 +145,25 @@ def liquidar(request, data: LiquidarIn):
     Comisión y retenciones en `null` sin `comisiones.ver`. Prima ≤ 0 → 422 en `prima`.
     """
     return services.previsualizar_liquidacion(request.auth, data.dict())
+
+
+# --- HU-024: acciones masivas -------------------------------------------------------------
+
+
+@router.post(
+    "/acciones-masivas",
+    response={200: LoteOut, **ERRORES_LECTURA},
+    summary="Aplicar una acción a varias pólizas",
+)
+@requiere_permiso("polizas.ver")
+def acciones_masivas(request, data: LoteIn):
+    """Una petición por lote con el resultado de cada póliza (HU-024 D3).
+
+    Exige además el permiso propio de la acción (403 para todo el lote si falta). Una póliza que
+    el usuario no puede consultar falla como no disponible; acción desconocida o más de 100 ids →
+    422.
+    """
+    return lotes.ejecutar_lote(request.auth, "polizas", data.accion, data.ids, request)
 
 
 # --- HU-013: detalle ------------------------------------------------------------------------

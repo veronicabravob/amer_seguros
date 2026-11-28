@@ -49,6 +49,8 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/clientes/{cliente_id}/notificaciones"): "clientes.editar",
     ("PUT", "/clientes/{cliente_id}"): "clientes.editar",
     ("PATCH", "/clientes/{cliente_id}/estado"): "clientes.editar",
+    # HU-024: el permiso propio de cada acción lo verifica `apps.core.lotes`.
+    ("POST", "/clientes/acciones-masivas"): "clientes.ver",
     ("GET", "/polizas"): "polizas.ver",
     ("GET", "/polizas/resumen"): "polizas.ver",
     ("POST", "/polizas/liquidar"): "polizas.crear",
@@ -58,6 +60,7 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/borrador"): "polizas.crear",
     ("POST", "/polizas/borrador"): "polizas.crear",
     ("DELETE", "/polizas/borrador"): "polizas.crear",
+    ("POST", "/polizas/acciones-masivas"): "polizas.ver",
     ("GET", "/polizas/{poliza_id}"): "polizas.ver",
     ("GET", "/polizas/{poliza_id}/actividad"): "polizas.ver",
     # Tablero (HU-021, HU-022, HU-023): el alcance de la cartera lo decide `tablero.services`.

@@ -16,10 +16,26 @@ import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { usePuede } from '../../components/auth/permisos';
+import type { Accion } from '../../api/sesion';
+import { CLIENTES, textoSeleccion } from '../../data/seleccion';
+import BarraAcciones from '../../components/seleccion/BarraAcciones';
+import { AvisoSeleccion, ConfirmarLote, ResultadoLoteModal } from '../../components/seleccion/DialogosLote';
+import {
+  useAvisoSeleccion,
+  useLote,
+  useSeleccion,
+  type AccionDeLote,
+} from '../../components/seleccion/useSeleccion';
 
 type StatusKey = 'all' | EstadoCliente;
 
 const ESTADOS: EstadoCliente[] = ['Cliente', 'Prospecto', 'Inactivo'];
+
+/**
+ * Acciones por lote de la barra (HU-024 D6). "Segmentar" y el correo libre no tienen HU: se
+ * retiraron del prototipo hasta que la tengan.
+ */
+const ACCIONES_CLIENTES: (AccionDeLote & { permiso: Accion })[] = [];
 
 function estadoInicial(valor: string | null): StatusKey {
   return ESTADOS.includes(valor as EstadoCliente) ? (valor as EstadoCliente) : 'all';
@@ -34,7 +50,6 @@ export default function ClientesListPage() {
   const [tipo, setTipo] = useState<TipoCliente | ''>('');
   const [ciudad, setCiudad] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [sel, setSel] = useState<Record<number, boolean>>({});
   const [modalOpen, setModalOpen] = useState(false);
   const [verBorradores, setVerBorradores] = useState(false);
   // Retomar un borrador es terminar un alta: basta `clientes.crear` (HU-020 CA-4).
@@ -59,6 +74,14 @@ export default function ClientesListPage() {
   );
 
   const filas = datos?.resultados ?? [];
+  const seleccion = useSeleccion(filas.map((c) => c.id));
+  const aviso = useAvisoSeleccion(seleccion.cantidad, seleccion.limpiar);
+  const lote = useLote('clientes', () => {
+    seleccion.limpiar();
+    recargar();
+  });
+  const acciones = ACCIONES_CLIENTES.filter((a) => puede(a.permiso));
+  const nombreDe = (id: number) => filas.find((c) => c.id === id)?.nombre;
   const conteos = datos?.conteos ?? { todos: 0, Cliente: 0, Prospecto: 0, Inactivo: 0 };
   const total = datos?.total ?? 0;
   const totalAgencia = datos?.total_agencia ?? 0;
@@ -66,10 +89,16 @@ export default function ClientesListPage() {
   const paginaActual = datos?.pagina ?? 1;
   const hayFiltros = search.trim() !== '' || status !== 'all' || tipo !== '' || ciudad !== '';
 
-  // Cada cambio de filtro vuelve a la primera página.
+  // Cada cambio de filtro vuelve a la primera página; con selección, avisa antes (RN-1).
   function filtrar(cambio: () => void) {
-    cambio();
-    setPagina(1);
+    aviso.proteger(() => {
+      cambio();
+      setPagina(1);
+    });
+  }
+
+  function irAPagina(n: number) {
+    aviso.proteger(() => setPagina(n));
   }
 
   function limpiarFiltros() {
@@ -81,25 +110,12 @@ export default function ClientesListPage() {
     });
   }
 
-  const selCount = Object.values(sel).filter(Boolean).length;
-  const allChecked = filas.length > 0 && filas.every((c) => sel[c.id]);
-
   const statusChips = [
     { key: 'all', label: 'Todos', count: conteos.todos, testId: 'chip-todos' },
     { key: 'Cliente', label: 'Clientes', count: conteos.Cliente, testId: 'chip-cliente' },
     { key: 'Prospecto', label: 'Prospectos', count: conteos.Prospecto, testId: 'chip-prospecto' },
     { key: 'Inactivo', label: 'Inactivos', count: conteos.Inactivo, testId: 'chip-inactivo' },
   ];
-
-  function toggleRow(id: number) {
-    setSel((s) => ({ ...s, [id]: !s[id] }));
-  }
-  function toggleAll(checked: boolean) {
-    if (!checked) return setSel({});
-    const next: Record<number, boolean> = {};
-    filas.forEach((c) => (next[c.id] = true));
-    setSel(next);
-  }
 
   function goToForm(tipoCliente: TipoCliente) {
     setModalOpen(false);
@@ -112,7 +128,7 @@ export default function ClientesListPage() {
         <div>
           <h1 className="h1">Clientes</h1>
           <p className="psub" data-testid="clientes-conteo">
-            {total} de {totalAgencia} clientes · {selCount} seleccionados
+            {total} de {totalAgencia} clientes · {textoSeleccion(seleccion.cantidad, CLIENTES)}
           </p>
         </div>
         {puedeRetomar && pendientes.length > 0 && (
@@ -157,7 +173,10 @@ export default function ClientesListPage() {
             aria-label="Buscar cliente por nombre, documento o correo"
             data-testid="cliente-buscador"
             value={search}
-            onChange={(e) => filtrar(() => setSearch(e.target.value))}
+            onChange={(e) => {
+              const valor = e.target.value;
+              filtrar(() => setSearch(valor));
+            }}
           />
         </div>
         <Chips chips={statusChips} active={status} onChange={(k) => filtrar(() => setStatus(k as StatusKey))} />
@@ -168,7 +187,10 @@ export default function ClientesListPage() {
             aria-label="Filtrar por tipo de cliente"
             data-testid="cliente-filtro-tipo"
             value={tipo}
-            onChange={(e) => filtrar(() => setTipo(e.target.value as TipoCliente | ''))}
+            onChange={(e) => {
+              const valor = e.target.value as TipoCliente | '';
+              filtrar(() => setTipo(valor));
+            }}
           >
             <option value="">Todos los tipos</option>
             {TIPOS_CLIENTE.map((t) => (
@@ -180,7 +202,10 @@ export default function ClientesListPage() {
             aria-label="Filtrar por ciudad"
             data-testid="cliente-filtro-ciudad"
             value={ciudad}
-            onChange={(e) => filtrar(() => setCiudad(e.target.value))}
+            onChange={(e) => {
+              const valor = e.target.value;
+              filtrar(() => setCiudad(valor));
+            }}
           >
             <option value="">Todas las ciudades</option>
             {(datos?.ciudades ?? []).map((c) => (
@@ -190,38 +215,24 @@ export default function ClientesListPage() {
         </div>
       </div>
 
-      {selCount > 0 && (
-        <div className="bulkbar">
-          <span className="bulk-n">{selCount} seleccionados</span>
-          <button className="bulkbtn" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="M22 7l-10 5L2 7" />
-            </svg>
-            Enviar email
+      <BarraAcciones
+        cantidad={seleccion.cantidad}
+        todas={seleccion.todas}
+        sustantivo={CLIENTES}
+        onLimpiar={seleccion.limpiar}
+      >
+        {acciones.map((a) => (
+          <button
+            key={a.clave}
+            className="bulkbtn"
+            type="button"
+            data-testid={`bulk-accion-${a.clave}`}
+            onClick={() => lote.pedirConfirmacion(a, seleccion.ids())}
+          >
+            {a.etiqueta}
           </button>
-          <button className="bulkbtn" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" />
-            </svg>
-            Exportar
-          </button>
-          <button className="bulkbtn" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
-            </svg>
-            Segmentar
-          </button>
-          <div className="bulk-sp" />
-          <button className="bulkbtn" onClick={() => setSel({})} type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-            Limpiar
-          </button>
-        </div>
-      )}
+        ))}
+      </BarraAcciones>
 
       {error !== null ? (
         <div className="card empty" data-testid="clientes-error">
@@ -256,8 +267,9 @@ export default function ClientesListPage() {
                       type="checkbox"
                       className="ck"
                       aria-label="Seleccionar todos"
-                      checked={allChecked}
-                      onChange={(e) => toggleAll(e.target.checked)}
+                      data-testid="sel-todas"
+                      checked={seleccion.todas}
+                      onChange={(e) => seleccion.marcarPagina(e.target.checked)}
                     />
                   </th>
                   <th>Cliente</th>
@@ -272,7 +284,7 @@ export default function ClientesListPage() {
               <tbody>
                 {filas.map((c) => {
                   const clases = clasesDeTipo(c.tipo);
-                  const clasesFila = ['prow', sel[c.id] ? 'sel' : '', c.estado === 'Inactivo' ? 'off' : '']
+                  const clasesFila = ['prow', seleccion.marcada(c.id) ? 'sel' : '', c.estado === 'Inactivo' ? 'off' : '']
                     .filter(Boolean)
                     .join(' ');
                   return (
@@ -287,8 +299,9 @@ export default function ClientesListPage() {
                           type="checkbox"
                           className="ck"
                           aria-label={`Seleccionar ${c.nombre}`}
-                          checked={!!sel[c.id]}
-                          onChange={() => toggleRow(c.id)}
+                          data-testid="cliente-casilla"
+                          checked={seleccion.marcada(c.id)}
+                          onChange={() => seleccion.alternar(c.id)}
                         />
                       </td>
                       <td>
@@ -348,7 +361,7 @@ export default function ClientesListPage() {
                 type="button"
                 aria-label="Página anterior"
                 disabled={paginaActual <= 1}
-                onClick={() => setPagina(paginaActual - 1)}
+                onClick={() => irAPagina(paginaActual - 1)}
               >
                 ‹
               </button>
@@ -357,7 +370,7 @@ export default function ClientesListPage() {
                   key={n}
                   className={`pgb${n === paginaActual ? ' on' : ''}`}
                   type="button"
-                  onClick={() => setPagina(n)}
+                  onClick={() => irAPagina(n)}
                 >
                   {n}
                 </button>
@@ -368,13 +381,41 @@ export default function ClientesListPage() {
                 aria-label="Página siguiente"
                 data-testid="clientes-pagina-siguiente"
                 disabled={paginaActual >= paginas}
-                onClick={() => setPagina(paginaActual + 1)}
+                onClick={() => irAPagina(paginaActual + 1)}
               >
                 ›
               </button>
             </div>
           </div>
         </>
+      )}
+
+      {aviso.abierto && (
+        <AvisoSeleccion
+          cantidad={seleccion.cantidad}
+          sustantivo={CLIENTES}
+          onSeguir={aviso.seguir}
+          onConservar={aviso.conservar}
+        />
+      )}
+      {lote.accion !== null && (
+        <ConfirmarLote
+          accion={lote.accion}
+          cantidad={lote.cantidad}
+          sustantivo={CLIENTES}
+          enviando={lote.enviando}
+          error={lote.error}
+          onConfirmar={lote.confirmar}
+          onCancelar={lote.cancelar}
+        />
+      )}
+      {lote.resultado !== null && (
+        <ResultadoLoteModal
+          resultado={lote.resultado}
+          sustantivo={CLIENTES}
+          nombreDe={nombreDe}
+          onCerrar={lote.cerrarResultado}
+        />
       )}
 
       {verBorradores && (
