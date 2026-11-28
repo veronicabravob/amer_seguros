@@ -18,8 +18,9 @@ import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import AnexosTab from './expediente/AnexosTab';
 import ArchivosTab from './expediente/ArchivosTab';
+import CobrosTab from './expediente/CobrosTab';
 
-function pestanas(d: PolizaDetalle): TabDef[] {
+function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
   return [
     { key: 'resumen', label: 'Resumen' },
     { key: 'tomador', label: 'Tomador y asegurado' },
@@ -29,13 +30,16 @@ function pestanas(d: PolizaDetalle): TabDef[] {
     { key: 'bitacora', label: 'Historial' },
     { key: 'siniestros', label: 'Siniestros', count: String(d.contadores.siniestros) },
     { key: 'actividad', label: 'Actividad' },
-  ].map((t) => ({ ...t, testId: `tab-${t.key}` }));
+  ]
+    // HU-029 CA-4: la bitácora de cobro sólo para quien tiene `cobros.ver`.
+    .filter((t) => t.key !== 'cobros' || veCobros)
+    .map((t) => ({ ...t, testId: `tab-${t.key}` }));
 }
 
 const dinero = (valor: string) => pesos(valor);
 
 /** Pestañas con contenido real; el resto muestra el aviso de pendiente. */
-const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos', 'archivos']);
+const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos', 'archivos', 'cobros']);
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -88,7 +92,7 @@ export default function PolizaDetailPage() {
     return <div className="card empty">Cargando póliza…</div>;
   }
 
-  const tabs = pestanas(d);
+  const tabs = pestanas(d, puede('cobros.ver'));
   const curTab = tabs.find((t) => t.key === tab) ?? tabs[0];
   const liq = d.liquidacion;
   const retenciones = totalRetenciones(liq);
@@ -345,6 +349,8 @@ export default function PolizaDetailPage() {
       {tab === 'archivos' && (
         <ArchivosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
       )}
+
+      {tab === 'cobros' && puede('cobros.ver') && <CobrosTab polizaId={d.id} />}
 
       {!PESTANAS_CONECTADAS.has(tab) && (
         <div className="card placeholder-panel" data-testid="pestana-pendiente">
