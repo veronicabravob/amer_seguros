@@ -21,6 +21,9 @@ services:
       AMER_MEDIA_ROOT: /var/lib/amer/media
       # No TLS locally, so the HSTS preload directive makes no sense here.
       DJANGO_HSTS_PRELOAD: "0"
+      # TEMPORARY while the server is reached over plain HTTP (no domain/TLS yet). Set it to 1
+      # (or remove it) as soon as HTTPS is in place.
+      DJANGO_COOKIES_SEGURAS: ${DJANGO_COOKIES_SEGURAS:-1}
       # Locally, mail goes to the container log instead of a real SMTP server.
       DJANGO_EMAIL_BACKEND: ${DJANGO_EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
       DJANGO_EMAIL_HOST: ${DJANGO_EMAIL_HOST:-localhost}

@@ -57,9 +57,13 @@ if os.environ.get("NOTIFICACIONES_MAX_REINTENTOS"):
 # --- HTTPS y cabeceras -------------------------------------------------------
 # La SPA y el API se sirven bajo el mismo dominio (design.md D2): la cookie de sesión
 # viaja como cookie de primera parte y no hace falta CORS con credenciales.
-SESION_COOKIE_SECURE = True
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
+# Seguras por omisión. DJANGO_COOKIES_SEGURAS=0 es TRANSITORIO: sólo para probar por HTTP
+# (IP sin dominio ni TLS), porque el navegador descarta una cookie `Secure` sobre HTTP y el
+# inicio de sesión no persiste. Con HTTPS real debe quitarse: sin ella la sesión viaja sin cifrar.
+_COOKIES_SEGURAS = os.environ.get("DJANGO_COOKIES_SEGURAS", "1") != "0"
+SESION_COOKIE_SECURE = _COOKIES_SEGURAS
+SESSION_COOKIE_SECURE = _COOKIES_SEGURAS
+CSRF_COOKIE_SECURE = _COOKIES_SEGURAS
 
 # El TLS termina en el proxy inverso; éste avisa con X-Forwarded-Proto. Sin esto,
 # SECURE_SSL_REDIRECT entraría en un bucle de redirecciones.
