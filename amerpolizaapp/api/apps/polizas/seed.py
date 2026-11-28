@@ -17,6 +17,8 @@ from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora, Ramo
 from apps.clientes.models import Cliente
+from apps.comisiones.models import Vendedor
+from apps.comisiones.services import congelar
 from apps.usuarios.models import Usuario
 
 from .liquidacion import liquidar_para
@@ -228,6 +230,8 @@ def _valores(datos: dict, hoy) -> dict | None:
         "relacion_asegurado": datos.get("relacion", Poliza.Relacion.MISMA_PERSONA),
         "sede": asesor.sede,
         "asesor": asesor,
+        # HU-017: el vendedor enlazado a la cuenta del asesor (semilla de comisiones).
+        "vendedor": Vendedor.objects.filter(usuario=asesor).first(),
         "forma_pago": datos.get("forma_pago", F.CONTADO),
         "riesgo": datos["riesgo"],
         "fecha_inicio": inicio,
@@ -259,12 +263,13 @@ def sembrar(stdout) -> None:
             aseguradora=aseguradora, numero_normalizado=datos["numero"].lower()
         ).first()
         if poliza is None:
-            registrar_alta(None, Poliza(numero=datos["numero"], aseguradora=aseguradora, **valores))
+            nueva = Poliza(numero=datos["numero"], aseguradora=aseguradora, **valores)
+            registrar_alta(None, congelar(nueva))
             creadas += 1
             continue
         for campo, valor in valores.items():
             setattr(poliza, campo, valor)
-        poliza.save()
+        congelar(poliza).save()
         actualizadas += 1
     stdout.write(f"polizas: creadas {creadas} · actualizadas {actualizadas} · omitidas {omitidas}")
 

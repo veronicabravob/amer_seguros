@@ -9,13 +9,14 @@ Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 from ninja import Query, Router, Schema, Status
 
 from apps.clientes.schemas import EventoOut
+from apps.comisiones import services as comisiones
+from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core import lotes
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import emision, services
+from . import emision, renovacion, services
 from .schemas import (
-    AsesorOut,
     BorradorIn,
     BorradorOut,
     ConteosOut,
@@ -26,6 +27,8 @@ from .schemas import (
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
+    PropuestaRenovacionOut,
+    VendedorAsignableOut,
 )
 
 router = Router(tags=["polizas"])
@@ -72,7 +75,7 @@ def crear(request, data: PolizaIn):
     """Crea la póliza en estado Vigente con su liquidación (HU-014 D3).
 
     Obligatorios por tipo y vigencia → 422; número repetido en la aseguradora → 409
-    `numero_duplicado`; el Asesor que asigna a otro asesor → 403.
+    `numero_duplicado`; vendedor inactivo o ajeno al Asesor → 422 en `vendedor_id`.
     """
     poliza = emision.crear_poliza(request.auth, data.dict(), request)
     return Status(201, services.detalle(request.auth, poliza.pk))
@@ -94,14 +97,14 @@ def validar_numero(request, filtros: Query[ValidarNumeroIn]):
 
 
 @router.get(
-    "/asesores",
-    response={200: list[AsesorOut], **ERRORES_LECTURA},
+    "/vendedores",
+    response={200: list[VendedorAsignableOut], **ERRORES_LECTURA},
     summary="Vendedores que el usuario puede asignar",
 )
 @requiere_permiso("polizas.crear")
-def asesores(request):
-    """El Administrador ve todos los vendedores activos; el Asesor, sólo a sí mismo (D1)."""
-    return list(emision.asesores_asignables(request.auth))
+def vendedores(request):
+    """El Administrador ve todos los vendedores activos; el Asesor, sólo el de su cuenta."""
+    return list(emision.vendedores_asignables(request.auth))
 
 
 @router.get(
@@ -174,7 +177,7 @@ def acciones_masivas(request, data: LoteIn):
 )
 @requiere_permiso("polizas.ver")
 def detalle(request, poliza_id: int):
-    """Resumen, partes, beneficiario, liquidación y contadores. Otra sede o inexistente → 404."""
+    """Resumen, partes, beneficiario, liquidación y contadores. Inexistente → 404."""
     return services.detalle(request.auth, poliza_id)
 
 
@@ -186,3 +189,40 @@ def detalle(request, poliza_id: int):
 @requiere_permiso("polizas.ver")
 def actividad(request, poliza_id: int):
     return services.actividad(request.auth, poliza_id)
+
+
+@router.get(
+    "/{poliza_id}/comision",
+    response={200: ComisionPolizaOut, **ERRORES_LECTURA},
+    summary="Comisión de la agencia y del vendedor (HU-018)",
+)
+@requiere_permiso("comisiones.ver")
+def comision(request, poliza_id: int):
+    """Lee la comisión congelada al emitir (CA-5); sin vendedor, todo en 0 (CA-3)."""
+    return comisiones.comision_de_poliza(services.obtener_poliza(request.auth, poliza_id))
+
+
+# --- HU-016: renovación ---------------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/renovacion",
+    response={200: PropuestaRenovacionOut, **ERRORES_LECTURA},
+    summary="Propuesta de renovación (HU-016)",
+)
+@requiere_permiso("polizas.editar")
+def propuesta_renovacion(request, poliza_id: int):
+    """Datos heredados y vigencia siguiente; 403 si el usuario no puede editar esa póliza."""
+    return renovacion.propuesta(request.auth, poliza_id, request)
+
+
+@router.post(
+    "/{poliza_id}/renovar",
+    response={201: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Renovar una póliza (HU-016)",
+)
+@requiere_permiso("polizas.editar")
+def renovar(request, poliza_id: int, data: PolizaIn):
+    """Emite la renovación enlazada y deja la anterior Renovada. No renovable → 409."""
+    nueva = renovacion.renovar(request.auth, poliza_id, data.dict(), request)
+    return Status(201, services.detalle(request.auth, nueva.pk))

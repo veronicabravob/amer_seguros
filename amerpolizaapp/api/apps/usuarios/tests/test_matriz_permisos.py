@@ -46,6 +46,8 @@ ESPERADA = {
     "usuarios.gestionar": {A: T},
     "notificaciones.enviar": {A: T, S: T},
     "notificaciones.procesar": {A: T},
+    "vendedores.ver": {A: T},
+    "vendedores.gestionar": {A: T},
 }
 
 

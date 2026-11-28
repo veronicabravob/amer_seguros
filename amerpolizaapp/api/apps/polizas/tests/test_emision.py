@@ -22,18 +22,23 @@ D = Decimal
 
 
 @pytest.fixture
-def admin(crear_usuario, crear_sede):
-    return crear_usuario(sede=crear_sede("Duitama"))
+def admin(crear_usuario, crear_sede, crear_vendedor):
+    """La administradora, con su vendedor enlazado (HU-017 D1)."""
+    usuario = crear_usuario(sede=crear_sede("Duitama"))
+    crear_vendedor(usuario=usuario)
+    return usuario
 
 
 @pytest.fixture
-def asesor(crear_usuario, crear_sede):
-    return crear_usuario(
+def asesor(crear_usuario, crear_sede, crear_vendedor):
+    usuario = crear_usuario(
         correo="asesor.tunja@amerseguros.com",
         nombre="Asesor Tunja",
         rol=Usuario.Rol.ASESOR,
         sede=crear_sede("Tunja"),
     )
+    crear_vendedor(usuario=usuario)
+    return usuario
 
 
 @pytest.fixture
@@ -302,27 +307,58 @@ def test_hu014_ramo_no_asociado_a_la_aseguradora(admin, datos, crear_ramo):
     assert error.value.message_dict == {"ramo_id": [emision.MENSAJE_RAMO_SIN_ASEGURADORA]}
 
 
-def test_hu014_rn3_asesor_inactivo_o_sin_rol_de_vendedor(admin, datos, crear_usuario):
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
-    inactivo = crear_usuario(
-        correo="ex@amerseguros.com", rol=Usuario.Rol.ASESOR, estado=Usuario.Estado.INACTIVO
-    )
+def test_hu017_rn2_vendedor_inactivo_o_inexistente_no_se_asigna(admin, datos, crear_vendedor):
+    inactivo = crear_vendedor("Ex Vendedor", activo=False)
 
-    for asesor in (cobros, inactivo):
+    for vendedor_id in (inactivo.pk, 999999):
         with pytest.raises(ValidationError) as error:
-            emision.crear_poliza(admin, datos(asesor_id=asesor.pk))
-        assert error.value.message_dict == {"asesor_id": [emision.MENSAJE_ASESOR]}
+            emision.crear_poliza(admin, datos(vendedor_id=vendedor_id))
+        assert error.value.message_dict == {"vendedor_id": [emision.MENSAJE_VENDEDOR]}
 
 
-def test_hu014_d1_la_administradora_asigna_a_otro_asesor(admin, asesor, datos):
-    poliza = emision.crear_poliza(admin, datos(asesor_id=asesor.pk))
+def test_hu017_d1_la_administradora_asigna_el_vendedor_de_otro_asesor(admin, asesor, datos):
+    poliza = emision.crear_poliza(admin, datos(vendedor_id=asesor.vendedor.pk))
 
+    assert poliza.vendedor == asesor.vendedor
     assert poliza.asesor == asesor and poliza.sede == asesor.sede
 
 
-def test_hu014_d1_el_asesor_no_asigna_a_otro(asesor, admin, datos):
+def test_hu017_d1_vendedor_sin_cuenta_deja_como_duena_a_quien_emite(
+    admin, datos, crear_vendedor, crear_sede
+):
+    agencia = crear_vendedor("Agencia Externa", sede=crear_sede("Sogamoso"))
+
+    poliza = emision.crear_poliza(admin, datos(vendedor_id=agencia.pk))
+
+    assert poliza.vendedor == agencia
+    assert poliza.asesor == admin and poliza.sede == agencia.sede
+
+
+def test_hu017_d1_el_asesor_no_asigna_otro_vendedor(asesor, admin, datos):
+    with pytest.raises(ValidationError) as error:
+        emision.crear_poliza(asesor, datos(vendedor_id=admin.vendedor.pk))
+
+    assert error.value.message_dict == {"vendedor_id": [emision.MENSAJE_VENDEDOR]}
+    assert not Poliza.objects.exists()
+
+
+def test_hu017_d1_cuenta_sin_vendedor_no_emite_sin_elegir_uno(datos, crear_usuario, crear_sede):
+    sin_vendedor = crear_usuario(correo="nuevo@amerseguros.com", sede=crear_sede("Duitama"))
+
+    with pytest.raises(ValidationError) as error:
+        emision.crear_poliza(sin_vendedor, datos())
+
+    assert error.value.message_dict == {"vendedor_id": [emision.MENSAJE_VENDEDOR]}
+
+
+def test_hu017_d1_el_asesor_dueno_debe_poder_editar(asesor, datos, crear_vendedor, monkeypatch):
+    # Red de seguridad: si la cuenta dueña no fuera quien emite, `exigir_edicion` lo frena.
+    ajeno = crear_vendedor("Ajeno")
+    monkeypatch.setattr(emision, "_vendedor", lambda datos, usuario: ajeno)
+    monkeypatch.setattr(emision, "cuenta_duena", lambda vendedor, usuario: None)
+
     with pytest.raises(AccesoNegado):
-        emision.crear_poliza(asesor, datos(asesor_id=admin.pk))
+        emision.crear_poliza(asesor, datos())
 
     assert not Poliza.objects.exists()
 
@@ -341,20 +377,20 @@ def test_hu014_otro_error_de_liquidacion_conserva_su_campo(admin, datos):
     assert "gastos_expedicion" in error.value.message_dict
 
 
-# --- asesores asignables (D1) ---------------------------------------------------------------
+# --- vendedores asignables (HU-017 D1) ------------------------------------------------------
 
 
-def test_asesores_asignables(admin, asesor, crear_usuario):
-    crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
-    crear_usuario(
-        correo="ex@amerseguros.com",
-        nombre="Ex Asesor",
-        rol=Usuario.Rol.ASESOR,
-        estado=Usuario.Estado.INACTIVO,
-    )
+def test_hu017_vendedores_asignables(admin, asesor, crear_vendedor):
+    externo = crear_vendedor("Agencia Externa")
+    crear_vendedor("Ex Vendedor", activo=False)
 
-    assert list(emision.asesores_asignables(admin)) == [asesor, admin]
-    assert list(emision.asesores_asignables(asesor)) == [asesor]
+    # El de la propia cuenta primero (lo propone el asistente); luego por nombre.
+    assert list(emision.vendedores_asignables(admin)) == [
+        admin.vendedor,
+        externo,
+        asesor.vendedor,
+    ]
+    assert list(emision.vendedores_asignables(asesor)) == [asesor.vendedor]
 
 
 # --- borrador (CA-8) ------------------------------------------------------------------------

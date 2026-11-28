@@ -38,7 +38,7 @@ export type FormularioPoliza = {
   gastos_expedicion: string;
   pct_iva: string;
   pct_comision: string;
-  asesor_id: number | null;
+  vendedor_id: number | null;
   fecha_expedicion: string;
 };
 
@@ -63,7 +63,7 @@ export function formularioVacio(): FormularioPoliza {
     gastos_expedicion: '',
     pct_iva: '',
     pct_comision: '',
-    asesor_id: null,
+    vendedor_id: null,
     fecha_expedicion: '',
   };
 }
@@ -99,7 +99,7 @@ export function validarPaso(paso: number, f: FormularioPoliza): Errores {
     else if (Number(f.prima_neta) <= 0) e.prima_neta = MENSAJE_PRIMA;
   }
   if (paso === 4) {
-    if (f.asesor_id === null) e.asesor_id = MENSAJE_OBLIGATORIO;
+    if (f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
     if (!vacio(f.fecha_expedicion) && !vacio(f.fecha_inicio) && f.fecha_expedicion > f.fecha_inicio) {
       e.fecha_expedicion = MENSAJE_EXPEDICION;
     }
@@ -128,7 +128,7 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   pct_iva: 3,
   pct_comision: 3,
   pct_retencion: 3,
-  asesor_id: 4,
+  vendedor_id: 4,
   fecha_expedicion: 4,
 };
 
@@ -165,7 +165,7 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     gastos_expedicion: opcional(f.gastos_expedicion),
     pct_iva: porcentajeDe(f.pct_iva),
     pct_comision: porcentajeDe(f.pct_comision),
-    asesor_id: f.asesor_id,
+    vendedor_id: f.vendedor_id,
     fecha_expedicion: opcional(f.fecha_expedicion),
   };
 }
@@ -181,10 +181,11 @@ export function validarNumero(
   return pedir('/polizas/validar-numero', { query: { num: numero, aseguradora } });
 }
 
-export type Asesor = { id: number; nombre: string; sede: string | null };
+/** Vendedor del paso 4 (HU-017 D1): el Administrador ve todos los activos; el Asesor, el suyo. */
+export type VendedorAsignable = { id: number; nombre: string; sede: string | null };
 
-export function listarAsesores(signal?: AbortSignal): Promise<Asesor[]> {
-  return pedir<Asesor[]>('/polizas/asesores', { signal });
+export function listarVendedoresAsignables(signal?: AbortSignal): Promise<VendedorAsignable[]> {
+  return pedir<VendedorAsignable[]>('/polizas/vendedores', { signal });
 }
 
 // --- borrador (CA-8) -------------------------------------------------------------------------
@@ -221,4 +222,68 @@ export function hoyIso(ahora: Date = new Date()): string {
   const mes = String(ahora.getMonth() + 1).padStart(2, '0');
   const dia = String(ahora.getDate()).padStart(2, '0');
   return `${ahora.getFullYear()}-${mes}-${dia}`;
+}
+
+// --- renovación (HU-016) ---------------------------------------------------------------------
+
+/** `GET /api/polizas/{id}/renovacion`: disponibilidad y datos heredados (CA-1, CA-4). */
+export type PropuestaRenovacion = {
+  poliza_id: number;
+  numero: string;
+  disponible: boolean;
+  motivo: string;
+  datos: {
+    tipo: TipoPoliza;
+    cliente_id: number;
+    cliente_nombre: string;
+    aseguradora_id: number;
+    ramo_id: number;
+    riesgo: string;
+    tipo_colectivo: string;
+    numero_asegurados: number | null;
+    criterio_agrupacion: string;
+    polizas_a_agrupar: number | null;
+    fecha_inicio: string;
+    fecha_fin: string;
+    renovable: boolean;
+    prima_neta: string;
+    valor_asegurado: string;
+    vendedor_id: number | null;
+  };
+};
+
+export function obtenerRenovacion(id: number, signal?: AbortSignal): Promise<PropuestaRenovacion> {
+  return pedir<PropuestaRenovacion>(`/polizas/${id}/renovacion`, { signal });
+}
+
+/** Pesos decimales del API ("1000000.00") como dígitos del campo ("1000000"). */
+const pesosEnteros = (valor: string) => (Number(valor) > 0 ? String(Math.round(Number(valor))) : '');
+
+/** El asistente precargado con la propuesta; el número se captura de nuevo (D1). */
+export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza {
+  const d = p.datos;
+  return {
+    ...formularioVacio(),
+    tipo: d.tipo,
+    cliente_id: d.cliente_id,
+    cliente_nombre: d.cliente_nombre,
+    aseguradora_id: d.aseguradora_id,
+    ramo_id: d.ramo_id,
+    riesgo: d.riesgo,
+    tipo_colectivo: d.tipo_colectivo ?? '',
+    numero_asegurados: d.numero_asegurados === null ? '' : String(d.numero_asegurados),
+    criterio_agrupacion: d.criterio_agrupacion ?? '',
+    polizas_a_agrupar: d.polizas_a_agrupar === null ? '' : String(d.polizas_a_agrupar),
+    fecha_inicio: d.fecha_inicio,
+    fecha_fin: d.fecha_fin,
+    renovable: d.renovable,
+    prima_neta: pesosEnteros(d.prima_neta),
+    valor_asegurado: pesosEnteros(d.valor_asegurado),
+    vendedor_id: d.vendedor_id,
+  };
+}
+
+/** `POST /api/polizas/{id}/renovar` con el mismo cuerpo de la emisión (D6). */
+export function renovarPoliza(id: number, f: FormularioPoliza): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/renovar`, { metodo: 'POST', cuerpo: cuerpoDeEmision(f) });
 }

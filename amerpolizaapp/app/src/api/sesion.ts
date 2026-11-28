@@ -20,7 +20,7 @@ export type Accion =
   | 'comisiones.ver'
   | 'notificaciones.enviar'
   | 'notificaciones.procesar'
-  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios'}.${'ver' | 'gestionar'}`;
+  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios' | 'vendedores'}.${'ver' | 'gestionar'}`;
 
 export type UsuarioSesion = {
   nombre: string;

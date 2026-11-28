@@ -77,6 +77,9 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     # HU-026: aviso de vencimiento manual (barra de pólizas) y proceso diario por API.
     "notificaciones.enviar": _solo(ADMIN, ASESOR),
     "notificaciones.procesar": _solo(ADMIN),
+    # HU-017: el esquema de comisión de los vendedores es dato de comisiones (RN-2).
+    "vendedores.ver": _solo(ADMIN),
+    "vendedores.gestionar": _solo(ADMIN),
 }
 
 ACCIONES = tuple(MATRIZ)

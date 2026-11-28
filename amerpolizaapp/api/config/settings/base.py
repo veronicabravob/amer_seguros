@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "apps.tablero",
     "apps.exportaciones",
     "apps.notificaciones",
+    "apps.comisiones",
 ]
 
 MIDDLEWARE = [
@@ -146,3 +147,9 @@ DEFAULT_FROM_EMAIL = "AMER Seguros <no-responder@amerseguros.example>"
 NOTIFICACIONES_VENTANAS_DIAS = (30, 7)
 # CA-4: reintentos tras el primer fallo (4 intentos en total).
 NOTIFICACIONES_MAX_REINTENTOS = 3
+
+# --- Liquidación (HU-015 D7) ---------------------------------------------------
+# ¿La agencia es responsable de IVA? Si lo es, la aseguradora le practica ReteIVA sobre el IVA de
+# la comisión (comisión × %IVA × %ReteIVA). Si no lo es, la ReteIVA es 0. Por defecto, sí.
+# AMER_AGENCIA_RESPONSABLE_IVA=0 la apaga.
+AGENCIA_RESPONSABLE_IVA = os.environ.get("AMER_AGENCIA_RESPONSABLE_IVA", "1").strip() != "0"

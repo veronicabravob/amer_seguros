@@ -245,6 +245,11 @@ export type PolizaDetalle = PolizaFila & {
   contadores: { anexos: number; archivos: number; siniestros: number };
   /** HU-020 CA-2: ¿puede este usuario editar esta póliza? */
   puede_editar: boolean;
+  /** HU-016: ¿se puede renovar? y, si no, por qué. */
+  renovar: { disponible: boolean; motivo: string };
+  /** HU-016 RN-2: cadena de renovaciones. */
+  poliza_origen: { id: number; numero: string } | null;
+  renovaciones: { id: number; numero: string }[];
 };
 
 export type EventoPoliza = {

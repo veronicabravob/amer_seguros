@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { listarAseguradoras } from '../../api/aseguradoras';
 import { ApiError } from '../../api/client';
 import { listarClientes, obtenerCliente } from '../../api/clientes';
@@ -10,12 +10,15 @@ import {
   descartarBorrador,
   emitirPoliza,
   formularioDeBorrador,
+  formularioDeRenovacion,
   formularioVacio,
   guardarBorrador,
   hoyIso,
-  listarAsesores,
+  listarVendedoresAsignables,
   obtenerBorrador,
+  obtenerRenovacion,
   porcentajeDe,
+  renovarPoliza,
   soloDigitos,
   validarNumero,
   validarPaso,
@@ -59,11 +62,17 @@ function idDe(valor: string | null): number | null {
 /**
  * Asistente de emisión (HU-014): `/polizas/nueva`, o `/polizas/nueva?cliente=<id>` desde la
  * ficha del cliente. Cuatro pasos validados, total del backend (HU-015) y borrador privado.
+ *
+ * Modo renovación (HU-016 D8): `/polizas/<id>/renovar`, precargado con la propuesta del API, sin
+ * borrador, y al confirmar abre el detalle de la nueva póliza.
  */
 export default function PolizaCreatePage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const clienteInicial = idDe(params.get('cliente'));
+  const { id: idRuta } = useParams<{ id: string }>();
+  const renovarDe = idDe(idRuta ?? null);
+  const renovando = renovarDe !== null;
   const puede = usePuede();
   const veComisiones = puede('comisiones.ver');
 
@@ -84,7 +93,7 @@ export default function PolizaCreatePage() {
   // --- catálogos ------------------------------------------------------------------------------
   const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
   const ramos = useConsulta((signal) => listarRamos({ activo: true }, signal), []);
-  const asesores = useConsulta((signal) => listarAsesores(signal), []);
+  const vendedores = useConsulta((signal) => listarVendedoresAsignables(signal), []);
 
   // Ramos asociados a la aseguradora elegida (tienen comisión configurada).
   const ramosDeAseguradora = useMemo(
@@ -96,17 +105,31 @@ export default function PolizaCreatePage() {
   );
   const ramoElegido = (ramos.datos ?? []).find((r) => r.id === form.ramo_id) ?? null;
   const aseguradoraElegida = (aseguradoras.datos ?? []).find((a) => a.id === form.aseguradora_id) ?? null;
-  const asesorElegido = (asesores.datos ?? []).find((a) => a.id === form.asesor_id) ?? null;
+  const vendedorElegido = (vendedores.datos ?? []).find((a) => a.id === form.vendedor_id) ?? null;
 
-  // El asesor por defecto es quien emite (o el único que puede asignar).
+  // HU-017 D1: el vendedor por defecto es el primero que puede asignar (el Asesor, el suyo).
   useEffect(() => {
-    const lista = asesores.datos;
-    if (lista === null || lista.length === 0 || form.asesor_id !== null) return;
-    setForm((f) => ({ ...f, asesor_id: lista[0].id }));
-  }, [asesores.datos, form.asesor_id]);
+    const lista = vendedores.datos;
+    if (lista === null || lista.length === 0 || form.vendedor_id !== null) return;
+    setForm((f) => ({ ...f, vendedor_id: lista[0].id }));
+  }, [vendedores.datos, form.vendedor_id]);
+
+  // --- renovación (HU-016) --------------------------------------------------------------------
+  const propuesta = useConsulta((signal) => obtenerRenovacion(renovarDe ?? 0, signal), [renovarDe], {
+    activa: renovando,
+  });
+  useEffect(() => {
+    const p = propuesta.datos;
+    if (p === null || !p.disponible) return;
+    setForm(formularioDeRenovacion(p));
+    setAlcanzado(4);
+  }, [propuesta.datos]);
 
   // --- borrador (CA-8) ------------------------------------------------------------------------
   useEffect(() => {
+    // La renovación no usa el borrador de la emisión nueva (HU-016 D8): sin revisarlo, no se
+    // ofrece ni se autoguarda.
+    if (renovando) return;
     const control = new AbortController();
     obtenerBorrador(control.signal)
       .then((b) => setPendiente(b))
@@ -115,7 +138,7 @@ export default function PolizaCreatePage() {
         if (!control.signal.aborted) setRevisado(true);
       });
     return () => control.abort();
-  }, []);
+  }, [renovando]);
 
   useEffect(() => {
     if (!revisado || pendiente !== null || !sucio) return;
@@ -310,8 +333,13 @@ export default function PolizaCreatePage() {
     }
     setEnviando(true);
     try {
-      await emitirPoliza(form);
-      navigate('/polizas');
+      if (renovarDe !== null) {
+        const nueva = await renovarPoliza(renovarDe, form);
+        navigate(`/polizas/${nueva.id}`);
+      } else {
+        await emitirPoliza(form);
+        navigate('/polizas');
+      }
     } catch (fallo) {
       setEnviando(false);
       if (fallo instanceof ApiError && fallo.campo) {
@@ -319,7 +347,9 @@ export default function PolizaCreatePage() {
         setStep(PASO_DE_CAMPO[fallo.campo] ?? step);
         return;
       }
-      setErrorGeneral(fallo instanceof Error ? fallo.message : 'No se pudo crear la póliza');
+      setErrorGeneral(
+        fallo instanceof Error ? fallo.message : renovando ? 'No se pudo renovar la póliza' : 'No se pudo crear la póliza',
+      );
     }
   };
 
@@ -333,13 +363,30 @@ export default function PolizaCreatePage() {
   const sSub = form.tipo + (nombreRamo ? ' · ' + nombreRamo : '');
   const ivaBloqueado = liquidacion !== null && !liquidacion.aplica_iva;
 
+  // HU-016 CA-4: sin permiso, inexistente o no renovable, se explica en lugar del asistente.
+  if (renovando && (propuesta.error !== null || (propuesta.datos !== null && !propuesta.datos.disponible))) {
+    return (
+      <div className="card empty" data-testid="poliza-no-renovable">
+        {propuesta.error !== null
+          ? propuesta.error.message
+          : `La póliza ${propuesta.datos!.numero} no se puede renovar: ${propuesta.datos!.motivo}`}
+        <div style={{ marginTop: 12 }}>
+          <Link to={`/polizas/${renovarDe}`} className="btn btn-sm">Volver a la póliza</Link>
+        </div>
+      </div>
+    );
+  }
+  if (renovando && propuesta.datos === null) {
+    return <div className="card empty">Cargando la póliza a renovar…</div>;
+  }
+
   return (
     <>
-      <div className="det-back" onClick={() => navigate('/polizas')}>
+      <div className="det-back" onClick={() => navigate(renovando ? `/polizas/${renovarDe}` : '/polizas')}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M19 12H5M12 19l-7-7 7-7" />
         </svg>
-        Volver al listado
+        {renovando ? 'Volver a la póliza' : 'Volver al listado'}
       </div>
 
       {pendiente !== null && (
@@ -362,8 +409,15 @@ export default function PolizaCreatePage() {
         <div className="card c2-scr">
           <div className="c2-top">
             <div>
-              <div className="h1" style={{ fontSize: 18 }}>Crear póliza</div>
+              <div className="h1" style={{ fontSize: 18 }}>
+                {renovando ? `Renovar póliza ${propuesta.datos?.numero ?? ''}` : 'Crear póliza'}
+              </div>
               <div className="psub" style={{ marginTop: 2 }}>{sSub}</div>
+              {renovando && (
+                <div className="hint" data-testid="renovacion-origen">
+                  Renovación de la {propuesta.datos?.numero}: captura el número que asignó la aseguradora.
+                </div>
+              )}
             </div>
             <div style={{ flex: 1 }} />
             {estadoBorrador !== '' && (
@@ -709,18 +763,19 @@ export default function PolizaCreatePage() {
               {step === 4 && (
                 <>
                   <h2 className="form-h">Vendedor y resumen</h2>
-                  <p className="form-hd">Asigna el asesor y revisa antes de guardar.</p>
+                  <p className="form-hd">Asigna el vendedor y revisa antes de guardar.</p>
                   <div className="fgrid" style={{ marginBottom: 22 }}>
-                    <Campo id="asesor" label="Asesor asignado" requerido error={errores.asesor_id} testError="asesor_id">
+                    <Campo id="vendedor" label="Vendedor asignado" requerido error={errores.vendedor_id} testError="vendedor_id">
                       <select
-                        id="asesor"
-                        className={`inp${errores.asesor_id ? ' err' : ''}`}
-                        value={form.asesor_id ?? ''}
-                        onChange={(e) => cambiar('asesor_id', e.target.value === '' ? null : Number(e.target.value))}
-                        disabled={(asesores.datos ?? []).length <= 1}
-                        data-testid="campo-asesor_id"
+                        id="vendedor"
+                        className={`inp${errores.vendedor_id ? ' err' : ''}`}
+                        value={form.vendedor_id ?? ''}
+                        onChange={(e) => cambiar('vendedor_id', e.target.value === '' ? null : Number(e.target.value))}
+                        disabled={(vendedores.datos ?? []).length <= 1}
+                        data-testid="campo-vendedor_id"
                       >
-                        {(asesores.datos ?? []).map((a) => (
+                        {(vendedores.datos ?? []).length === 0 && <option value="">Sin vendedor enlazado a tu cuenta</option>}
+                        {(vendedores.datos ?? []).map((a) => (
                           <option key={a.id} value={a.id}>{a.nombre}{a.sede ? ` · ${a.sede}` : ''}</option>
                         ))}
                       </select>
@@ -754,7 +809,7 @@ export default function PolizaCreatePage() {
                       </Fila>
                     )}
                     <Fila etiqueta="Total a pagar" dato="total">{pesos(liquidacion?.total_pagar)}</Fila>
-                    <Fila etiqueta="Asesor" dato="asesor">{asesorElegido?.nombre ?? ''}</Fila>
+                    <Fila etiqueta="Vendedor" dato="vendedor">{vendedorElegido?.nombre ?? ''}</Fila>
                   </div>
                 </>
               )}
@@ -786,7 +841,7 @@ export default function PolizaCreatePage() {
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M20 6L9 17l-5-5" />
                     </svg>
-                    {enviando ? 'Creando…' : 'Crear póliza'}
+                    {renovando ? (enviando ? 'Renovando…' : 'Renovar póliza') : enviando ? 'Creando…' : 'Crear póliza'}
                   </button>
                 )}
               </div>

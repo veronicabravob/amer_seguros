@@ -12,7 +12,9 @@ Para probar endpoints protegidos, usa los clientes ya autenticados::
 Y para otro usuario cualquiera: `cliente_de(crear_usuario(correo=..., rol=...))`.
 """
 
+import itertools
 import json
+from decimal import Decimal
 
 import pytest
 from django.test import Client
@@ -165,3 +167,27 @@ def cliente_admin(cliente_de, usuario_admin):
 @pytest.fixture
 def cliente_asesor(cliente_de, usuario_asesor):
     return cliente_de(usuario_asesor)
+
+
+@pytest.fixture
+def crear_vendedor(db, crear_sede):
+    """Fábrica de vendedores (HU-017). Con `usuario`, lo enlaza y toma su nombre y su sede.
+
+    `crear_vendedor(usuario=asesor)`, `crear_vendedor("Agencia X", pct_comision=Decimal("30"))`.
+    """
+    from apps.comisiones.models import Vendedor
+
+    documentos = itertools.count(1)
+
+    def _crear(nombre=None, usuario=None, **extra):
+        extra.setdefault("documento", f"10{next(documentos):08d}")
+        sede = extra.pop("sede", None)
+        if sede is None:
+            sede = (
+                usuario.sede if usuario is not None and usuario.sede_id else crear_sede("Duitama")
+            )
+        extra.setdefault("pct_comision", Decimal("10"))
+        nombre = nombre or (usuario.nombre if usuario is not None else "Vendedor de Prueba")
+        return Vendedor.objects.create(nombre=nombre, usuario=usuario, sede=sede, **extra)
+
+    return _crear

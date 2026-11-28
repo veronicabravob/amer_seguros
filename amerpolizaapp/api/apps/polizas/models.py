@@ -165,6 +165,16 @@ class Poliza(ModeloAuditable):
         blank=True,
         related_name="polizas_asignadas",
     )
+    # HU-017 D1: el vendedor (con su esquema de comisión). `asesor` sigue siendo la cuenta dueña
+    # que decide "sus pólizas" en HU-020. Nulo en pólizas heredadas (HU-018 CA-3).
+    vendedor = models.ForeignKey(
+        "comisiones.Vendedor",
+        verbose_name="vendedor",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas",
+    )
     forma_pago = models.CharField(
         "forma de pago", max_length=12, choices=FormaPago.choices, default=FormaPago.CONTADO
     )
@@ -187,6 +197,16 @@ class Poliza(ModeloAuditable):
     fecha_inicio = models.DateField("fecha de inicio")
     fecha_fin = models.DateField("fecha de fin", db_index=True)
     renovable = models.BooleanField("es renovable", default=True)
+    # HU-016 D3: motivo del catálogo (HU-006) por el que no se renueva; bloquea "Renovar".
+    motivo_no_renovacion = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo de no renovación",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"no_renovacion": True},
+        related_name="polizas_no_renovadas",
+    )
 
     # --- ciclo de vida y renovación ---------------------------------------------------------
     estado = models.CharField(
@@ -229,6 +249,21 @@ class Poliza(ModeloAuditable):
     pct_retencion_ica = _porcentaje("% retención de ICA")
     valor_retencion_ica = _dinero("retención de ICA")
     comision_neta = _dinero("comisión neta")
+
+    # --- comisión del vendedor congelada (HU-018 D1) ----------------------------------------
+    vendedor_base = models.CharField("base de la comisión del vendedor", max_length=24, blank=True)
+    vendedor_anio = models.PositiveSmallIntegerField("año de vigencia", default=1)
+    vendedor_valor_base = _dinero("valor de la base del vendedor")
+    vendedor_pct_comision = _porcentaje("% comisión del vendedor")
+    vendedor_valor_comision = _dinero("comisión bruta del vendedor")
+    vendedor_pct_retencion = _porcentaje("% retención del vendedor")
+    vendedor_valor_retencion = _dinero("retención del vendedor")
+    vendedor_pct_retencion_ica = _porcentaje("% ICA del vendedor")
+    vendedor_valor_retencion_ica = _dinero("ICA del vendedor")
+    vendedor_pct_iva = _porcentaje("% IVA del vendedor")
+    vendedor_valor_iva = _dinero("IVA del vendedor")
+    vendedor_neto = _dinero("neto del vendedor")
+    vendedor_total_pagar = _dinero("total a pagar al vendedor")
 
     objects = PolizaQuerySet.as_manager()
 

@@ -10,6 +10,9 @@ import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PolizaDetailPage from './PolizaDetailPage';
 
+// HU-018: la tarjeta de comisión del vendedor tiene sus propias pruebas.
+vi.mock('./ComisionVendedorCard', () => ({ default: () => <div data-testid="comision-vendedor" /> }));
+
 vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
   obtenerPoliza: vi.fn(),
@@ -85,6 +88,9 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     },
     contadores: { anexos: 2, archivos: 0, siniestros: 1 },
     puede_editar: true,
+    renovar: { disponible: true, motivo: '' },
+    poliza_origen: null,
+    renovaciones: [],
     ...extra,
   };
 }
@@ -331,5 +337,60 @@ describe('api/polizas · porcentaje', () => {
   it('formatea sin decimales sobrantes', () => {
     expect(api.porcentaje('19.00')).toBe('19%');
     expect(api.porcentaje('15.50')).toBe('15,5%');
+  });
+});
+
+describe('HU-018 · comisión del vendedor en el detalle', () => {
+  it('la tarjeta sólo aparece con comisiones.ver (HU-020 RN-2)', async () => {
+    const { unmount } = montar();
+    expect(await screen.findByTestId('comision-vendedor')).toBeInTheDocument();
+    unmount();
+
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('comision-vendedor')).toBeNull();
+  });
+});
+
+
+describe('HU-016 · renovar desde el detalle', () => {
+  it('CA-1 · "Renovar" abre el asistente en modo renovación', async () => {
+    render(
+      <ConSesion usuario={usuarioDePrueba('Administrador')}>
+        <MemoryRouter initialEntries={['/polizas/7']}>
+          <Routes>
+            <Route path="/polizas/:id" element={<PolizaDetailPage />} />
+            <Route path="/polizas/:id/renovar" element={<div>asistente de renovación</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ConSesion>,
+    );
+
+    await userEvent.click(await screen.findByTestId('btn-renovar-poliza'));
+
+    expect(await screen.findByText('asistente de renovación')).toBeInTheDocument();
+  });
+
+  it('CA-4 · no renovable: botón deshabilitado y motivo', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ renovar: { disponible: false, motivo: 'La póliza está marcada como no renovable' } }),
+    );
+    montar();
+
+    expect(await screen.findByTestId('btn-renovar-poliza')).toBeDisabled();
+    expect(screen.getByTestId('poliza-no-renovable')).toHaveTextContent('marcada como no renovable');
+  });
+
+  it('RN-2 · muestra la cadena de renovaciones con enlaces', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({
+        poliza_origen: { id: 3, numero: 'ORIG-1' },
+        renovaciones: [{ id: 9, numero: 'REN-2' }],
+      }),
+    );
+    montar();
+
+    expect(await screen.findByTestId('poliza-dato-origen')).toHaveTextContent('ORIG-1');
+    expect(within(screen.getByTestId('poliza-dato-renovada-por')).getByRole('link')).toHaveAttribute('href', '/polizas/9');
   });
 });

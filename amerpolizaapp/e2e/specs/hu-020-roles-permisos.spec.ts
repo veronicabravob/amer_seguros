@@ -10,6 +10,9 @@
  * Recepción sembrada está inactiva (HU-001), así que la prueba de Recepción crea la suya.
  */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { URL_BASE } from '../apoyo/entorno';
 import { cedulaNueva } from '../apoyo/clientes';
@@ -17,6 +20,17 @@ import { crearClientePorApi, crearPolizaEnBase, listarPolizasPorApi, numeroUnico
 import { CUENTAS, enLaBaseDePruebas, ingresar } from '../apoyo/sesion';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Claves de `MATRIZ` en `api/apps/usuarios/permisos.py`, en el orden en que salen en `/me`. */
+function accionesDeLaMatriz(): string[] {
+  const fuente = readFileSync(path.join(RAIZ, 'api', 'apps', 'usuarios', 'permisos.py'), 'utf-8');
+  const matriz = fuente.split(/^MATRIZ: .*$/m)[1].split(/^\}$/m)[0];
+  const claves = [...matriz.matchAll(/^\s+"([a-z_]+\.[a-z_]+)":/gm)].map((m) => m[1]);
+  expect(claves.length).toBeGreaterThan(0);
+  return claves;
+}
+
 const CLAVE = 'Clave2026segura';
 const MENSAJE = 'No tienes permiso para esta sección';
 
@@ -80,9 +94,11 @@ test.describe('Requirement · Alcance del perfil Administrador', () => {
     expect(lista).toContain('configuracion.ver');
     expect(lista).toContain('comisiones.ver');
     expect(lista).toContain('usuarios.gestionar');
-    // HU-026 agregó `notificaciones.enviar` y `notificaciones.procesar` a la matriz.
     expect(lista).toContain('notificaciones.procesar');
-    expect(lista).toHaveLength(23);
+    expect(lista).toContain('vendedores.gestionar');
+    // El Administrador tiene todas las acciones de la matriz, en su orden: el total sale de la
+    // matriz (api/apps/usuarios/permisos.py) y no de un número fijo que cada HU tenga que tocar.
+    expect(lista).toEqual(accionesDeLaMatriz());
     await expect(menu(page).getByRole('link')).toHaveText([
       'Inicio',
       'Clientes',

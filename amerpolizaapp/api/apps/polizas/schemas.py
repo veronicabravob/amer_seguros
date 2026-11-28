@@ -143,6 +143,8 @@ class PolizaDetalleOut(PolizaFilaOut):
     renovable: bool
     forma_pago: str
     asesor_id: int | None
+    vendedor_id: int | None = Field(None, description="HU-017")
+    vendedor: str | None = Field(None, description="Nombre del vendedor (HU-017)")
     sede: str | None
     tomador: ParteOut
     asegurado: ParteOut
@@ -151,6 +153,21 @@ class PolizaDetalleOut(PolizaFilaOut):
     liquidacion: LiquidacionOut
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
+    renovar: "RenovacionDisponibleOut"
+    poliza_origen: "PolizaRefOut | None" = None
+    renovaciones: list["PolizaRefOut"] = []
+
+
+class RenovacionDisponibleOut(Schema):
+    """HU-016 D4: ¿se puede renovar? y, si no, por qué."""
+
+    disponible: bool
+    motivo: str
+
+
+class PolizaRefOut(Schema):
+    id: int
+    numero: str
 
 
 # --- HU-014: emisión ------------------------------------------------------------------------
@@ -179,7 +196,9 @@ class PolizaIn(Schema):
     pct_iva: Porcentaje | None = None
     pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
     valor_asegurado: Dinero | None = None
-    asesor_id: int | None = Field(None, description="Por defecto, quien emite")
+    vendedor_id: int | None = Field(
+        None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
+    )
     fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
 
 
@@ -188,7 +207,9 @@ class NumeroDisponibleOut(Schema):
     mensaje: str
 
 
-class AsesorOut(Schema):
+class VendedorAsignableOut(Schema):
+    """Vendedor del paso 4 (HU-017 D1)."""
+
     id: int
     nombre: str
     sede: str | None
@@ -207,3 +228,33 @@ class BorradorOut(Schema):
     datos: dict
     paso: int
     actualizado_en: datetime
+
+
+# --- HU-016: renovación ---------------------------------------------------------------------
+
+
+class DatosRenovacionOut(Schema):
+    tipo: str
+    cliente_id: int
+    cliente_nombre: str
+    aseguradora_id: int
+    ramo_id: int
+    riesgo: str
+    tipo_colectivo: str
+    numero_asegurados: int | None
+    criterio_agrupacion: str
+    polizas_a_agrupar: int | None
+    fecha_inicio: date
+    fecha_fin: date
+    renovable: bool
+    prima_neta: Decimal
+    valor_asegurado: Decimal
+    vendedor_id: int | None
+
+
+class PropuestaRenovacionOut(Schema):
+    poliza_id: int
+    numero: str
+    disponible: bool
+    motivo: str
+    datos: DatosRenovacionOut

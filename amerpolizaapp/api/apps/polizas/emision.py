@@ -13,8 +13,9 @@ from django.db import transaction
 
 from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
 from apps.clientes.models import Cliente
+from apps.comisiones import services as comisiones
+from apps.comisiones import vendedores
 from apps.core.excepciones import ReglaDeNegocio
-from apps.usuarios.models import Usuario
 
 from . import services
 from .models import (
@@ -29,11 +30,8 @@ MENSAJE_CLIENTE = "El cliente debe existir y estar activo"
 MENSAJE_ASEGURADORA = "La aseguradora debe existir y estar activa"
 MENSAJE_RAMO = "El ramo debe existir y estar activo"
 MENSAJE_RAMO_SIN_ASEGURADORA = "El ramo no está asociado a la aseguradora"
-MENSAJE_ASESOR = "El asesor asignado debe ser un vendedor activo"
+MENSAJE_VENDEDOR = "El vendedor asignado debe ser un vendedor activo"
 MENSAJE_ASEGURADOS = "Debe haber al menos un asegurado"
-
-# D1: perfiles que pueden figurar como vendedor (asesor asignado) de una póliza.
-ROLES_VENDEDOR = (Usuario.Rol.ADMINISTRADOR, Usuario.Rol.ASESOR)
 
 # CA-3: obligatorios propios de cada tipo de póliza.
 OBLIGATORIOS_POR_TIPO = {
@@ -88,15 +86,25 @@ def validar_numero(numero: str, aseguradora_id: int | None) -> dict:
     return {"disponible": False, "mensaje": MENSAJE_NUMERO_DUPLICADO}
 
 
-# --- vendedor (D1) --------------------------------------------------------------------------
+# --- vendedor (HU-017 D1) -------------------------------------------------------------------
 
 
-def asesores_asignables(usuario):
-    """Vendedores activos que `usuario` puede asignar: el Asesor sólo a sí mismo."""
-    vendedores = Usuario.objects.filter(estado=Usuario.Estado.ACTIVO, rol__in=ROLES_VENDEDOR)
-    if usuario.rol != Usuario.Rol.ADMINISTRADOR:
-        vendedores = vendedores.filter(pk=usuario.pk)
-    return vendedores.select_related("sede").order_by("nombre", "id")
+def vendedores_asignables(usuario):
+    """Vendedores activos que `usuario` puede asignar (el Asesor, sólo el de su cuenta)."""
+    return vendedores.asignables(usuario)
+
+
+def _vendedor(datos: dict, usuario):
+    """El vendedor elegido o, sin elección, el enlazado a quien emite (RN-2: siempre activo)."""
+    vendedor_id = datos.get("vendedor_id")
+    if vendedor_id:
+        return vendedores.asignables(usuario).filter(pk=vendedor_id).first()
+    return vendedores.vendedor_de(usuario)
+
+
+def cuenta_duena(vendedor, usuario):
+    """D1: la cuenta enlazada al vendedor o, si no tiene, quien emite (HU-020 "sus pólizas")."""
+    return vendedor.usuario if vendedor.usuario_id else usuario
 
 
 # --- referencias (RN-3) ---------------------------------------------------------------------
@@ -122,15 +130,12 @@ def _referencias(datos: dict, usuario) -> tuple:
         and not ComisionRamo.objects.filter(ramo=ramo, aseguradora=aseguradora).exists()
     ):
         errores["ramo_id"] = MENSAJE_RAMO_SIN_ASEGURADORA
-    asesor_id = datos.get("asesor_id") or usuario.pk
-    asesor = Usuario.objects.filter(
-        pk=asesor_id, estado=Usuario.Estado.ACTIVO, rol__in=ROLES_VENDEDOR
-    ).first()
-    if asesor is None:
-        errores["asesor_id"] = MENSAJE_ASESOR
+    vendedor = _vendedor(datos, usuario)
+    if vendedor is None:
+        errores["vendedor_id"] = MENSAJE_VENDEDOR
     if errores:
         raise ValidationError(errores)
-    return cliente, aseguradora, ramo, asesor
+    return cliente, aseguradora, ramo, vendedor
 
 
 def expedicion_por_defecto(inicio: date, hoy: date) -> date:
@@ -142,12 +147,17 @@ def expedicion_por_defecto(inicio: date, hoy: date) -> date:
 
 
 @transaction.atomic
-def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
-    """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario."""
+def crear_poliza(usuario, datos: dict, request=None, origen: Poliza | None = None) -> Poliza:
+    """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario.
+
+    Con `origen` es una renovación (HU-016 D6): queda marcada y enlazada, y el borrador de la
+    emisión nueva no se toca. Quién puede renovar y si se puede lo decide `renovacion`.
+    """
     faltantes = campos_faltantes(datos)
     if faltantes:
         raise ValidationError(faltantes)
-    cliente, aseguradora, ramo, asesor = _referencias(datos, usuario)
+    cliente, aseguradora, ramo, vendedor = _referencias(datos, usuario)
+    asesor = cuenta_duena(vendedor, usuario)
     if not numero_disponible(datos["numero"], aseguradora.pk):
         raise ReglaDeNegocio("numero_duplicado", MENSAJE_NUMERO_DUPLICADO, "numero")
 
@@ -172,8 +182,9 @@ def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
         aseguradora=aseguradora,
         ramo=ramo,
         cliente=cliente,
-        sede=asesor.sede,
+        sede=vendedor.sede,
         asesor=asesor,
+        vendedor=vendedor,
         riesgo=datos.get("riesgo") or "",
         tipo_colectivo=(datos.get("tipo_colectivo") or "") if colectiva else "",
         numero_asegurados=datos.get("numero_asegurados") if colectiva else None,
@@ -185,13 +196,17 @@ def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
         or expedicion_por_defecto(datos["fecha_inicio"], services.hoy()),
         renovable=datos.get("renovable", True),
         estado=Poliza.Estado.VIGENTE,
-        es_renovacion=False,
+        es_renovacion=origen is not None,
+        poliza_origen=origen,
         **calculo.campos_poliza(),
     )
-    # D1: quien emite debe poder editar lo que emite (el Asesor sólo se asigna a sí mismo).
+    # HU-018 D1: la comisión del vendedor se congela con la póliza.
+    comisiones.congelar(poliza)
+    # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
     services.registrar_alta(usuario, poliza)
-    BorradorPoliza.objects.filter(usuario=usuario).delete()
+    if origen is None:
+        BorradorPoliza.objects.filter(usuario=usuario).delete()
     return poliza
 
 

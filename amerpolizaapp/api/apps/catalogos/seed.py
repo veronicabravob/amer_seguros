@@ -41,7 +41,7 @@ NITS = [nit for _, nit, _, _ in ASEGURADORAS]
 
 # HU-015 CA-5: retenciones de ejemplo (% retención, % retención de IVA, % ICA) para la demo de
 # la comisión neta. Las demás aseguradoras quedan sin retenciones.
-RETENCIONES = {"900.814.916-1": ("11.00", "1.00", "0.97")}  # Berkley
+RETENCIONES = {"900.814.916-1": ("11.00", "15.00", "0.97")}  # Berkley (ReteIVA sobre el IVA)
 SIN_RETENCIONES = ("0.00", "0.00", "0.00")
 
 P = Ramo.Principal

@@ -16,6 +16,7 @@ import UsuarioFormPage from './pages/config/UsuarioFormPage';
 import SedesPage from './pages/config/SedesPage';
 import VendedoresListPage from './pages/config/VendedoresListPage';
 import VendedorFormPage from './pages/config/VendedorFormPage';
+import ComisionesPage from './pages/config/ComisionesPage';
 import AfiliacionPage from './pages/config/AfiliacionPage';
 import AseguradorasListPage from './pages/config/AseguradorasListPage';
 import AseguradoraFormPage from './pages/config/AseguradoraFormPage';
@@ -47,6 +48,10 @@ function App() {
               <Route path="nueva" element={<PolizaCreatePage />} />
             </Route>
             <Route path=":id" element={<PolizaDetailPage />} />
+            {/* HU-016: renovar exige poder editar (el backend lo verifica sobre esa póliza). */}
+            <Route element={<RutaConPermiso accion="polizas.editar" />}>
+              <Route path=":id/renovar" element={<PolizaCreatePage />} />
+            </Route>
           </Route>
 
           <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
@@ -70,6 +75,9 @@ function App() {
             <Route path="vendedores">
               <Route index element={<VendedoresListPage />} />
               <Route path="nuevo" element={<VendedorFormPage />} />
+            </Route>
+            <Route element={<RutaConPermiso accion="comisiones.ver" />}>
+              <Route path="comisiones" element={<ComisionesPage />} />
             </Route>
             <Route path="afiliacion" element={<AfiliacionPage />} />
             <Route path="aseguradoras">

@@ -53,7 +53,9 @@ def polizas_visibles(usuario) -> QuerySet:
 
 
 def _con_relaciones(queryset: QuerySet) -> QuerySet:
-    return queryset.select_related("cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede")
+    return queryset.select_related(
+        "cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede", "vendedor"
+    )
 
 
 # --- presentación ---------------------------------------------------------------------------
@@ -252,7 +254,8 @@ def registrar_alta(usuario, poliza: Poliza) -> Poliza:
         usuario,
         Bitacora.Accion.CREAR,
         poliza,
-        resumen=f"Registró la póliza {poliza.numero}",
+        resumen=f"Registró la póliza {poliza.numero}"
+        + (f" (renovación de la {poliza.poliza_origen.numero})" if poliza.poliza_origen_id else ""),
         datos={"cliente_id": poliza.cliente_id, "aseguradora_id": poliza.aseguradora_id},
     )
     if Poliza.objects.en_vigor(hoy()).filter(pk=poliza.pk).exists():
@@ -328,6 +331,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         "renovable": poliza.renovable,
         "forma_pago": poliza.forma_pago,
         "asesor_id": poliza.asesor_id,
+        "vendedor_id": poliza.vendedor_id,
+        "vendedor": poliza.vendedor.nombre if poliza.vendedor_id else None,
         "sede": poliza.sede.nombre if poliza.sede_id else None,
         "tomador": _parte(poliza.cliente),
         "asegurado": _parte(poliza.asegurado_efectivo),
@@ -342,7 +347,26 @@ def detalle(usuario, poliza_id: int) -> dict:
         "liquidacion": liquidacion_guardada(poliza, ve_comision),
         "contadores": contadores(poliza),
         "puede_editar": puede_editar(usuario, poliza),
+        # HU-016 D4 y D7: si se puede renovar (y por qué no) y la cadena de renovaciones.
+        # Es `renovar` y no `renovacion`: ésa ya es la etiqueta RENOV de la fila.
+        "renovar": _disponibilidad(poliza),
+        "poliza_origen": (
+            {"id": poliza.poliza_origen_id, "numero": poliza.poliza_origen.numero}
+            if poliza.poliza_origen_id
+            else None
+        ),
+        "renovaciones": [
+            {"id": r.pk, "numero": r.numero} for r in poliza.renovaciones.order_by("id")
+        ],
     }
+
+
+def _disponibilidad(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .renovacion import disponibilidad
+
+    return asdict(disponibilidad(poliza, hoy()))
 
 
 # --- liquidación (HU-015) -------------------------------------------------------------------

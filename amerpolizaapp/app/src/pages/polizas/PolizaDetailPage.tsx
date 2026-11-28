@@ -12,6 +12,8 @@ import {
   type PolizaDetalle,
 } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
+import { usePuede } from '../../components/auth/permisos';
+import ComisionVendedorCard from './ComisionVendedorCard';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 
@@ -37,6 +39,7 @@ export default function PolizaDetailPage() {
   const polizaId = Number(id);
   const valido = Number.isInteger(polizaId) && polizaId > 0;
   const [tab, setTab] = useState('resumen');
+  const puede = usePuede();
 
   const { datos: d, error, cargando, recargar } = useConsulta(
     (signal) => obtenerPoliza(polizaId, signal),
@@ -134,8 +137,17 @@ export default function PolizaDetailPage() {
               Editar
             </button>
           )}
+          {/* HU-016 CA-4: deshabilitada con el motivo cuando no se puede renovar. */}
           {d.puede_editar && (
-            <button className="btn" type="button" data-testid="btn-renovar-poliza">
+            <button
+              className="btn"
+              type="button"
+              data-testid="btn-renovar-poliza"
+              disabled={!d.renovar.disponible}
+              title={d.renovar.disponible ? undefined : d.renovar.motivo}
+              aria-describedby={d.renovar.disponible ? undefined : 'poliza-no-renovable'}
+              onClick={() => navigate(`/polizas/${d.id}/renovar`)}
+            >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8" />
               </svg>
@@ -150,6 +162,12 @@ export default function PolizaDetailPage() {
           </button>
         </div>
       </div>
+
+      {d.puede_editar && !d.renovar.disponible && (
+        <p className="hint" id="poliza-no-renovable" data-testid="poliza-no-renovable" style={{ margin: '-6px 0 12px' }}>
+          No se puede renovar: {d.renovar.motivo}
+        </p>
+      )}
 
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
 
@@ -174,8 +192,16 @@ export default function PolizaDetailPage() {
               <InfoItem campo="renovable" label="Es renovable" value={d.renovable ? 'Sí' : 'No'} />
               <InfoItem campo="forma-pago" label="Forma de pago" value={d.forma_pago} />
               <InfoItem campo="asesor" label="Asesor" value={d.asesor ?? 'Sin asignar'} />
+              {/* HU-016 RN-2: cadena de renovaciones. */}
+              {d.poliza_origen !== null && (
+                <EnlacePoliza campo="origen" label="Renovación de" poliza={d.poliza_origen} />
+              )}
+              {d.renovaciones.map((r) => (
+                <EnlacePoliza key={r.id} campo="renovada-por" label="Renovada por" poliza={r} />
+              ))}
             </div>
           </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card side-card" data-testid="poliza-valores">
             <div className="prima-big">
               <div className="prima-num money" data-testid="poliza-prima-anual">{dinero(liq.prima_total)}</div>
@@ -219,6 +245,9 @@ export default function PolizaDetailPage() {
               <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Total a pagar</span>
               <span className="v money" style={{ color: 'var(--ink)' }}>{dinero(liq.total_pagar)}</span>
             </div>
+          </div>
+          {/* HU-018: comisión del vendedor, sólo con `comisiones.ver` (HU-020 RN-2). */}
+          {puede('comisiones.ver') && <ComisionVendedorCard polizaId={d.id} />}
           </div>
         </div>
       )}
@@ -304,6 +333,17 @@ export default function PolizaDetailPage() {
         </div>
       )}
     </>
+  );
+}
+
+function EnlacePoliza({ campo, label, poliza }: { campo: string; label: string; poliza: { id: number; numero: string } }) {
+  return (
+    <div className="info-item">
+      <div className="info-l">{label}</div>
+      <div className="info-v mono" data-testid={`poliza-dato-${campo}`}>
+        <Link to={`/polizas/${poliza.id}`}>{poliza.numero}</Link>
+      </div>
+    </div>
   );
 }
 
