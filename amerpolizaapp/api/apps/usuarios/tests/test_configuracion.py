@@ -8,7 +8,23 @@ import pytest
 CLAVE = "clave-de-produccion-con-al-menos-32-bytes-ok"
 
 
+_VARIABLES_BD = (
+    "DATABASE_URL",
+    "DJANGO_DB_ENGINE",
+    "DJANGO_DB_NAME",
+    "DJANGO_DB_USER",
+    "DJANGO_DB_PASSWORD",
+    "DJANGO_DB_HOST",
+    "DJANGO_DB_PORT",
+    "DJANGO_DB_CONN_MAX_AGE",
+)
+
+
 def _cargar_prod(monkeypatch, **entorno):
+    # Las variables de BD del proceso (p. ej. al correr la suite contra PostgreSQL) no se
+    # filtran a estas pruebas: cada una fija sólo las suyas.
+    for nombre in _VARIABLES_BD:
+        monkeypatch.delenv(nombre, raising=False)
     monkeypatch.setenv("DJANGO_SECRET_KEY", CLAVE)
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "polizas.amerseguros.com")
     for nombre, valor in entorno.items():
@@ -22,6 +38,7 @@ def test_prod_confia_en_el_https_del_proxy(monkeypatch):
 
     assert prod.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
     assert prod.SECURE_SSL_REDIRECT is True
+    assert prod.SECURE_HSTS_PRELOAD is True
 
 
 def test_prod_prohibe_enmarcar_la_aplicacion(monkeypatch):
@@ -60,13 +77,49 @@ def test_prod_lee_la_base_de_datos_del_entorno(monkeypatch):
 
 
 def test_prod_sin_variables_de_bd_usa_sqlite(monkeypatch):
-    for nombre in ("DJANGO_DB_ENGINE", "DJANGO_DB_NAME"):
-        monkeypatch.delenv(nombre, raising=False)
-
     prod = _cargar_prod(monkeypatch)
 
     assert prod.DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3"
     assert prod.DATABASES["default"]["OPTIONS"] == {"transaction_mode": "IMMEDIATE"}
+
+
+def test_prod_lee_database_url(monkeypatch):
+    prod = _cargar_prod(
+        monkeypatch,
+        DATABASE_URL="postgres://amer_app:cl%40ve@db.interna:5433/amer?sslmode=require",
+        DJANGO_DB_ENGINE="django.db.backends.sqlite3",  # DATABASE_URL tiene prioridad
+        DJANGO_DB_CONN_MAX_AGE="0",
+    )
+
+    base = prod.DATABASES["default"]
+    assert base == {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "amer",
+        "USER": "amer_app",
+        "PASSWORD": "cl@ve",
+        "HOST": "db.interna",
+        "PORT": "5433",
+        "OPTIONS": {"sslmode": "require"},
+        "CONN_MAX_AGE": 0,
+    }
+
+
+def test_database_url_de_sqlite_conserva_el_modo_immediate():
+    from config.settings.bd import desde_url
+
+    assert desde_url("sqlite:///db.prod.sqlite3") == {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": "db.prod.sqlite3",
+        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
+    }
+    assert desde_url("sqlite:////srv/amer/db.sqlite3")["NAME"] == "/srv/amer/db.sqlite3"
+
+
+def test_database_url_con_esquema_desconocido_falla():
+    from config.settings.bd import desde_url
+
+    with pytest.raises(ValueError):
+        desde_url("mysql://u:c@h/amer")
 
 
 def test_prod_no_acepta_bearer_ni_publica_la_documentacion(monkeypatch):
