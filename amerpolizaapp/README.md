@@ -16,6 +16,7 @@ docs/
   guias/       Guía de desarrollo y biblioteca de prompts
   DESIGN-SYSTEM.md   Contrato visual: tokens, clases y componentes existentes
   DATOS.md           Política de datos y registro de anonimización
+  despliegue.md      Producción: PostgreSQL, waitress, proxy TLS, correo, avisos y respaldos
 .claude/skills/  Buenas prácticas que el agente aplica automáticamente
 openspec/        Especificaciones y cambios (se crea con `openspec init`)
 ```
