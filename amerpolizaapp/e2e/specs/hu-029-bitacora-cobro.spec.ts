@@ -32,8 +32,7 @@ function crearRecepcionEnBase(): string {
       '    nombre="Recepción E2E", rol=Usuario.Rol.RECEPCION,',
       '    sede=Sede.objects.get(nombre="Duitama"), estado=Usuario.Estado.ACTIVO)',
       'print("ok")',
-    ].join('
-'),
+    ].join('\n'),
   );
   return correo;
 }
