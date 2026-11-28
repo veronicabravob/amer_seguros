@@ -73,14 +73,22 @@ DEBE sumarse al IVA y al total a pagar.
 ### Requirement: Retenciones de la aseguradora
 
 Cuando la aseguradora tiene retención, retención de IVA o ICA configuradas, el sistema DEBE (MUST)
-calcular cada una sobre la comisión, descontarlas y mostrar la comisión neta. La suma de los
-porcentajes NO DEBE superar 100.
+calcular la retención en la fuente y la ReteICA sobre la comisión bruta, y la ReteIVA sobre el IVA
+de la comisión (comisión × % de IVA configurado en la aseguradora × % de ReteIVA), descontarlas y
+mostrar la comisión neta, que nunca es negativa. La ReteIVA DEBE aplicarse sólo si la agencia es
+responsable de IVA (`AGENCIA_RESPONSABLE_IVA`, por defecto sí); si no lo es, vale 0. La suma de
+los porcentajes efectivos sobre la comisión NO DEBE superar 100.
 
 #### Scenario: Retenciones combinadas
 
-- **WHEN** la aseguradora tiene 11 % de retención, 1 % de retención de IVA y 0,97 % de ICA y la comisión es `$ 200.000`
-- **THEN** las retenciones son `$ 22.000`, `$ 2.000` y `$ 1.940`
-- **AND** la comisión neta es `$ 174.060`
+- **WHEN** la aseguradora tiene 19 % de IVA, 11 % de retención, 15 % de ReteIVA y 0,97 % de ICA y la comisión es `$ 200.000`
+- **THEN** las retenciones son `$ 22.000`, `$ 5.700` (200.000 × 19 % × 15 %) y `$ 1.940`
+- **AND** la comisión neta es `$ 170.360`
+
+#### Scenario: Agencia no responsable de IVA
+
+- **WHEN** la agencia no es responsable de IVA y se liquida la misma comisión de `$ 200.000`
+- **THEN** la ReteIVA es `$ 0` y la comisión neta es `$ 176.060`
 
 ### Requirement: Formato de moneda
 

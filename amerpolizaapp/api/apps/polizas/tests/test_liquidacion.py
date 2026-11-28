@@ -135,16 +135,58 @@ def test_hu015_ca5_retenciones_combinadas_y_comision_neta():
     liq = _liq(
         pct_comision=D("20"),
         pct_retencion=D("11"),
-        pct_retencion_iva=D("1"),
+        pct_retencion_iva=D("15"),
         pct_retencion_ica=D("0.97"),
     )
 
+    # ReteIVA sobre el IVA de la comisión: 200.000 × 19 % × 15 % = 5.700.
     assert (liq.valor_retencion, liq.valor_retencion_iva, liq.valor_retencion_ica) == (
         D("22000"),
-        D("2000"),
+        D("5700"),
         D("1940"),
     )
-    assert liq.comision_neta == D("174060")
+    assert liq.comision_neta == D("170360")
+
+
+def test_hu015_ca5_reteiva_se_calcula_sobre_el_iva_de_la_comision_y_no_sobre_la_comision():
+    liq = _liq(pct_comision=D("10"), pct_retencion_iva=D("15"))  # c = 100.000
+
+    assert liq.valor_retencion_iva == al_peso(D("100000") * D("0.19") * D("0.15")) == D("2850")
+    assert liq.valor_retencion_iva != D("15000")
+
+
+def test_hu015_ca5_reteiva_usa_el_iva_configurado_y_no_un_19_fijo():
+    liq = _liq(pct_comision=D("10"), pct_retencion_iva=D("15"), pct_iva_comision=D("16"))
+
+    assert liq.valor_retencion_iva == D("2400")  # 100.000 × 16 % × 15 %
+
+
+def test_hu015_ca5_reteiva_redondea_al_peso_desde_el_valor_exacto():
+    # c exacta = 33.333,33…; IVA 19 % × ReteIVA 15 % = 949,99… → 950.
+    liq = _liq(prima=D("333333.33"), pct_comision=D("10"), pct_retencion_iva=D("15"))
+
+    assert liq.valor_retencion_iva == D("950")
+
+
+def test_hu015_ca5_agencia_no_responsable_de_iva_no_tiene_reteiva():
+    liq = _liq(
+        pct_comision=D("20"),
+        pct_retencion=D("11"),
+        pct_retencion_iva=D("15"),
+        pct_retencion_ica=D("0.97"),
+        agencia_responsable_iva=False,
+    )
+
+    assert liq.valor_retencion_iva == 0
+    assert liq.pct_retencion_iva == 0
+    assert liq.comision_neta == D("176060")  # 200.000 − 22.000 − 1.940
+
+
+def test_hu015_ca5_iva_de_comision_fuera_de_rango_se_rechaza():
+    with pytest.raises(ValidationError) as error:
+        _liq(pct_iva_comision=D("101"))
+
+    assert error.value.message_dict == {"pct_iva_comision": [MENSAJE_PORCENTAJE]}
 
 
 def test_hu015_ca5_las_retenciones_se_calculan_sobre_la_comision_exacta():
@@ -164,6 +206,7 @@ def test_hu015_ca5_la_comision_neta_nunca_es_negativa():
         pct_comision=D("10"),
         pct_retencion=D("50"),
         pct_retencion_iva=D("50"),
+        pct_iva_comision=D("100"),  # el IVA de la comisión es toda la comisión
     )
 
     assert liq.valor_retencion + liq.valor_retencion_iva == D("2")
@@ -178,6 +221,7 @@ def test_hu015_ca5_comision_neta_tope_en_cero():
         pct_retencion=D("33.34"),  # 1,1669 → 1
         pct_retencion_iva=D("33.33"),  # 1,16655 → 1
         pct_retencion_ica=D("33.33"),
+        pct_iva_comision=D("100"),
     )
     assert liq.comision_neta == D("1")
 
@@ -189,6 +233,7 @@ def test_hu015_ca5_comision_neta_tope_en_cero():
         pct_retencion=D("21"),
         pct_retencion_iva=D("21"),
         pct_retencion_ica=D("21"),
+        pct_iva_comision=D("100"),
     )
     assert liq.valor_comision == D("2")
     assert liq.comision_neta == D("0")
@@ -196,9 +241,16 @@ def test_hu015_ca5_comision_neta_tope_en_cero():
 
 def test_hu015_ca5_retenciones_que_suman_mas_de_cien_se_rechazan():
     with pytest.raises(ValidationError) as error:
-        _liq(pct_retencion=D("60"), pct_retencion_iva=D("41"))
+        _liq(pct_retencion=D("60"), pct_retencion_ica=D("41"))
 
     assert error.value.message_dict == {"pct_retencion": [MENSAJE_RETENCIONES]}
+
+
+def test_hu015_ca5_la_reteiva_pesa_segun_el_iva_al_sumar_las_retenciones():
+    # 60 % + 100 % × 19 % = 79 %: no supera 100 aunque los porcentajes sumen 160.
+    liq = _liq(pct_comision=D("10"), pct_retencion=D("60"), pct_retencion_iva=D("100"))
+
+    assert liq.comision_neta == D("100000") - D("60000") - D("19000")
 
 
 # --- CA-7: prima no válida y demás entradas -------------------------------------------------
@@ -253,7 +305,7 @@ def ramo_con_comision(crear_ramo, crear_aseguradora):
     aseguradora = crear_aseguradora(
         pct_iva=D("19"),
         pct_retencion=D("11"),
-        pct_retencion_iva=D("1"),
+        pct_retencion_iva=D("15"),
         pct_retencion_ica=D("0.97"),
     )
     ComisionRamo.objects.create(
@@ -285,8 +337,30 @@ def test_liquidar_para_usa_la_configuracion(ramo_con_comision):
 
     assert liq.iva_gastos == D("8550")
     assert liq.valor_comision == D("200000")
-    assert liq.comision_neta == D("174060")
+    assert liq.valor_retencion_iva == D("5700")
+    assert liq.comision_neta == D("170360")
     assert liq.valor_asegurado == 0
+
+
+def test_liquidar_para_reteiva_con_el_iva_de_la_aseguradora_aunque_el_ramo_este_exento(
+    ramo_con_comision,
+):
+    ramo, aseguradora = ramo_con_comision
+    ramo.aplica_iva = False
+
+    liq = liquidar_para(ramo, aseguradora, D("1000000"))
+
+    assert liq.pct_iva == 0
+    assert liq.valor_retencion_iva == D("5700")
+
+
+def test_liquidar_para_lee_agencia_responsable_iva_de_settings(ramo_con_comision, settings):
+    settings.AGENCIA_RESPONSABLE_IVA = False
+
+    liq = liquidar_para(*ramo_con_comision, D("1000000"))
+
+    assert liq.valor_retencion_iva == 0
+    assert liq.comision_neta == D("176060")
 
 
 def test_liquidar_para_respeta_los_ajustes(ramo_con_comision):

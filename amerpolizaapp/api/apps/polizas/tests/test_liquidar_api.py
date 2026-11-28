@@ -19,7 +19,7 @@ def config(crear_ramo, crear_aseguradora):
     aseguradora = crear_aseguradora(
         pct_iva=D("19"),
         pct_retencion=D("11"),
-        pct_retencion_iva=D("1"),
+        pct_retencion_iva=D("15"),
         pct_retencion_ica=D("0.97"),
     )
     ComisionRamo.objects.create(
@@ -43,7 +43,7 @@ def test_hu015_liquida_sin_guardar_para_la_administradora(cliente_admin, config)
     assert D(c["iva_gastos"]) == D("8550")
     assert D(c["total_pagar"]) == D("1243550")
     assert D(c["valor_comision"]) == D("200000")
-    assert D(c["comision_neta"]) == D("174060")
+    assert D(c["comision_neta"]) == D("170360")  # 200.000 − 22.000 − 5.700 − 1.940
     assert c["modo"] == "neta"
     assert c["aplica_iva"] is True and c["calcular_iva_gastos"] is True
     assert c["base_comision"] == "prima_neta"
@@ -130,7 +130,7 @@ def test_hu015_rn3_el_detalle_muestra_lo_guardado_aunque_cambie_el_ramo(
     assert liq["pct_comision"] == D("20")
     assert liq["valor_comision"] == D("200000")
     assert liq["valor_retencion"] == D("22000")
-    assert liq["comision_neta"] == D("174060")
+    assert liq["comision_neta"] == D("170360")
     assert liq["iva_prima"] == D("190000")
     assert liq["iva_gastos"] == D("8550")
 

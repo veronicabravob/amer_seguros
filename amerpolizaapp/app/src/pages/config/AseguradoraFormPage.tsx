@@ -31,7 +31,7 @@ const CONTACTO: { campo: Campo; etiqueta: string; placeholder: string; req?: boo
 const RETENCIONES: { campo: Campo; etiqueta: string }[] = [
   { campo: 'pct_retencion', etiqueta: '% Retención' },
   { campo: 'pct_iva', etiqueta: '% IVA' },
-  { campo: 'pct_retencion_iva', etiqueta: '% Retención IVA' },
+  { campo: 'pct_retencion_iva', etiqueta: '% ReteIVA (sobre el IVA de la comisión)' },
   { campo: 'pct_retencion_ica', etiqueta: '% Retención ICA' },
 ];
 

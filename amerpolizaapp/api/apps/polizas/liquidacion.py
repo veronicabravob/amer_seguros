@@ -7,12 +7,25 @@ redondeados para que las sumas cuadren al peso (design D1).
 
 `liquidar()` es una función pura: no lee la base. `proponer()` lee la configuración del ramo y de
 la aseguradora (design D8) y `liquidar_para()` junta ambas cosas.
+
+Retenciones de la aseguradora sobre la comisión (CA-5, design D7, decisión del producto del
+2026-11-27). Con `c` la comisión exacta (sin redondear)::
+
+    retención en la fuente = r(c × %retención / 100)
+    ReteICA                = r(c × %ICA / 100)
+    ReteIVA                = r(c × %IVA comisión / 100 × %ReteIVA / 100)   (sólo si la agencia
+                             es responsable de IVA, `settings.AGENCIA_RESPONSABLE_IVA`; si no, 0)
+    comisión neta          = máx(0, r(c) − retención − ReteIVA − ReteICA)
+
+`r` redondea al peso con `ROUND_HALF_UP`. El %IVA de la comisión es el % de IVA configurado en la
+aseguradora (no depende de si el ramo está exento: la comisión es un servicio de la agencia).
 """
 
 from dataclasses import asdict, dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 
 from apps.catalogos.models import ComisionRamo
@@ -53,6 +66,18 @@ class Entrada:
     pct_retencion_iva: Decimal = CERO
     pct_retencion_ica: Decimal = CERO
     valor_asegurado: Decimal = CERO
+    # ReteIVA (D7): % de IVA de la comisión (`None` = el `pct_iva` capturado) y si la agencia es
+    # responsable de IVA (si no lo es, no hay IVA de la comisión que retener).
+    pct_iva_comision: Decimal | None = None
+    agencia_responsable_iva: bool = True
+
+    @property
+    def tasa_iva_comision(self) -> Decimal:
+        """Fracción del IVA de la comisión sobre la que se aplica la ReteIVA (0 si no aplica)."""
+        if not self.agencia_responsable_iva:
+            return CERO
+        pct = self.pct_iva if self.pct_iva_comision is None else self.pct_iva_comision
+        return pct / CIEN
 
 
 @dataclass(frozen=True)
@@ -97,7 +122,11 @@ def _validar(entrada: Entrada) -> None:
     for campo in PORCENTAJES:
         if not CERO <= getattr(entrada, campo) <= CIEN:
             errores[campo] = MENSAJE_PORCENTAJE
-    retenciones = entrada.pct_retencion + entrada.pct_retencion_iva + entrada.pct_retencion_ica
+    if entrada.pct_iva_comision is not None and not CERO <= entrada.pct_iva_comision <= CIEN:
+        errores["pct_iva_comision"] = MENSAJE_PORCENTAJE
+    # Porcentaje efectivo sobre la comisión: la ReteIVA pesa %ReteIVA × %IVA de la comisión.
+    efectiva_iva = entrada.pct_retencion_iva * entrada.tasa_iva_comision
+    retenciones = entrada.pct_retencion + efectiva_iva + entrada.pct_retencion_ica
     if "pct_retencion" not in errores and retenciones > CIEN:
         errores["pct_retencion"] = MENSAJE_RETENCIONES
     if errores:
@@ -126,7 +155,7 @@ def liquidar(entrada: Entrada) -> Liquidacion:
     comision = prima_neta * entrada.pct_comision / CIEN  # exacta: base de las retenciones
     valor_comision = al_peso(comision)
     retencion = al_peso(comision * entrada.pct_retencion / CIEN)
-    retencion_iva = al_peso(comision * entrada.pct_retencion_iva / CIEN)
+    retencion_iva = al_peso(comision * entrada.tasa_iva_comision * entrada.pct_retencion_iva / CIEN)
     retencion_ica = al_peso(comision * entrada.pct_retencion_ica / CIEN)
     comision_neta = max(CERO, valor_comision - retencion - retencion_iva - retencion_ica)
 
@@ -144,7 +173,8 @@ def liquidar(entrada: Entrada) -> Liquidacion:
         valor_comision=valor_comision,
         pct_retencion=entrada.pct_retencion,
         valor_retencion=retencion,
-        pct_retencion_iva=entrada.pct_retencion_iva,
+        # Sin IVA de la comisión que retener (agencia no responsable), el % congelado es 0.
+        pct_retencion_iva=entrada.pct_retencion_iva if entrada.tasa_iva_comision else CERO,
         valor_retencion_iva=retencion_iva,
         pct_retencion_ica=entrada.pct_retencion_ica,
         valor_retencion_ica=retencion_ica,
@@ -206,5 +236,7 @@ def liquidar_para(
             pct_retencion_iva=aseguradora.pct_retencion_iva,
             pct_retencion_ica=aseguradora.pct_retencion_ica,
             valor_asegurado=CERO if valor_asegurado is None else valor_asegurado,
+            pct_iva_comision=aseguradora.pct_iva,
+            agencia_responsable_iva=settings.AGENCIA_RESPONSABLE_IVA,
         )
     )

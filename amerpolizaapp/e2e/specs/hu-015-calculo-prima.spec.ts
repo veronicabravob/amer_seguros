@@ -6,8 +6,8 @@
  * y del requirement "IVA aplicable a la prima" de `specs/ramos/spec.md`.
  *
  * Se apoya en la semilla: 994-0024-14 (Berkley · Cumplimiento, prima anual $ 14.880.000 con IVA
- * incluido, 15 % de comisión, gastos $ 45.000 con IVA, Berkley con 11 % de retención, 1 % de
- * retención de IVA y 0,97 % de ICA) y VID-2210-33 (Previsora · Vida Grupo, ramo exento de IVA).
+ * incluido, 15 % de comisión, gastos $ 45.000 con IVA, Berkley con 19 % de IVA, 11 % de retención,
+ * 15 % de ReteIVA —sobre el IVA de la comisión— y 0,97 % de ICA) y VID-2210-33 (Previsora · Vida Grupo, ramo exento de IVA).
  * El paso 3 del asistente se verifica en `hu-014-crear-poliza.spec.ts` (CA-6).
  */
 
@@ -147,13 +147,16 @@ test.describe('Requirement · Gastos de expedición con IVA', () => {
 });
 
 test.describe('Requirement · Retenciones de la aseguradora', () => {
+  // Scenario "Agencia no responsable de IVA": depende de AGENCIA_RESPONSABLE_IVA, que se fija al
+  // arrancar el API; lo verifican las unitarias (test_liquidacion.py, test_liquidar_api.py).
   test('@regresion CA-5 · retenciones combinadas', async ({ page }, testInfo) => {
     await entrarComo(page);
     const { id, ramo_id, aseguradora_id } = await configDe(page, '994-0024-14');
 
     const { cuerpo } = await liquidar(page, { ramo_id, aseguradora_id, prima: '1000000', pct_comision: '20' });
-    expect([n(cuerpo.valor_retencion), n(cuerpo.valor_retencion_iva), n(cuerpo.valor_retencion_ica)]).toEqual([22_000, 2_000, 1_940]);
-    expect(n(cuerpo.comision_neta)).toBe(174_060);
+    expect([n(cuerpo.valor_retencion), n(cuerpo.valor_retencion_iva), n(cuerpo.valor_retencion_ica)]).toEqual([22_000, 5_700, 1_940]);
+    // ReteIVA sobre el IVA de la comisión: 200.000 × 19 % × 15 % = 5.700.
+    expect(n(cuerpo.comision_neta)).toBe(170_360);
 
     // La tarjeta del detalle muestra las retenciones y la comisión neta guardadas.
     await page.goto(`/polizas/${id}`);
