@@ -1,0 +1,185 @@
+"""Indicadores del tablero (HU-021, design D1–D4 de `hu-021-kpis`).
+
+Todo parte de `cartera(usuario)`, que a su vez parte de `polizas.services.polizas_visibles`: el
+tablero no decide por su cuenta qué pólizas ve cada perfil ni cada sede. Encima de eso sólo
+recorta la cartera propia cuando la matriz de HU-020 da a `dashboard.ver` alcance `propias`
+(el Asesor comercial ve las pólizas donde es el asesor asignado).
+
+Los valores monetarios se leen de la liquidación congelada en cada póliza (HU-015 RN-3): nunca se
+recalculan. El estado de vigencia se traduce a rangos de `fecha_fin` contra `hoy()`, en la hora de
+Colombia, con las mismas constantes de `apps.polizas.vigencia`.
+"""
+
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db.models import Count, DecimalField, Exists, OuterRef, Q, QuerySet, Sum, Value
+from django.db.models.functions import Coalesce
+
+from apps.polizas import services as polizas_services
+from apps.polizas import vigencia
+from apps.polizas.models import Poliza
+from apps.usuarios.permisos import Alcance, alcance
+
+# D3: una renovación sigue "abierta" hasta 30 días después del vencimiento sin renovar.
+DIAS_RENOVACION_VENCIDA = 30
+
+CERO = Decimal("0")
+
+
+def hoy() -> date:
+    """La fecha del sistema (la misma de pólizas, para que las pruebas la congelen una vez)."""
+    return polizas_services.hoy()
+
+
+# --- alcance (D1) ---------------------------------------------------------------------------
+
+
+def es_cartera_propia(usuario) -> bool:
+    """HU-021 CA-4: ¿el perfil ve sólo su cartera? Lo decide la matriz (`dashboard.ver`)."""
+    return alcance(getattr(usuario, "rol", None), "dashboard.ver") is Alcance.PROPIAS
+
+
+def cartera(usuario) -> QuerySet:
+    """Pólizas sobre las que se calcula el tablero del usuario.
+
+    Parte siempre de `polizas_visibles` (sin filtros de sede propios) y, con alcance `propias`,
+    deja sólo las pólizas donde el usuario es el asesor asignado (HU-020 design D2).
+    """
+    polizas = polizas_services.polizas_visibles(usuario)
+    if es_cartera_propia(usuario):
+        polizas = polizas.filter(asesor_id=usuario.pk)
+    return polizas
+
+
+# --- fechas de comparación (D2) -------------------------------------------------------------
+
+
+def cierre_mes_anterior(dia: date) -> date:
+    """Último día del mes anterior a `dia`: el corte contra el que se compara."""
+    return dia.replace(day=1) - timedelta(days=1)
+
+
+# --- condiciones (D2, D3) -------------------------------------------------------------------
+
+
+def _vigentes_hoy() -> Q:
+    """Hoy manda el ciclo de vida guardado: sólo `estado = Vigente` (igual que los chips)."""
+    return Q(estado=Poliza.Estado.VIGENTE)
+
+
+def _vigentes_al(corte: date) -> Q:
+    """Pólizas que en `corte` figuraban con `estado = Vigente`, reconstruidas por fechas.
+
+    - Ya estaban expedidas (`fecha_expedicion <= corte`).
+    - No están Canceladas: la fecha de cancelación no se guarda y se excluyen siempre (D2).
+    - Una Renovada sigue contando mientras su renovación no se había expedido en `corte`.
+    """
+    renovada_antes = Exists(
+        Poliza.objects.filter(poliza_origen=OuterRef("pk"), fecha_expedicion__lte=corte)
+    )
+    return (
+        Q(fecha_expedicion__lte=corte)
+        & ~Q(estado=Poliza.Estado.CANCELADA)
+        & ~(Q(estado=Poliza.Estado.RENOVADA) & Q(renovada_antes))
+    )
+
+
+def condiciones(dia: date, es_hoy: bool) -> dict[str, Q]:
+    """Las condiciones de cada indicador evaluadas en `dia`.
+
+    - Activas: vigentes en sentido amplio (Vigente y Por vencer), `fecha_fin >= dia`.
+    - Por vencer: `dia <= fecha_fin <= dia + 30` (HU-012 RN-1, la misma regla del listado).
+    - Renovaciones abiertas: renovables, con `dia - 30 <= fecha_fin <= dia + 30` (D3).
+    """
+    base = _vigentes_hoy() if es_hoy else _vigentes_al(dia)
+    limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
+    abiertas_desde = dia - timedelta(days=DIAS_RENOVACION_VENCIDA)
+    renovaciones = base & Q(renovable=True, fecha_fin__gte=abiertas_desde, fecha_fin__lte=limite)
+    return {
+        "activas": base & Q(fecha_fin__gte=dia),
+        "por_vencer": base & Q(fecha_fin__gte=dia, fecha_fin__lte=limite),
+        "renovaciones": renovaciones,
+        "renovaciones_vencidas": renovaciones & Q(fecha_fin__lt=dia),
+    }
+
+
+def _suma(campo: str, condicion: Q):
+    return Coalesce(
+        Sum(campo, filter=condicion),
+        Value(CERO),
+        output_field=DecimalField(max_digits=16, decimal_places=2),
+    )
+
+
+# --- variación (D2) -------------------------------------------------------------------------
+
+
+def variacion(actual, anterior) -> float | None:
+    """% de cambio frente al corte anterior, con un decimal; `None` sin historia (CA-3).
+
+    Sin valor en el corte anterior no hay base para un porcentaje: se omite en lugar de
+    mostrarse como 0 % o como infinito.
+    """
+    anterior = Decimal(anterior or 0)
+    if anterior == 0:
+        return None
+    cambio = (Decimal(actual) - anterior) * 100 / anterior
+    return float(cambio.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def pesos(valor) -> Decimal:
+    """Un agregado monetario con dos decimales (SQLite devuelve la suma sin escala)."""
+    return Decimal(valor or 0).quantize(Decimal("0.01"))
+
+
+def _indicador(actual, anterior, **extra) -> dict:
+    return {
+        "valor": actual,
+        "anterior": anterior,
+        "variacion": variacion(actual, anterior),
+        **extra,
+    }
+
+
+# --- indicadores (HU-021) -------------------------------------------------------------------
+
+
+def kpis(usuario) -> dict:
+    """`GET /api/dashboard/kpis`: los cuatro indicadores con su comparativo, en una consulta.
+
+    RN-3: un solo `aggregate` con agregados condicionales (la reconstrucción de las Renovadas
+    va como subconsulta dentro de la misma sentencia).
+    """
+    dia = hoy()
+    corte = cierre_mes_anterior(dia)
+    actual = condiciones(dia, es_hoy=True)
+    previo = condiciones(corte, es_hoy=False)
+    datos = (
+        cartera(usuario)
+        .order_by()
+        .aggregate(
+            activas=Count("pk", filter=actual["activas"]),
+            activas_ant=Count("pk", filter=previo["activas"]),
+            prima=_suma("prima_total", actual["activas"]),
+            prima_ant=_suma("prima_total", previo["activas"]),
+            por_vencer=Count("pk", filter=actual["por_vencer"]),
+            por_vencer_ant=Count("pk", filter=previo["por_vencer"]),
+            renovaciones=Count("pk", filter=actual["renovaciones"]),
+            renovaciones_ant=Count("pk", filter=previo["renovaciones"]),
+            renovaciones_vencidas=Count("pk", filter=actual["renovaciones_vencidas"]),
+        )
+    )
+    return {
+        "fecha_corte": dia,
+        "fecha_comparacion": corte,
+        "alcance": "propia" if es_cartera_propia(usuario) else "agencia",
+        "polizas_activas": _indicador(datos["activas"], datos["activas_ant"]),
+        "prima_cartera": _indicador(pesos(datos["prima"]), pesos(datos["prima_ant"])),
+        "por_vencer": _indicador(datos["por_vencer"], datos["por_vencer_ant"]),
+        "renovaciones_abiertas": _indicador(
+            datos["renovaciones"],
+            datos["renovaciones_ant"],
+            vencidas=datos["renovaciones_vencidas"],
+        ),
+    }

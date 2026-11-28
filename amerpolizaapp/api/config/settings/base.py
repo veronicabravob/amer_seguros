@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "apps.parametros",
     "apps.clientes",
     "apps.polizas",
+    "apps.tablero",
 ]
 
 MIDDLEWARE = [

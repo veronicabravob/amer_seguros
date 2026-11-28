@@ -11,6 +11,32 @@ export function pesos(valor: string | number | null | undefined): string {
   return fmt(Number.isFinite(n) ? n : 0);
 }
 
+/**
+ * HU-021 CA-5: un valor en pesos abreviado en millones, con un decimal como máximo y el
+ * separador de miles de Colombia: `4812000000` → `$4.812M`, `171930000` → `$171,9M`.
+ */
+export function millones(valor: string | number | null | undefined): string {
+  const n = Number(valor ?? 0);
+  const enMillones = Number.isFinite(n) ? n / 1_000_000 : 0;
+  return '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(enMillones) + 'M';
+}
+
+/**
+ * HU-021 CA-2: variación porcentual con un decimal como máximo y su flecha (`▲ 4,2%`,
+ * `▼ 12,5%`, `= 0%`). `null` cuando no hay variación (CA-3).
+ */
+export function variacionTexto(variacion: number | null | undefined): string | null {
+  if (variacion === null || variacion === undefined || !Number.isFinite(variacion)) return null;
+  const texto = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(Math.abs(variacion));
+  const flecha = variacion > 0 ? '▲' : variacion < 0 ? '▼' : '=';
+  return `${flecha} ${texto}%`;
+}
+
+/** Clase de color de una variación: verde al alza, rojo a la baja, neutra sin cambio. */
+export function variacionClase(variacion: number): string {
+  return variacion > 0 ? 'up' : variacion < 0 ? 'dn' : '';
+}
+
 export function initialsOf(name: string): string {
   const p = name.replace(/[—-].*/, '').trim().split(/\s+/);
   return (((p[0] || '')[0] || '') + ((p[1] || '')[0] || '')).toUpperCase();

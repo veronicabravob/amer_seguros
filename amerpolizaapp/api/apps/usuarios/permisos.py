@@ -52,7 +52,8 @@ SECCIONES = ("dashboard", "clientes", "polizas", "configuracion")
 
 # Matriz definitiva (design.md D1). El orden es el de `acciones` en `/me`.
 MATRIZ: dict[str, dict[str, Alcance]] = {
-    "dashboard.ver": _todos(),
+    # HU-021 CA-4: el Asesor ve el tablero de su cartera (pólizas donde es el asesor asignado).
+    "dashboard.ver": {ADMIN: T, ASESOR: P, COBROS: T, RECEPCION: T},
     "clientes.ver": _todos(),
     "clientes.crear": _solo(ADMIN, ASESOR, RECEPCION),
     "clientes.editar": _solo(ADMIN, ASESOR),

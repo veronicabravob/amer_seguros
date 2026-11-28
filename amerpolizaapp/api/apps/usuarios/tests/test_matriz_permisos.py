@@ -23,7 +23,7 @@ T, P = Alcance.TODAS, Alcance.PROPIAS
 
 # Tabla esperada, escrita a mano a partir de la HU (no a partir del código): rol → alcance.
 ESPERADA = {
-    "dashboard.ver": {A: T, S: T, C: T, R: T},
+    "dashboard.ver": {A: T, S: P, C: T, R: T},
     "clientes.ver": {A: T, S: T, C: T, R: T},
     "clientes.crear": {A: T, S: T, R: T},
     "clientes.editar": {A: T, S: T},
