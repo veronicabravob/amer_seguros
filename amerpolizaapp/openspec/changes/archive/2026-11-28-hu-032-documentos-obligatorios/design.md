@@ -105,7 +105,7 @@ cédula, `NOT EXISTS` cédula en el tomador). Funciona igual en SQLite y Postgre
 
 ### D7 — Interfaz
 
-- Configuración → Ramos principales: columna «Documentos» y casillas en el modal.
+- Configuración → Ramos principales: columna «Documentos obligatorios» e interruptores (uno por documento) en el modal.
 - Asistente, paso 4: tarjeta «Documentos obligatorios» con una fila por documento (cargar,
   cambiar o quitar el archivo; «Ya está en la ficha del cliente» o «Se toma de la póliza
   anterior» cuando aplica). Guardar sin un documento marca la fila y no envía. La emisión usa

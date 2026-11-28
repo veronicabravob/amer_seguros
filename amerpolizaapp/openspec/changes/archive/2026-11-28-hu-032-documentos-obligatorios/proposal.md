@@ -47,9 +47,10 @@ permite saber cuáles faltan en las ~280 pólizas de autos importadas del sistem
   semilla, esquemas), `apps/polizas` (campo `ArchivoPoliza.tipo_documento`, migración `0011`,
   nuevo `documentos.py`, `emision.py`, `renovacion.py`, `services.py`, `archivos.py`, esquemas y
   endpoints), `apps/core/adjuntos.py` (transacción sin huérfanos), `apps/usuarios/middleware.py`,
-  `apps/importacion/archivos.py`, `tests/test_permisos_endpoints.py`.
+  `apps/importacion/archivos.py`, `apps/exportaciones` (filtro `documentos`),
+  `tests/test_permisos_endpoints.py`.
 - Frontend: `RamosPrincipalesPage`, `PolizaCreatePage` (paso 4), `PolizaDetailPage`,
   `PolizasListPage`, `ArchivosTab`, `api/emision.ts`, `api/polizas.ts`, `api/expediente.ts`,
-  `api/parametros.ts`, `global.css`.
+  `api/parametros.ts`, `global.css`; nuevos `api/documentos.ts` y `DocumentosObligatorios.tsx`.
 - E2E: nueva `hu-032-documentos-obligatorios.spec.ts`; las de emisión y renovación de autos
-  (HU-014, HU-016, HU-018 y apoyo) cargan los documentos que ahora exige la línea.
+  (HU-014) cargan los documentos que ahora exige la línea; las de HU-016 y HU-018 usan Cumplimiento y no cambian.
