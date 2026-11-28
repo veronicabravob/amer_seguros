@@ -210,3 +210,13 @@ asignado.
 - **WHEN** un asesor abre una póliza donde es el asesor asignado y otra de otro asesor (de su sede o de otra)
 - **THEN** ve "Editar" y "Renovar" en la propia
 - **AND** no los ve en la ajena
+
+### Requirement: Cadena de renovaciones en el detalle
+
+El detalle de una póliza DEBE (MUST) mostrar de qué póliza es renovación y por cuál fue renovada,
+con enlaces, para consultar la cadena de vigencias (HU-016 RN-2).
+
+#### Scenario: Póliza renovada y su renovación
+
+- **WHEN** el usuario abre una póliza renovada y luego su renovación
+- **THEN** la primera muestra "Renovada por" con el número de la segunda y la segunda "Renovación de" con el número de la primera
