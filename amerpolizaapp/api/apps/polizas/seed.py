@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora, Ramo
 from apps.clientes.models import Cliente
+from apps.comisiones.models import Vendedor
 from apps.usuarios.models import Usuario
 
 from .liquidacion import liquidar_para
@@ -228,6 +229,8 @@ def _valores(datos: dict, hoy) -> dict | None:
         "relacion_asegurado": datos.get("relacion", Poliza.Relacion.MISMA_PERSONA),
         "sede": asesor.sede,
         "asesor": asesor,
+        # HU-017: el vendedor enlazado a la cuenta del asesor (semilla de comisiones).
+        "vendedor": Vendedor.objects.filter(usuario=asesor).first(),
         "forma_pago": datos.get("forma_pago", F.CONTADO),
         "riesgo": datos["riesgo"],
         "fecha_inicio": inicio,

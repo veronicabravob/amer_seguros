@@ -53,7 +53,9 @@ def polizas_visibles(usuario) -> QuerySet:
 
 
 def _con_relaciones(queryset: QuerySet) -> QuerySet:
-    return queryset.select_related("cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede")
+    return queryset.select_related(
+        "cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede", "vendedor"
+    )
 
 
 # --- presentación ---------------------------------------------------------------------------
@@ -320,6 +322,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         "renovable": poliza.renovable,
         "forma_pago": poliza.forma_pago,
         "asesor_id": poliza.asesor_id,
+        "vendedor_id": poliza.vendedor_id,
+        "vendedor": poliza.vendedor.nombre if poliza.vendedor_id else None,
         "sede": poliza.sede.nombre if poliza.sede_id else None,
         "tomador": _parte(poliza.cliente),
         "asegurado": _parte(poliza.asegurado_efectivo),

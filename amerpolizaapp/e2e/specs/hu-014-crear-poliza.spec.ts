@@ -233,7 +233,7 @@ test.describe('Requirement · Emisión de la póliza', () => {
     await expect(page.getByTestId('poliza-campo-comision')).toHaveCount(0);
     await siguiente(page, 4);
 
-    await expect(page.getByTestId('campo-asesor_id')).toContainText('Carlos Rincón');
+    await expect(page.getByTestId('campo-vendedor_id')).toContainText('Carlos Rincón');
     await expect(page.getByTestId('resumen-numero')).toHaveText(numero);
     await expect(page.getByTestId('resumen-total')).toHaveText('$ 1.235.220');
     await expect(page.getByTestId('resumen-comision')).toHaveCount(0);

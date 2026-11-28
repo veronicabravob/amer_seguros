@@ -36,6 +36,11 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/usuarios/{usuario_id}"): "usuarios.ver",
     ("PUT", "/usuarios/{usuario_id}"): "usuarios.gestionar",
     ("PATCH", "/usuarios/{usuario_id}/estado"): "usuarios.gestionar",
+    ("GET", "/vendedores"): "vendedores.ver",
+    ("POST", "/vendedores"): "vendedores.gestionar",
+    ("GET", "/vendedores/{vendedor_id}"): "vendedores.ver",
+    ("PUT", "/vendedores/{vendedor_id}"): "vendedores.gestionar",
+    ("PATCH", "/vendedores/{vendedor_id}/estado"): "vendedores.gestionar",
     ("GET", "/clientes"): "clientes.ver",
     ("POST", "/clientes"): "clientes.crear",
     ("GET", "/clientes/validar-documento"): "clientes.crear",
@@ -54,7 +59,7 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("POST", "/polizas/liquidar"): "polizas.crear",
     ("POST", "/polizas"): "polizas.crear",
     ("GET", "/polizas/validar-numero"): "polizas.crear",
-    ("GET", "/polizas/asesores"): "polizas.crear",
+    ("GET", "/polizas/vendedores"): "polizas.crear",
     ("GET", "/polizas/borrador"): "polizas.crear",
     ("POST", "/polizas/borrador"): "polizas.crear",
     ("DELETE", "/polizas/borrador"): "polizas.crear",
@@ -100,6 +105,7 @@ def test_hu020_rn1_cada_endpoint_fuera_de_auth_declara_su_permiso():
 CUERPOS_PATCH = {
     "/aseguradoras/{aseguradora_id}/estado": {"activa": True},
     "/usuarios/{usuario_id}/estado": {"activo": True},
+    "/vendedores/{vendedor_id}/estado": {"activo": True},
     "/clientes/{cliente_id}/notificaciones": {"notif_cumpleanos": True},
     "/clientes/{cliente_id}/estado": {"estado": "Cliente"},
 }

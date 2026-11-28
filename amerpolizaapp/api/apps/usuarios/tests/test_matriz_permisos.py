@@ -44,6 +44,8 @@ ESPERADA = {
     "parametros.gestionar": {A: T},
     "usuarios.ver": {A: T},
     "usuarios.gestionar": {A: T},
+    "vendedores.ver": {A: T},
+    "vendedores.gestionar": {A: T},
 }
 
 

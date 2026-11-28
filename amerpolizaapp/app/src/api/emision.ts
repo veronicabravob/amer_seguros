@@ -38,7 +38,7 @@ export type FormularioPoliza = {
   gastos_expedicion: string;
   pct_iva: string;
   pct_comision: string;
-  asesor_id: number | null;
+  vendedor_id: number | null;
   fecha_expedicion: string;
 };
 
@@ -63,7 +63,7 @@ export function formularioVacio(): FormularioPoliza {
     gastos_expedicion: '',
     pct_iva: '',
     pct_comision: '',
-    asesor_id: null,
+    vendedor_id: null,
     fecha_expedicion: '',
   };
 }
@@ -99,7 +99,7 @@ export function validarPaso(paso: number, f: FormularioPoliza): Errores {
     else if (Number(f.prima_neta) <= 0) e.prima_neta = MENSAJE_PRIMA;
   }
   if (paso === 4) {
-    if (f.asesor_id === null) e.asesor_id = MENSAJE_OBLIGATORIO;
+    if (f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
     if (!vacio(f.fecha_expedicion) && !vacio(f.fecha_inicio) && f.fecha_expedicion > f.fecha_inicio) {
       e.fecha_expedicion = MENSAJE_EXPEDICION;
     }
@@ -128,7 +128,7 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   pct_iva: 3,
   pct_comision: 3,
   pct_retencion: 3,
-  asesor_id: 4,
+  vendedor_id: 4,
   fecha_expedicion: 4,
 };
 
@@ -165,7 +165,7 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     gastos_expedicion: opcional(f.gastos_expedicion),
     pct_iva: porcentajeDe(f.pct_iva),
     pct_comision: porcentajeDe(f.pct_comision),
-    asesor_id: f.asesor_id,
+    vendedor_id: f.vendedor_id,
     fecha_expedicion: opcional(f.fecha_expedicion),
   };
 }
@@ -181,10 +181,11 @@ export function validarNumero(
   return pedir('/polizas/validar-numero', { query: { num: numero, aseguradora } });
 }
 
-export type Asesor = { id: number; nombre: string; sede: string | null };
+/** Vendedor del paso 4 (HU-017 D1): el Administrador ve todos los activos; el Asesor, el suyo. */
+export type VendedorAsignable = { id: number; nombre: string; sede: string | null };
 
-export function listarAsesores(signal?: AbortSignal): Promise<Asesor[]> {
-  return pedir<Asesor[]>('/polizas/asesores', { signal });
+export function listarVendedoresAsignables(signal?: AbortSignal): Promise<VendedorAsignable[]> {
+  return pedir<VendedorAsignable[]>('/polizas/vendedores', { signal });
 }
 
 // --- borrador (CA-8) -------------------------------------------------------------------------

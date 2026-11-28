@@ -73,6 +73,9 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     "parametros.gestionar": _solo(ADMIN),
     "usuarios.ver": _solo(ADMIN),
     "usuarios.gestionar": _solo(ADMIN),
+    # HU-017: el esquema de comisión de los vendedores es dato de comisiones (RN-2).
+    "vendedores.ver": _solo(ADMIN),
+    "vendedores.gestionar": _solo(ADMIN),
 }
 
 ACCIONES = tuple(MATRIZ)

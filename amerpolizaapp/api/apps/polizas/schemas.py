@@ -143,6 +143,8 @@ class PolizaDetalleOut(PolizaFilaOut):
     renovable: bool
     forma_pago: str
     asesor_id: int | None
+    vendedor_id: int | None = Field(None, description="HU-017")
+    vendedor: str | None = Field(None, description="Nombre del vendedor (HU-017)")
     sede: str | None
     tomador: ParteOut
     asegurado: ParteOut
@@ -179,7 +181,9 @@ class PolizaIn(Schema):
     pct_iva: Porcentaje | None = None
     pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
     valor_asegurado: Dinero | None = None
-    asesor_id: int | None = Field(None, description="Por defecto, quien emite")
+    vendedor_id: int | None = Field(
+        None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
+    )
     fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
 
 
@@ -188,7 +192,9 @@ class NumeroDisponibleOut(Schema):
     mensaje: str
 
 
-class AsesorOut(Schema):
+class VendedorAsignableOut(Schema):
+    """Vendedor del paso 4 (HU-017 D1)."""
+
     id: int
     nombre: str
     sede: str | None

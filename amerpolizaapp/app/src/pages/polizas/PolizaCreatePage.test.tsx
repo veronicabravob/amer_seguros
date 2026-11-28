@@ -16,7 +16,7 @@ import PolizaCreatePage from './PolizaCreatePage';
 
 vi.mock('../../api/emision', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/emision')>()),
-  listarAsesores: vi.fn(),
+  listarVendedoresAsignables: vi.fn(),
   obtenerBorrador: vi.fn(),
   guardarBorrador: vi.fn(),
   descartarBorrador: vi.fn(),
@@ -116,7 +116,7 @@ const sinBorrador = () => new ApiError(404, { codigo: 'no_encontrado', mensaje: 
 beforeEach(() => {
   vi.mocked(aseguradoras.listarAseguradoras).mockReset().mockResolvedValue(ASEGURADORAS);
   vi.mocked(ramos.listarRamos).mockReset().mockResolvedValue(RAMOS);
-  vi.mocked(emision.listarAsesores).mockReset().mockResolvedValue([
+  vi.mocked(emision.listarVendedoresAsignables).mockReset().mockResolvedValue([
     { id: 1, nombre: 'Laura Gómez', sede: 'Duitama' },
     { id: 2, nombre: 'Carlos Rincón', sede: 'Tunja' },
   ]);
@@ -329,7 +329,7 @@ describe('HU-014 · asistente de emisión', () => {
 
     expect(await screen.findByText('listado')).toBeInTheDocument();
     const [formulario] = vi.mocked(emision.emitirPoliza).mock.calls[0];
-    expect(formulario).toMatchObject({ numero: 'AUT-1', cliente_id: 4, aseguradora_id: 1, ramo_id: 10, asesor_id: 1 });
+    expect(formulario).toMatchObject({ numero: 'AUT-1', cliente_id: 4, aseguradora_id: 1, ramo_id: 10, vendedor_id: 1 });
   });
 
   it('CA-7 · un error del API con campo lleva a su paso', async () => {
@@ -423,7 +423,7 @@ describe('HU-014 · asistente de emisión', () => {
   });
 
   it('el Asesor comercial sólo se asigna a sí mismo', async () => {
-    vi.mocked(emision.listarAsesores).mockResolvedValue([{ id: 2, nombre: 'Carlos Rincón', sede: null }]);
+    vi.mocked(emision.listarVendedoresAsignables).mockResolvedValue([{ id: 2, nombre: 'Carlos Rincón', sede: null }]);
     const usuario = userEvent.setup();
     montar('/polizas/nueva', 'Asesor comercial');
     await pasoUno(usuario);
@@ -433,8 +433,8 @@ describe('HU-014 · asistente de emisión', () => {
     await usuario.click(screen.getByTestId('btn-siguiente'));
     await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
-    expect(screen.getByTestId('campo-asesor_id')).toBeDisabled();
-    expect(screen.getByTestId('resumen-asesor')).toHaveTextContent('Carlos Rincón');
+    expect(screen.getByTestId('campo-vendedor_id')).toBeDisabled();
+    expect(screen.getByTestId('resumen-vendedor')).toHaveTextContent('Carlos Rincón');
     expect(screen.queryByTestId('resumen-comision')).not.toBeInTheDocument();
   });
 });
@@ -442,7 +442,7 @@ describe('HU-014 · asistente de emisión', () => {
 describe('api/emision', () => {
   it('validarPaso, cuerpoDeEmision y formularioDeBorrador', () => {
     const f = { ...emision.formularioVacio(), tipo: 'Colectiva' as const, numero_asegurados: '3', tipo_colectivo: 'Empleados' };
-    expect(emision.validarPaso(4, { ...f, asesor_id: null })).toEqual({ asesor_id: 'Este campo es obligatorio' });
+    expect(emision.validarPaso(4, { ...f, vendedor_id: null })).toEqual({ vendedor_id: 'Este campo es obligatorio' });
     expect(emision.validarPaso(3, { ...f, prima_neta: '0' })).toEqual({ prima_neta: 'La prima debe ser mayor que cero' });
     expect(emision.validarPaso(2, { ...f, fecha_inicio: '2026-01-01', fecha_fin: '2027-01-01' })).toEqual({});
     const cuerpo = emision.cuerpoDeEmision({ ...f, pct_iva: ' 19,5 ', polizas_a_agrupar: '4', valor_asegurado: '' });
@@ -460,7 +460,7 @@ describe('api/emision', () => {
     const real = await vi.importActual<typeof import('../../api/emision')>('../../api/emision');
     await real.emitirPoliza(real.formularioVacio());
     await real.validarNumero('A 1', 3);
-    await real.listarAsesores();
+    await real.listarVendedoresAsignables();
     await real.obtenerBorrador();
     await real.guardarBorrador(real.formularioVacio(), 2);
     fetchMock.mockResolvedValueOnce({ ok: true, status: 204, json: async () => null } as Response);
@@ -469,7 +469,7 @@ describe('api/emision', () => {
     expect(rutas).toEqual([
       'POST /api/polizas',
       'GET /api/polizas/validar-numero?num=A+1&aseguradora=3',
-      'GET /api/polizas/asesores',
+      'GET /api/polizas/vendedores',
       'GET /api/polizas/borrador',
       'POST /api/polizas/borrador',
       'DELETE /api/polizas/borrador',

@@ -18,6 +18,13 @@ URL = "/api/polizas"
 D = Decimal
 
 
+@pytest.fixture(autouse=True)
+def vendedores_de_cuentas(usuario_admin, usuario_asesor, crear_vendedor, crear_sede):
+    """Laura y Carlos con su vendedor enlazado (HU-017 D1)."""
+    crear_vendedor(usuario=usuario_admin, sede=crear_sede("Duitama"))
+    crear_vendedor(usuario=usuario_asesor, sede=crear_sede("Tunja"))
+
+
 @pytest.fixture
 def config(crear_ramo, crear_aseguradora):
     ramo = crear_ramo()
@@ -107,11 +114,20 @@ def test_hu014_permisos_de_emision(cliente_api, cliente_de, crear_usuario, cuerp
     assert not Poliza.objects.exists()
 
 
-def test_hu014_el_asesor_no_asigna_otro_asesor_403(cliente_asesor, usuario_admin, cuerpo):
-    r = cliente_asesor.post(URL, cuerpo(asesor_id=usuario_admin.pk))
+def test_hu017_el_asesor_no_asigna_otro_vendedor_422(cliente_asesor, usuario_admin, cuerpo):
+    r = cliente_asesor.post(URL, cuerpo(vendedor_id=usuario_admin.vendedor.pk))
 
-    assert r.status_code == 403
+    assert r.status_code == 422
+    assert r.json()["campo"] == "vendedor_id"
     assert not Poliza.objects.exists()
+
+
+def test_hu017_el_detalle_trae_el_vendedor(cliente_admin, usuario_asesor, cuerpo):
+    r = cliente_admin.post(URL, cuerpo(vendedor_id=usuario_asesor.vendedor.pk))
+
+    assert r.status_code == 201, r.content
+    assert r.json()["vendedor"] == "Carlos Rincón"
+    assert r.json()["vendedor_id"] == usuario_asesor.vendedor.pk
 
 
 def test_validar_numero_endpoint(cliente_admin, cuerpo, config):
@@ -123,20 +139,12 @@ def test_validar_numero_endpoint(cliente_admin, cuerpo, config):
     assert cliente_admin.get(url).json()["disponible"] is False
 
 
-def test_asesores_endpoint(cliente_admin, cliente_asesor, usuario_admin, usuario_asesor):
-    nombres = [a["nombre"] for a in cliente_admin.get(f"{URL}/asesores").json()]
-    assert nombres == ["Carlos Rincón", "Laura Gómez"]
+def test_hu017_vendedores_endpoint(cliente_admin, cliente_asesor, usuario_asesor):
+    nombres = [a["nombre"] for a in cliente_admin.get(f"{URL}/vendedores").json()]
+    assert nombres == ["Laura Gómez", "Carlos Rincón"]  # la propia primero
 
-    solo = cliente_asesor.get(f"{URL}/asesores").json()
-    assert [(a["id"], a["nombre"]) for a in solo] == [(usuario_asesor.pk, "Carlos Rincón")]
-
-
-def test_asesores_con_sede(cliente_de, crear_usuario, crear_sede):
-    asesor = crear_usuario(
-        correo="a@amerseguros.com", nombre="A", rol=Usuario.Rol.ASESOR, sede=crear_sede("Tunja")
-    )
-
-    assert cliente_de(asesor).get(f"{URL}/asesores").json()[0]["sede"] == "Tunja"
+    solo = cliente_asesor.get(f"{URL}/vendedores").json()
+    assert solo == [{"id": usuario_asesor.vendedor.pk, "nombre": "Carlos Rincón", "sede": "Tunja"}]
 
 
 def test_hu014_ca8_borrador_guardar_obtener_y_descartar(cliente_admin, usuario_admin):
