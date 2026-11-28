@@ -6,6 +6,8 @@
    no tiene en la matriz.
 """
 
+import re
+
 import pytest
 
 from apps.usuarios.models import Usuario
@@ -54,6 +56,11 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/clientes/{cliente_id}/notificaciones"): "clientes.editar",
     ("PUT", "/clientes/{cliente_id}"): "clientes.editar",
     ("PATCH", "/clientes/{cliente_id}/estado"): "clientes.editar",
+    # HU-031: archivos del cliente (Recepción sólo consulta).
+    ("GET", "/clientes/{cliente_id}/archivos"): "clientes.ver",
+    ("POST", "/clientes/{cliente_id}/archivos"): "clientes.editar",
+    ("GET", "/clientes/{cliente_id}/archivos/{archivo_id}/descarga"): "clientes.ver",
+    ("DELETE", "/clientes/{cliente_id}/archivos/{archivo_id}"): "clientes.editar",
     # HU-024: el permiso propio de cada acción lo verifica `apps.core.lotes`.
     ("POST", "/clientes/acciones-masivas"): "clientes.ver",
     ("GET", "/polizas"): "polizas.ver",
@@ -175,7 +182,7 @@ def clientes_por_rol(crear_usuario, cliente_de):
 
 
 def _llamar(cliente, metodo, ruta):
-    url = "/api" + ruta.split("{")[0] + ("999999" + ruta.split("}")[1] if "{" in ruta else "")
+    url = "/api" + re.sub(r"\{[^}]+\}", "999999", ruta)
     if metodo == "GET":
         return cliente.get(url + CONSULTAS.get(ruta, ""))
     if metodo == "DELETE":

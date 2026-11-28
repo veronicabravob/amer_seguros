@@ -214,3 +214,39 @@ class PreferenciasIn(Schema):
     notif_soat_por_vencer: bool | None = None
     notif_cumpleanos: bool | None = None
     notif_aviso_cancelacion: bool | None = None
+
+
+# --- HU-031: archivos del cliente ----------------------------------------------------------
+
+TipoDocumentoArchivo = Literal["cedula", "rut", "camara_comercio", "autorizacion_datos", "otro"]
+
+
+class ArchivoClienteOut(Schema):
+    """Como `ArchivoOut` de HU-028 más el tipo de documento; sin ruta interna ni huella."""
+
+    id: int
+    nombre: str
+    tamano: int = Field(..., description="Bytes")
+    tipo_contenido: str
+    tipo_documento: TipoDocumentoArchivo | None = Field(
+        None, description="Cédula, RUT, Cámara de comercio, Autorización de datos u Otro"
+    )
+    tipo_documento_texto: str | None
+    subido_por: str | None
+    subido_en: datetime
+
+    @staticmethod
+    def resolve_tipo_documento(obj) -> str | None:
+        return obj.tipo_documento or None
+
+    @staticmethod
+    def resolve_tipo_documento_texto(obj) -> str | None:
+        return obj.get_tipo_documento_display() if obj.tipo_documento else None
+
+    @staticmethod
+    def resolve_subido_por(obj) -> str | None:
+        return obj.creado_por.nombre if obj.creado_por_id else None
+
+    @staticmethod
+    def resolve_subido_en(obj) -> datetime:
+        return obj.creado_en

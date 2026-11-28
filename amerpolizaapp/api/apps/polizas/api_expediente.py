@@ -4,10 +4,10 @@ Consultar exige `polizas.ver` (todo perfil ve todas las sedes); registrar exige 
 acción y, sobre la póliza concreta, lo que decida cada servicio (p. ej. `exigir_edicion`).
 """
 
-from django.http import FileResponse
 from ninja import File, Router, Status
 from ninja.files import UploadedFile
 
+from apps.core import adjuntos
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -95,13 +95,7 @@ def cargar_archivo(request, poliza_id: int, archivo: UploadedFile | None = File(
 @requiere_permiso("polizas.ver")
 def descargar_archivo(request, archivo_id: int):
     """El documento tal cual se cargó, como adjunto con su nombre original. Eliminado → 404."""
-    registro = archivos.para_descargar(request.auth, archivo_id)
-    return FileResponse(
-        registro.archivo.open("rb"),
-        as_attachment=True,
-        filename=registro.nombre,
-        content_type=registro.tipo_contenido,
-    )
+    return adjuntos.respuesta_descarga(archivos.para_descargar(request.auth, archivo_id))
 
 
 @archivos_router.delete(

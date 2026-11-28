@@ -18,7 +18,16 @@ import {
   type ClienteFicha,
   type Preferencia,
 } from '../../api/clientes';
+import {
+  eliminarArchivoCliente,
+  listarArchivosCliente,
+  subirArchivoCliente,
+  TIPOS_DOCUMENTO_ARCHIVO,
+  urlDescargaCliente,
+  type ArchivoCliente,
+} from '../../api/archivosCliente';
 import { useConsulta } from '../../api/useConsulta';
+import ArchivosAdjuntos, { type FuenteAdjuntos } from '../../components/archivos/ArchivosAdjuntos';
 import { fechaCorta } from '../../data/fechas';
 import { fmt } from '../../data/helpers';
 import Modal from '../../components/ui/Modal';
@@ -284,6 +293,21 @@ export default function ClienteDetailPage() {
         )}
       </div>
 
+      {/* HU-031: documentos del cliente. Cargar y eliminar exigen `clientes.editar` (Recepción sólo consulta). */}
+      <div style={{ marginTop: 18 }}>
+        <ArchivosAdjuntos
+          fuente={fuenteArchivos(cliente.id)}
+          titulo="Archivos del cliente"
+          vacio="Este cliente aún no tiene archivos"
+          donde="la ficha del cliente"
+          puedeEditar={puedeEditar}
+          alCambiar={actividad.recargar}
+          tipos={TIPOS_DOCUMENTO_ARCHIVO}
+          contador
+          testId="cliente-archivos"
+        />
+      </div>
+
       <div className="det-grid" style={{ marginTop: 18 }}>
         <div className="card" data-testid="actividad">
           <div className="sc-hd">Actividad reciente</div>
@@ -369,6 +393,17 @@ export default function ClienteDetailPage() {
       )}
     </div>
   );
+}
+
+/** HU-031: de dónde salen los archivos de la ficha. */
+function fuenteArchivos(clienteId: number): FuenteAdjuntos<ArchivoCliente> {
+  return {
+    clave: `cliente-${clienteId}`,
+    listar: (signal) => listarArchivosCliente(clienteId, signal),
+    subir: (archivo, tipo) => subirArchivoCliente(clienteId, archivo, tipo),
+    eliminar: (archivo) => eliminarArchivoCliente(clienteId, archivo.id),
+    urlDescarga: (archivo) => urlDescargaCliente(clienteId, archivo.id),
+  };
 }
 
 function ConfirmarEstado({

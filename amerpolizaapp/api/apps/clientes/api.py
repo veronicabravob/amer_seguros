@@ -6,18 +6,22 @@ Permisos de la matriz de HU-020 (`apps/usuarios/permisos.py`) con `requiere_perm
 - `clientes.crear`: alta, validar documento y borradores (retomar un borrador es terminar un
   alta: el borrador aún no es un cliente registrado).
 - `clientes.editar`: editar datos, preferencias de notificación y cambiar el estado.
+- HU-031, archivos del cliente: listar y descargar con `clientes.ver`; cargar y eliminar con
+  `clientes.editar` (Recepción crea clientes pero no los edita: sólo consulta sus archivos).
 
 Las rutas fijas (`validar-documento`, `borradores`) se declaran antes que las de `/{cliente_id}`.
 """
 
-from ninja import Query, Router, Schema, Status
+from ninja import File, Form, Query, Router, Schema, Status
+from ninja.files import UploadedFile
 
-from apps.core import lotes
+from apps.core import adjuntos, lotes
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import services
+from . import archivos, services
 from .schemas import (
+    ArchivoClienteOut,
     BorradorFilaOut,
     BorradorIn,
     ClienteDatosIn,
@@ -211,3 +215,61 @@ def editar(request, cliente_id: int, data: ClienteDatosIn):
 def cambiar_estado(request, cliente_id: int, data: EstadoIn):
     """Prospecto→Cliente, Cliente→Inactivo, Inactivo→Cliente (RN-1); no inactiva con vigentes."""
     return services.cambiar_estado_cliente(request.auth, cliente_id, data.estado)
+
+
+# --- HU-031: archivos del cliente ------------------------------------------------------------
+
+
+@router.get(
+    "/{cliente_id}/archivos",
+    response={200: list[ArchivoClienteOut], **ERRORES_LECTURA},
+    summary="Archivos del cliente (HU-031)",
+)
+@requiere_permiso("clientes.ver")
+def listar_archivos(request, cliente_id: int):
+    """Los no eliminados, del más reciente al más antiguo."""
+    return archivos.listar(cliente_id)
+
+
+@router.post(
+    "/{cliente_id}/archivos",
+    response={201: ArchivoClienteOut, **ERRORES_ESCRITURA},
+    summary="Cargar un archivo del cliente (HU-031, multipart)",
+)
+@requiere_permiso("clientes.editar")
+def cargar_archivo(
+    request,
+    cliente_id: int,
+    archivo: UploadedFile | None = File(None),
+    tipo_documento: str | None = Form(None),
+):
+    """PDF, JPG o PNG de hasta 10 MB, validado por contenido → 201; si no, 422 en `archivo`.
+
+    `tipo_documento` (opcional): `cedula`, `rut`, `camara_comercio`, `autorizacion_datos` u
+    `otro`; otro valor → 422 en `tipo_documento`.
+    """
+    registro = archivos.subir(request.auth, cliente_id, archivo, tipo_documento, request)
+    return Status(201, registro)
+
+
+@router.get(
+    "/{cliente_id}/archivos/{archivo_id}/descarga",
+    response={200: None, **ERRORES_LECTURA},
+    summary="Descargar el archivo original del cliente (HU-031)",
+)
+@requiere_permiso("clientes.ver")
+def descargar_archivo(request, cliente_id: int, archivo_id: int):
+    """El documento tal cual se cargó, como adjunto con su nombre original. Eliminado → 404."""
+    return adjuntos.respuesta_descarga(archivos.para_descargar(cliente_id, archivo_id))
+
+
+@router.delete(
+    "/{cliente_id}/archivos/{archivo_id}",
+    response={204: None, **ERRORES_LECTURA},
+    summary="Eliminar un archivo del cliente (HU-031, lógico)",
+)
+@requiere_permiso("clientes.editar")
+def eliminar_archivo(request, cliente_id: int, archivo_id: int):
+    """Deja de listarse pero se conserva para auditoría (RN-3)."""
+    archivos.eliminar(request.auth, cliente_id, archivo_id, request)
+    return Status(204, None)

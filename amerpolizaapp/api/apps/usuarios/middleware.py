@@ -17,8 +17,12 @@ METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 ENCABEZADO_SOLICITUD = "X-AMER-Solicitud"
 RUTA_LOGIN = "/api/auth/login"
 ERROR_CSRF = {"codigo": "csrf", "mensaje": "Solicitud no permitida", "campo": None}
-# HU-028 D7: única ruta que recibe `multipart/form-data` (carga de archivos de la póliza).
-RUTAS_MULTIPART = (re.compile(r"^/api/polizas/\d+/archivos/?$"),)
+# HU-028 D7 / HU-031: únicas rutas que reciben `multipart/form-data` (carga de archivos de la
+# póliza y del cliente). Siempre con `POST`; el resto del API sigue exigiendo JSON.
+RUTAS_MULTIPART = (
+    re.compile(r"^/api/polizas/\d+/archivos/?$"),
+    re.compile(r"^/api/clientes/\d+/archivos/?$"),
+)
 
 
 class ProteccionCsrfMiddleware:
@@ -30,7 +34,8 @@ class ProteccionCsrfMiddleware:
 
     - el encabezado `X-AMER-Solicitud: 1`, y
     - `Content-Type: application/json` cuando la petición lleva cuerpo, salvo la carga de
-      archivos de HU-028 (`multipart/form-data` sólo en `POST /api/polizas/{id}/archivos`).
+      archivos de HU-028 y HU-031 (`multipart/form-data` sólo en `POST /api/polizas/{id}/archivos`
+      y `POST /api/clientes/{id}/archivos`).
 
     Aplica a los métodos distintos de GET/HEAD/OPTIONS bajo `/api/` que llevan la cookie de
     sesión, y siempre a `POST /api/auth/login`, para impedir el *login CSRF* (que un sitio

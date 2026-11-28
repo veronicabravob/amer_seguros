@@ -204,3 +204,53 @@ class Cliente(ModeloAuditable):
     def save(self, *args, **kwargs):
         self._normalizar_campos()
         super().save(*args, **kwargs)
+
+
+def ruta_archivo_cliente(instancia, nombre: str) -> str:
+    """HU-031 (HU-028 D1): `clientes/<id del cliente>/<nombre interno aleatorio>`."""
+    return f"clientes/{instancia.cliente_id}/{nombre}"
+
+
+class ArchivoCliente(ModeloAuditable):
+    """Documento de la ficha del cliente (HU-031): cédula, RUT, cámara de comercio…
+
+    Mismos campos y reglas que `ArchivoPoliza` (HU-028) más un tipo de documento opcional. La
+    validación, el almacenamiento y la eliminación lógica son los de `apps.core.adjuntos`.
+    """
+
+    class TipoDocumento(models.TextChoices):
+        CEDULA = "cedula", "Cédula"
+        RUT = "rut", "RUT"
+        CAMARA_COMERCIO = "camara_comercio", "Cámara de comercio"
+        AUTORIZACION_DATOS = "autorizacion_datos", "Autorización de datos"
+        OTRO = "otro", "Otro"
+
+    cliente = models.ForeignKey(
+        Cliente, verbose_name="cliente", on_delete=models.CASCADE, related_name="archivos"
+    )
+    tipo_documento = models.CharField(
+        "tipo de documento", max_length=20, choices=TipoDocumento.choices, blank=True, default=""
+    )
+    archivo = models.FileField("archivo", upload_to=ruta_archivo_cliente, max_length=255)
+    nombre = models.CharField("nombre original", max_length=255)
+    tamano = models.PositiveIntegerField("tamaño en bytes")
+    tipo_contenido = models.CharField("tipo de contenido", max_length=60)
+    sha256 = models.CharField("huella SHA-256", max_length=64)
+    eliminado = models.BooleanField("eliminado", default=False, db_index=True)
+    eliminado_en = models.DateTimeField("eliminado en", null=True, blank=True)
+    eliminado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="eliminado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archivos_cliente_eliminados",
+    )
+
+    class Meta:
+        verbose_name = "archivo de cliente"
+        verbose_name_plural = "archivos de cliente"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return self.nombre

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 export { AvisoError } from '../../config/CatalogoSimple';
 
 /** Encabezado de la tarjeta de una pestaña con su acción a la derecha. */
-export function EncabezadoPestana({ titulo, children }: { titulo: string; children?: ReactNode }) {
+export function EncabezadoPestana({ titulo, children }: { titulo: ReactNode; children?: ReactNode }) {
   return (
     <div className="sc-hd" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
       <span style={{ flex: 1 }}>{titulo}</span>
