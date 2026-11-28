@@ -36,7 +36,7 @@ Una épica se da por cerrada sólo cuando:
 | E6 | Vendedores y comisiones | HU-017, HU-018, HU-016 | Alta de vendedor con su esquema, renovación de una póliza y consulta de comisiones del periodo | E5 | L |
 | E7 | Tablero y alertas | HU-021, HU-022, HU-023 | Tablero con indicadores calculados y bandeja "Requiere tu atención" que lleva a la acción | E4, E5 | M |
 | E8 | Operación masiva y comunicaciones | HU-024, HU-025, HU-026 | Selección múltiple con exportación a Excel y aviso automático de vencimiento | E4, E3 | M |
-| E9 | Expediente de la póliza | HU-027 … HU-030 | Pestañas de anexos, archivos, bitácora de cobro, siniestros e historial con datos reales | E5 | L |
+| E9 | Expediente de la póliza y del cliente | HU-027 … HU-031 | Pestañas de anexos, archivos, bitácora de cobro, siniestros e historial con datos reales, y archivos del cliente en su ficha | E5, E3 | L |
 
 ## Orden de ejecución propuesto
 
@@ -87,6 +87,8 @@ todo lo demás quedaría por rehacer.
 
 ### E9 — Expediente de la póliza · *Could*
 **Demo:** cargar la póliza firmada, registrar una gestión de cobro y ver todo en el historial.
+**HU-031 (Should):** adjuntar la cédula, el RUT y demás documentos en la ficha del cliente,
+reutilizando el almacenamiento y la validación de HU-028.
 
 ## Qué queda fuera de este backlog (por ahora)
 
