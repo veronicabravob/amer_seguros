@@ -134,6 +134,7 @@ export function armarQuery(query: Opciones['query']): string {
 export async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T> {
   const { metodo = 'GET', cuerpo, query, signal, headers, silenciarSinSesion = false } = opciones;
 
+  const esFormulario = typeof FormData !== 'undefined' && cuerpo instanceof FormData;
   let respuesta: Response;
   try {
     respuesta = await fetch(`${URL_API}${ruta}${armarQuery(query)}`, {
@@ -142,11 +143,12 @@ export async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T
       credentials: 'include',
       headers: {
         ...headers,
-        // Siempre, también en GET: no estorba y el API lo exige en el resto de métodos.
-        'Content-Type': 'application/json',
+        // Siempre, también en GET: no estorba y el API lo exige en el resto de métodos. Con
+        // `FormData` (carga de archivos, HU-028) el navegador pone el multipart con su límite.
+        ...(esFormulario ? {} : { 'Content-Type': 'application/json' }),
         ...ENCABEZADO_CSRF,
       },
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+      body: cuerpo === undefined ? undefined : esFormulario ? cuerpo : JSON.stringify(cuerpo),
       signal,
     });
   } catch (fallo) {

@@ -5,6 +5,8 @@ el JWT y la cookie con 8 h más. Así la caducidad efectiva es la inactividad de
 vigencia del JWT emitido en el login.
 """
 
+import re
+
 from django.conf import settings
 from django.http import JsonResponse
 
@@ -15,6 +17,8 @@ METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 ENCABEZADO_SOLICITUD = "X-AMER-Solicitud"
 RUTA_LOGIN = "/api/auth/login"
 ERROR_CSRF = {"codigo": "csrf", "mensaje": "Solicitud no permitida", "campo": None}
+# HU-028 D7: única ruta que recibe `multipart/form-data` (carga de archivos de la póliza).
+RUTAS_MULTIPART = (re.compile(r"^/api/polizas/\d+/archivos/?$"),)
 
 
 class ProteccionCsrfMiddleware:
@@ -25,7 +29,8 @@ class ProteccionCsrfMiddleware:
     sin un *preflight* CORS (que el API no concede):
 
     - el encabezado `X-AMER-Solicitud: 1`, y
-    - `Content-Type: application/json` cuando la petición lleva cuerpo.
+    - `Content-Type: application/json` cuando la petición lleva cuerpo, salvo la carga de
+      archivos de HU-028 (`multipart/form-data` sólo en `POST /api/polizas/{id}/archivos`).
 
     Aplica a los métodos distintos de GET/HEAD/OPTIONS bajo `/api/` que llevan la cookie de
     sesión, y siempre a `POST /api/auth/login`, para impedir el *login CSRF* (que un sitio
@@ -52,6 +57,10 @@ class ProteccionCsrfMiddleware:
     def _es_legitima(request) -> bool:
         if request.headers.get(ENCABEZADO_SOLICITUD) != "1":
             return False
+        tipo = (request.content_type or "").lower()
+        if tipo == "multipart/form-data":
+            # Sin leer `request.body`: un archivo grande superaría DATA_UPLOAD_MAX_MEMORY_SIZE.
+            return request.method == "POST" and any(r.match(request.path) for r in RUTAS_MULTIPART)
         if request.body:
             tipo = request.content_type or ""
             return tipo.lower() == "application/json"

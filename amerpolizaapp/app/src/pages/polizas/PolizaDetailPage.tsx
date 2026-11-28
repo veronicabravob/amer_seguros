@@ -17,6 +17,7 @@ import ComisionVendedorCard from './ComisionVendedorCard';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import AnexosTab from './expediente/AnexosTab';
+import ArchivosTab from './expediente/ArchivosTab';
 
 function pestanas(d: PolizaDetalle): TabDef[] {
   return [
@@ -34,7 +35,7 @@ function pestanas(d: PolizaDetalle): TabDef[] {
 const dinero = (valor: string) => pesos(valor);
 
 /** Pestañas con contenido real; el resto muestra el aviso de pendiente. */
-const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos']);
+const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos', 'archivos']);
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -339,6 +340,10 @@ export default function PolizaDetailPage() {
           disponibilidad={d.anexos}
           alCambiar={recargar}
         />
+      )}
+
+      {tab === 'archivos' && (
+        <ArchivosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
       )}
 
       {!PESTANAS_CONECTADAS.has(tab) && (

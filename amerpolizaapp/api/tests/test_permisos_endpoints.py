@@ -72,6 +72,10 @@ ESPERADA: dict[tuple[str, str], str] = {
     # E9: expediente de la póliza.
     ("GET", "/polizas/{poliza_id}/anexos"): "polizas.ver",
     ("POST", "/polizas/{poliza_id}/anexos"): "polizas.editar",
+    ("GET", "/polizas/{poliza_id}/archivos"): "polizas.ver",
+    ("POST", "/polizas/{poliza_id}/archivos"): "polizas.editar",
+    ("GET", "/archivos/{archivo_id}/descarga"): "polizas.ver",
+    ("DELETE", "/archivos/{archivo_id}"): "polizas.editar",
 }
 for _c in CATALOGOS:
     ESPERADA |= {
