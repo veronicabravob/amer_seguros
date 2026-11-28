@@ -34,6 +34,29 @@ ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(","
 # `DATABASE_URL` o `DJANGO_DB_*` (ver config/settings/bd.py). Sin ninguna, SQLite.
 DATABASES = {"default": configuracion_bd(os.environ, BASE_DIR)}
 
+# --- Archivos del expediente en S3 (HU-028, HU-031, HU-032) -------------------
+# Con AWS_STORAGE_BUCKET_NAME definido, los adjuntos van a un bucket privado de S3. Sin él se
+# conserva el disco local (AMER_MEDIA_ROOT). Las credenciales NUNCA van al repositorio:
+# AWS_ACCESS_KEY_ID y AWS_SECRET_ACCESS_KEY (o, mejor, el rol IAM del servidor: si no se
+# definen, boto3 usa su cadena de credenciales). Región y endpoint opcionales.
+AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME", "")
+if AWS_STORAGE_BUCKET_NAME:
+    AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID") or None
+    AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY") or None
+    AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME") or None
+    # Sólo para S3 compatibles (MinIO, etc.); vacío = AWS.
+    AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL") or None
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    # Privado: sin ACL pública ni URLs firmadas; la descarga la sirve el API con sesión.
+    AWS_DEFAULT_ACL = None
+    AWS_QUERYSTRING_AUTH = False
+    AWS_S3_FILE_OVERWRITE = False
+    AWS_LOCATION = os.environ.get("AWS_S3_PREFIJO", "").strip("/")
+    STORAGES = {
+        "default": {"BACKEND": "storages.backends.s3.S3Storage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+
 # --- Correo (HU-026) ---------------------------------------------------------
 EMAIL_BACKEND = os.environ.get(
     "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
