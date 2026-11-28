@@ -131,7 +131,8 @@ export function armarQuery(query: Opciones['query']): string {
   return texto === '' ? '' : `?${texto}`;
 }
 
-export async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T> {
+/** Hace la petición y traduce los errores a `ApiError`; devuelve la respuesta correcta. */
+async function enviar(ruta: string, opciones: Opciones): Promise<Response> {
   const { metodo = 'GET', cuerpo, query, signal, headers, silenciarSinSesion = false } = opciones;
 
   let respuesta: Response;
@@ -165,12 +166,41 @@ export async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T
   if (!respuesta.ok) {
     throw new ApiError(respuesta.status, await leerError(respuesta));
   }
+  return respuesta;
+}
+
+export async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T> {
+  const respuesta = await enviar(ruta, opciones);
 
   if (respuesta.status === 204) {
     return undefined as T;
   }
 
   return (await respuesta.json()) as T;
+}
+
+/** Nombre del archivo de `Content-Disposition: attachment; filename="x.xlsx"` (o `null`). */
+export function nombreDeArchivo(disposicion: string | null): string | null {
+  if (!disposicion) return null;
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposicion);
+  if (utf8) return decodeURIComponent(utf8[1].trim());
+  const simple = /filename="?([^";]+)"?/i.exec(disposicion);
+  return simple ? simple[1].trim() : null;
+}
+
+export type ArchivoDescargado = { blob: Blob; nombre: string | null; encabezados: Headers };
+
+/**
+ * Como `pedir`, pero para respuestas que son un archivo (HU-025): mismos errores, mismo CSRF y
+ * misma cookie; devuelve el contenido y el nombre que manda el backend.
+ */
+export async function descargar(ruta: string, opciones: Opciones = {}): Promise<ArchivoDescargado> {
+  const respuesta = await enviar(ruta, opciones);
+  return {
+    blob: await respuesta.blob(),
+    nombre: nombreDeArchivo(respuesta.headers.get('Content-Disposition')),
+    encabezados: respuesta.headers,
+  };
 }
 
 async function leerError(respuesta: Response): Promise<Partial<ErrorApi>> {

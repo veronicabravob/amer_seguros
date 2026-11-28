@@ -68,6 +68,9 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/dashboard/atencion"): "dashboard.ver",
     ("GET", "/dashboard/produccion"): "dashboard.ver",
     ("GET", "/dashboard/cartera-ramo"): "dashboard.ver",
+    # Exportaciones (HU-025): las columnas de comisión las decide `comisiones.ver`.
+    ("POST", "/exportar/polizas"): "polizas.ver",
+    ("POST", "/exportar/clientes"): "clientes.ver",
 }
 for _c in CATALOGOS:
     ESPERADA |= {

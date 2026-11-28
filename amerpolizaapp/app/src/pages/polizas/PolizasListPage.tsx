@@ -21,6 +21,7 @@ import { usePuede } from '../../components/auth/permisos';
 import type { Accion } from '../../api/sesion';
 import { POLIZAS, textoSeleccion } from '../../data/seleccion';
 import BarraAcciones from '../../components/seleccion/BarraAcciones';
+import DialogoExportar from '../../components/seleccion/DialogoExportar';
 import { AvisoSeleccion, ConfirmarLote, ResultadoLoteModal } from '../../components/seleccion/DialogosLote';
 import {
   useAvisoSeleccion,
@@ -82,6 +83,8 @@ export default function PolizasListPage() {
     recargar();
   });
   const acciones = ACCIONES_POLIZAS.filter((a) => puede(a.permiso));
+  // HU-025: exportar lo filtrado (barra de herramientas) o lo seleccionado (barra de acciones).
+  const [exportando, setExportando] = useState<'filtro' | 'seleccion' | null>(null);
   // D2: la búsqueda global no puede detenerse; si limpia la selección se avisa.
   const [seleccionLimpiada, setSeleccionLimpiada] = useState(false);
 
@@ -187,6 +190,18 @@ export default function PolizasListPage() {
               <option key={r.id} value={r.id}>{r.nombre}</option>
             ))}
           </select>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setExportando('filtro')}
+            disabled={datos === null}
+            data-testid="btn-exportar"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" />
+            </svg>
+            Exportar
+          </button>
           <div className="seg">
             <button
               className={filtros.vista === 'tabla' ? 'on' : ''}
@@ -225,6 +240,12 @@ export default function PolizasListPage() {
         sustantivo={POLIZAS}
         onLimpiar={seleccion.limpiar}
       >
+        <button className="bulkbtn" type="button" data-testid="bulk-accion-exportar" onClick={() => setExportando('seleccion')}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" />
+          </svg>
+          Exportar
+        </button>
         {acciones.map((a) => (
           <button
             key={a.clave}
@@ -470,6 +491,21 @@ export default function PolizasListPage() {
           error={lote.error}
           onConfirmar={lote.confirmar}
           onCancelar={lote.cancelar}
+        />
+      )}
+      {exportando !== null && (
+        <DialogoExportar
+          modulo="polizas"
+          sustantivo={POLIZAS}
+          cantidad={exportando === 'seleccion' ? seleccion.cantidad : total}
+          ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
+          filtros={{
+            q: search,
+            estado: filtros.estado === 'todas' ? undefined : filtros.estado,
+            aseguradora: filtros.aseguradora,
+            ramo: filtros.ramo,
+          }}
+          onCerrar={() => setExportando(null)}
         />
       )}
       {lote.resultado !== null && (

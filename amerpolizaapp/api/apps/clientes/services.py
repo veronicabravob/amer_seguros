@@ -151,6 +151,14 @@ def ciudades_registradas() -> list[str]:
     return sorted(vistas.values(), key=normalizar)
 
 
+def clientes_filtrados(filtros: Filtros) -> QuerySet:
+    """Todos los clientes del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
+    clientes = _filtrar_sin_estado(filtros)
+    if filtros.estado:
+        clientes = clientes.filter(estado=filtros.estado)
+    return clientes.order_by("-creado_en", "-id")
+
+
 def listar_clientes(filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) -> Pagina:
     """Listado paginado del lado del servidor (HU-008, design D2)."""
     tam = max(1, min(tam, TAM_MAXIMO))

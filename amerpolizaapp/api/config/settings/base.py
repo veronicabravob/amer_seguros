@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "apps.clientes",
     "apps.polizas",
     "apps.tablero",
+    "apps.exportaciones",
 ]
 
 MIDDLEWARE = [
@@ -132,3 +133,7 @@ PASSWORD_LONGITUD_MINIMA = 8
 # Nombre de la agencia que muestra la barra superior (llega en `GET /api/auth/me`).
 # Un solo valor mientras no haya multi-agencia (design.md D3 de hu-002-navegacion).
 AGENCIA_NOMBRE = "AMER Seguros"
+
+# --- Exportaciones (HU-025) --------------------------------------------------------------------
+# RN-2 (design D6): por encima de este número de filas no se genera el archivo en la petición.
+EXPORTAR_LIMITE_SINCRONO = 5000
