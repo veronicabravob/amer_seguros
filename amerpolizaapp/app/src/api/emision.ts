@@ -223,3 +223,67 @@ export function hoyIso(ahora: Date = new Date()): string {
   const dia = String(ahora.getDate()).padStart(2, '0');
   return `${ahora.getFullYear()}-${mes}-${dia}`;
 }
+
+// --- renovación (HU-016) ---------------------------------------------------------------------
+
+/** `GET /api/polizas/{id}/renovacion`: disponibilidad y datos heredados (CA-1, CA-4). */
+export type PropuestaRenovacion = {
+  poliza_id: number;
+  numero: string;
+  disponible: boolean;
+  motivo: string;
+  datos: {
+    tipo: TipoPoliza;
+    cliente_id: number;
+    cliente_nombre: string;
+    aseguradora_id: number;
+    ramo_id: number;
+    riesgo: string;
+    tipo_colectivo: string;
+    numero_asegurados: number | null;
+    criterio_agrupacion: string;
+    polizas_a_agrupar: number | null;
+    fecha_inicio: string;
+    fecha_fin: string;
+    renovable: boolean;
+    prima_neta: string;
+    valor_asegurado: string;
+    vendedor_id: number | null;
+  };
+};
+
+export function obtenerRenovacion(id: number, signal?: AbortSignal): Promise<PropuestaRenovacion> {
+  return pedir<PropuestaRenovacion>(`/polizas/${id}/renovacion`, { signal });
+}
+
+/** Pesos decimales del API ("1000000.00") como dígitos del campo ("1000000"). */
+const pesosEnteros = (valor: string) => (Number(valor) > 0 ? String(Math.round(Number(valor))) : '');
+
+/** El asistente precargado con la propuesta; el número se captura de nuevo (D1). */
+export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza {
+  const d = p.datos;
+  return {
+    ...formularioVacio(),
+    tipo: d.tipo,
+    cliente_id: d.cliente_id,
+    cliente_nombre: d.cliente_nombre,
+    aseguradora_id: d.aseguradora_id,
+    ramo_id: d.ramo_id,
+    riesgo: d.riesgo,
+    tipo_colectivo: d.tipo_colectivo ?? '',
+    numero_asegurados: d.numero_asegurados === null ? '' : String(d.numero_asegurados),
+    criterio_agrupacion: d.criterio_agrupacion ?? '',
+    polizas_a_agrupar: d.polizas_a_agrupar === null ? '' : String(d.polizas_a_agrupar),
+    fecha_inicio: d.fecha_inicio,
+    fecha_fin: d.fecha_fin,
+    renovable: d.renovable,
+    prima_neta: pesosEnteros(d.prima_neta),
+    valor_asegurado: pesosEnteros(d.valor_asegurado),
+    vendedor_id: d.vendedor_id,
+  };
+}
+
+/** `POST /api/polizas/{id}/renovar` con el mismo cuerpo de la emisión (D6). */
+export function renovarPoliza(id: number, f: FormularioPoliza): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/renovar`, { metodo: 'POST', cuerpo: cuerpoDeEmision(f) });
+}

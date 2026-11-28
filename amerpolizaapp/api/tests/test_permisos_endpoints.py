@@ -61,6 +61,8 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/validar-numero"): "polizas.crear",
     ("GET", "/polizas/vendedores"): "polizas.crear",
     ("GET", "/polizas/{poliza_id}/comision"): "comisiones.ver",
+    ("GET", "/polizas/{poliza_id}/renovacion"): "polizas.editar",
+    ("POST", "/polizas/{poliza_id}/renovar"): "polizas.editar",
     ("GET", "/comisiones"): "comisiones.ver",
     ("GET", "/polizas/borrador"): "polizas.crear",
     ("POST", "/polizas/borrador"): "polizas.crear",

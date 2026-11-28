@@ -147,8 +147,12 @@ def expedicion_por_defecto(inicio: date, hoy: date) -> date:
 
 
 @transaction.atomic
-def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
-    """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario."""
+def crear_poliza(usuario, datos: dict, request=None, origen: Poliza | None = None) -> Poliza:
+    """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario.
+
+    Con `origen` es una renovación (HU-016 D6): queda marcada y enlazada, y el borrador de la
+    emisión nueva no se toca. Quién puede renovar y si se puede lo decide `renovacion`.
+    """
     faltantes = campos_faltantes(datos)
     if faltantes:
         raise ValidationError(faltantes)
@@ -192,7 +196,8 @@ def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
         or expedicion_por_defecto(datos["fecha_inicio"], services.hoy()),
         renovable=datos.get("renovable", True),
         estado=Poliza.Estado.VIGENTE,
-        es_renovacion=False,
+        es_renovacion=origen is not None,
+        poliza_origen=origen,
         **calculo.campos_poliza(),
     )
     # HU-018 D1: la comisión del vendedor se congela con la póliza.
@@ -200,7 +205,8 @@ def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
     # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
     services.registrar_alta(usuario, poliza)
-    BorradorPoliza.objects.filter(usuario=usuario).delete()
+    if origen is None:
+        BorradorPoliza.objects.filter(usuario=usuario).delete()
     return poliza
 
 

@@ -153,6 +153,21 @@ class PolizaDetalleOut(PolizaFilaOut):
     liquidacion: LiquidacionOut
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
+    renovar: "RenovacionDisponibleOut"
+    poliza_origen: "PolizaRefOut | None" = None
+    renovaciones: list["PolizaRefOut"] = []
+
+
+class RenovacionDisponibleOut(Schema):
+    """HU-016 D4: ¿se puede renovar? y, si no, por qué."""
+
+    disponible: bool
+    motivo: str
+
+
+class PolizaRefOut(Schema):
+    id: int
+    numero: str
 
 
 # --- HU-014: emisión ------------------------------------------------------------------------
@@ -213,3 +228,33 @@ class BorradorOut(Schema):
     datos: dict
     paso: int
     actualizado_en: datetime
+
+
+# --- HU-016: renovación ---------------------------------------------------------------------
+
+
+class DatosRenovacionOut(Schema):
+    tipo: str
+    cliente_id: int
+    cliente_nombre: str
+    aseguradora_id: int
+    ramo_id: int
+    riesgo: str
+    tipo_colectivo: str
+    numero_asegurados: int | None
+    criterio_agrupacion: str
+    polizas_a_agrupar: int | None
+    fecha_inicio: date
+    fecha_fin: date
+    renovable: bool
+    prima_neta: Decimal
+    valor_asegurado: Decimal
+    vendedor_id: int | None
+
+
+class PropuestaRenovacionOut(Schema):
+    poliza_id: int
+    numero: str
+    disponible: bool
+    motivo: str
+    datos: DatosRenovacionOut

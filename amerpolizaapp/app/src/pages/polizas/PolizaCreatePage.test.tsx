@@ -22,6 +22,8 @@ vi.mock('../../api/emision', async (importOriginal) => ({
   descartarBorrador: vi.fn(),
   emitirPoliza: vi.fn(),
   validarNumero: vi.fn(),
+  obtenerRenovacion: vi.fn(),
+  renovarPoliza: vi.fn(),
 }));
 vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
@@ -475,5 +477,107 @@ describe('api/emision', () => {
       'DELETE /api/polizas/borrador',
     ]);
     vi.unstubAllGlobals();
+  });
+});
+
+
+describe('HU-016 · asistente en modo renovación', () => {
+  const PROPUESTA: emision.PropuestaRenovacion = {
+    poliza_id: 7,
+    numero: 'AUT-2026',
+    disponible: true,
+    motivo: '',
+    datos: {
+      tipo: 'Individual',
+      cliente_id: 4,
+      cliente_nombre: 'Andina Construcciones SAS',
+      aseguradora_id: 1,
+      ramo_id: 10,
+      riesgo: 'Placa ABC-123',
+      tipo_colectivo: '',
+      numero_asegurados: null,
+      criterio_agrupacion: '',
+      polizas_a_agrupar: null,
+      fecha_inicio: '2026-12-11',
+      fecha_fin: '2027-12-11',
+      renovable: true,
+      prima_neta: '1000000.00',
+      valor_asegurado: '0.00',
+      vendedor_id: 2,
+    },
+  };
+
+  function montarRenovacion(rol = 'Asesor comercial') {
+    return render(
+      <ConSesion usuario={usuarioDePrueba(rol)}>
+        <MemoryRouter initialEntries={['/polizas/7/renovar']}>
+          <Routes>
+            <Route path="/polizas/:id/renovar" element={<PolizaCreatePage />} />
+            <Route path="/polizas/:id" element={<div>detalle nuevo</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ConSesion>,
+    );
+  }
+
+  beforeEach(() => {
+    vi.mocked(emision.obtenerRenovacion).mockReset().mockResolvedValue(PROPUESTA);
+    vi.mocked(emision.renovarPoliza).mockReset().mockResolvedValue({ id: 31 } as polizas.PolizaDetalle);
+  });
+
+  it('CA-1 · precarga los datos heredados y la vigencia siguiente, sin borrador', async () => {
+    montarRenovacion();
+
+    expect(await screen.findByTestId('renovacion-origen')).toHaveTextContent('AUT-2026');
+    expect(screen.getByText('Renovar póliza AUT-2026')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('campo-cliente_id')).toHaveValue('Andina Construcciones SAS'));
+    expect(screen.getByTestId('campo-numero')).toHaveValue('');
+    await waitFor(() => expect(screen.getByTestId('campo-ramo_id')).toHaveValue('10'));
+    expect(emision.obtenerBorrador).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('paso-2'));
+    expect(screen.getByTestId('campo-fecha_inicio')).toHaveValue('2026-12-11');
+    expect(screen.getByTestId('campo-riesgo')).toHaveValue('Placa ABC-123');
+  });
+
+  it('CA-2 · confirma la renovación y abre el detalle de la nueva', async () => {
+    const usuario = userEvent.setup();
+    montarRenovacion();
+    await screen.findByTestId('renovacion-origen');
+    await usuario.type(screen.getByTestId('campo-numero'), 'AUT-2027');
+    await usuario.click(screen.getByTestId('paso-4'));
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('detalle nuevo')).toBeInTheDocument();
+    const [id, formulario] = vi.mocked(emision.renovarPoliza).mock.calls[0];
+    expect(id).toBe(7);
+    expect(formulario).toMatchObject({ numero: 'AUT-2027', cliente_id: 4, prima_neta: '1000000', vendedor_id: 2 });
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
+    expect(emision.guardarBorrador).not.toHaveBeenCalled();
+  });
+
+  it('CA-4 · una póliza no renovable muestra el motivo', async () => {
+    vi.mocked(emision.obtenerRenovacion).mockResolvedValue({
+      ...PROPUESTA,
+      disponible: false,
+      motivo: 'La póliza está marcada como no renovable',
+    });
+    montarRenovacion();
+
+    expect(await screen.findByTestId('poliza-no-renovable')).toHaveTextContent('marcada como no renovable');
+  });
+
+  it('sin permiso sobre la póliza muestra el error del API', async () => {
+    vi.mocked(emision.obtenerRenovacion).mockRejectedValue(new ApiError(403, { mensaje: 'No tienes permiso' }));
+    montarRenovacion();
+
+    expect(await screen.findByTestId('poliza-no-renovable')).toHaveTextContent('No tienes permiso');
+  });
+
+  it('formularioDeRenovacion convierte los pesos y vacíos', () => {
+    const f = emision.formularioDeRenovacion({
+      ...PROPUESTA,
+      datos: { ...PROPUESTA.datos, numero_asegurados: 12, polizas_a_agrupar: 3, valor_asegurado: '40000000.00' },
+    });
+    expect(f).toMatchObject({ numero: '', numero_asegurados: '12', polizas_a_agrupar: '3', valor_asegurado: '40000000' });
   });
 });
