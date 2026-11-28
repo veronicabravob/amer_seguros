@@ -1,6 +1,6 @@
 """Esquemas de entrada y salida de vendedores (HU-017)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from ninja import Field, Schema
@@ -102,3 +102,75 @@ class VendedorAsignableOut(Schema):
     @staticmethod
     def resolve_sede(obj) -> str | None:
         return obj.sede.nombre if obj.sede_id else None
+
+
+# --- HU-018: comisión del vendedor ------------------------------------------------------------
+
+
+class ComisionVendedorCampos(Schema):
+    base: str = Field(
+        ..., description="prima_neta, agencia_sin_deducciones, agencia_con_deducciones"
+    )
+    base_texto: str
+    anio: int = Field(..., description="Año de vigencia (1 = emisión original)")
+    valor_base: Decimal
+    pct_comision: Decimal
+    valor_comision: Decimal = Field(..., description="Comisión bruta del vendedor")
+    pct_retencion: Decimal
+    valor_retencion: Decimal
+    pct_retencion_ica: Decimal
+    valor_retencion_ica: Decimal
+    pct_iva: Decimal
+    valor_iva: Decimal
+    neto: Decimal
+    total_pagar: Decimal
+
+
+class ComisionAgenciaOut(Schema):
+    pct_comision: Decimal
+    valor_comision: Decimal
+    retenciones: Decimal
+    comision_neta: Decimal
+
+
+class VendedorRefOut(Schema):
+    id: int
+    nombre: str
+    es_agencia: bool = False
+
+
+class ComisionPolizaOut(ComisionVendedorCampos):
+    poliza_id: int
+    numero: str
+    agencia: ComisionAgenciaOut
+    vendedor: VendedorRefOut | None
+    sin_vendedor: bool
+    excede_agencia: bool
+
+
+class ComisionFilaOut(ComisionVendedorCampos):
+    id: int
+    numero: str
+    cliente: str
+    fecha_expedicion: date | None
+    estado: str
+    renovacion: bool
+    comision_agencia: Decimal
+
+
+class TotalesOut(Schema):
+    valor_comision: Decimal
+    valor_retencion: Decimal
+    valor_retencion_ica: Decimal
+    valor_iva: Decimal
+    neto: Decimal
+    total_pagar: Decimal
+
+
+class ConsultaPeriodoOut(Schema):
+    vendedor: VendedorRefOut
+    desde: date
+    hasta: date
+    polizas: list[ComisionFilaOut]
+    cantidad: int
+    totales: TotalesOut

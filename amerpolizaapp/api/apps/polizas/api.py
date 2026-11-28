@@ -9,6 +9,8 @@ Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 from ninja import Query, Router, Schema, Status
 
 from apps.clientes.schemas import EventoOut
+from apps.comisiones import services as comisiones
+from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -154,7 +156,7 @@ def liquidar(request, data: LiquidarIn):
 )
 @requiere_permiso("polizas.ver")
 def detalle(request, poliza_id: int):
-    """Resumen, partes, beneficiario, liquidación y contadores. Otra sede o inexistente → 404."""
+    """Resumen, partes, beneficiario, liquidación y contadores. Inexistente → 404."""
     return services.detalle(request.auth, poliza_id)
 
 
@@ -166,3 +168,14 @@ def detalle(request, poliza_id: int):
 @requiere_permiso("polizas.ver")
 def actividad(request, poliza_id: int):
     return services.actividad(request.auth, poliza_id)
+
+
+@router.get(
+    "/{poliza_id}/comision",
+    response={200: ComisionPolizaOut, **ERRORES_LECTURA},
+    summary="Comisión de la agencia y del vendedor (HU-018)",
+)
+@requiere_permiso("comisiones.ver")
+def comision(request, poliza_id: int):
+    """Lee la comisión congelada al emitir (CA-5); sin vendedor, todo en 0 (CA-3)."""
+    return comisiones.comision_de_poliza(services.obtener_poliza(request.auth, poliza_id))

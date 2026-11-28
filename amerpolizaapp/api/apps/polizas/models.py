@@ -240,6 +240,21 @@ class Poliza(ModeloAuditable):
     valor_retencion_ica = _dinero("retención de ICA")
     comision_neta = _dinero("comisión neta")
 
+    # --- comisión del vendedor congelada (HU-018 D1) ----------------------------------------
+    vendedor_base = models.CharField("base de la comisión del vendedor", max_length=24, blank=True)
+    vendedor_anio = models.PositiveSmallIntegerField("año de vigencia", default=1)
+    vendedor_valor_base = _dinero("valor de la base del vendedor")
+    vendedor_pct_comision = _porcentaje("% comisión del vendedor")
+    vendedor_valor_comision = _dinero("comisión bruta del vendedor")
+    vendedor_pct_retencion = _porcentaje("% retención del vendedor")
+    vendedor_valor_retencion = _dinero("retención del vendedor")
+    vendedor_pct_retencion_ica = _porcentaje("% ICA del vendedor")
+    vendedor_valor_retencion_ica = _dinero("ICA del vendedor")
+    vendedor_pct_iva = _porcentaje("% IVA del vendedor")
+    vendedor_valor_iva = _dinero("IVA del vendedor")
+    vendedor_neto = _dinero("neto del vendedor")
+    vendedor_total_pagar = _dinero("total a pagar al vendedor")
+
     objects = PolizaQuerySet.as_manager()
 
     class Meta:

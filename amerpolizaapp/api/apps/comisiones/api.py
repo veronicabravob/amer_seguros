@@ -1,18 +1,28 @@
-"""Endpoints de vendedores (HU-017). Montado en `/api/vendedores`.
+"""Endpoints de vendedores (HU-017, `/api/vendedores`) y de comisiones (HU-018, `/api/comisiones`).
 
 Consultar: `vendedores.ver`; crear, editar y cambiar el estado: `vendedores.gestionar`. Ambos sólo
 para el Administrador (matriz de HU-020): el esquema de comisión es dato de comisiones.
 """
+
+from datetime import date
 
 from ninja import Router, Status
 
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import vendedores
-from .schemas import EstadoIn, VendedorIn, VendedorListaOut, VendedorOut
+from . import services, vendedores
+from .schemas import (
+    ConsultaPeriodoOut,
+    EstadoIn,
+    VendedorIn,
+    VendedorListaOut,
+    VendedorOut,
+)
 
 router = Router(tags=["vendedores"])
+# HU-018: `/api/comisiones` (sólo `comisiones.ver`).
+comisiones_router = Router(tags=["comisiones"])
 
 ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
@@ -51,3 +61,14 @@ def editar(request, vendedor_id: int, data: VendedorIn):
 @requiere_permiso("vendedores.gestionar")
 def cambiar_estado(request, vendedor_id: int, data: EstadoIn):
     return vendedores.cambiar_estado(request.auth, vendedor_id, data.activo)
+
+
+@comisiones_router.get(
+    "",
+    response={200: ConsultaPeriodoOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut},
+    summary="Comisiones de un vendedor en un periodo",
+)
+@requiere_permiso("comisiones.ver")
+def consulta_periodo(request, vendedor: int, desde: date, hasta: date):
+    """HU-018 CA-4: por fecha de expedición (RN-2), ambos extremos incluidos. Lee lo congelado."""
+    return services.consulta_periodo(vendedor, desde, hasta)

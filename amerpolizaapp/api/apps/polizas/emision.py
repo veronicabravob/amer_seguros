@@ -13,6 +13,7 @@ from django.db import transaction
 
 from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
 from apps.clientes.models import Cliente
+from apps.comisiones import services as comisiones
 from apps.comisiones import vendedores
 from apps.core.excepciones import ReglaDeNegocio
 
@@ -194,6 +195,8 @@ def crear_poliza(usuario, datos: dict, request=None) -> Poliza:
         es_renovacion=False,
         **calculo.campos_poliza(),
     )
+    # HU-018 D1: la comisión del vendedor se congela con la póliza.
+    comisiones.congelar(poliza)
     # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
     services.registrar_alta(usuario, poliza)

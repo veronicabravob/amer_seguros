@@ -45,6 +45,9 @@ def test_hu017_las_polizas_de_la_semilla_tienen_el_vendedor_de_su_asesor(db):
     for poliza in Poliza.objects.select_related("vendedor", "asesor"):
         assert poliza.vendedor is not None
         assert poliza.vendedor.usuario == poliza.asesor
+        # HU-018: la semilla congela la comisión del vendedor.
+        assert poliza.vendedor_base == poliza.vendedor.base_comision
+        assert poliza.vendedor_valor_comision > 0
 
 
 def test_hu017_es_idempotente_y_limpiar_borra_los_vendedores(db):
