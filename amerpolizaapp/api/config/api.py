@@ -29,6 +29,7 @@ from apps.catalogos.api import aseguradoras_router, ramos_router
 from apps.clientes.api import router as clientes_router
 from apps.core.excepciones import ReglaDeNegocio
 from apps.exportaciones.api import router as exportar_router
+from apps.notificaciones.api import router as notificaciones_router
 from apps.parametros.api import router as parametros_router
 from apps.polizas.api import router as polizas_router
 from apps.sedes.api import router as sedes_router
@@ -59,6 +60,7 @@ api.add_router("/usuarios", usuarios_router)
 api.add_router("/polizas", polizas_router)
 api.add_router("/dashboard", tablero_router)
 api.add_router("/exportar", exportar_router)
+api.add_router("/notificaciones", notificaciones_router)
 
 
 def _error(request, estado: int, codigo: str, mensaje: str, campo=None, detalle=None):
