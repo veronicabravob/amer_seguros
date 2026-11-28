@@ -59,7 +59,8 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     "polizas.ver": _todos(),
     "polizas.crear": _solo(ADMIN, ASESOR),
     "polizas.editar": {ADMIN: T, ASESOR: P},
-    "cobros.ver": _solo(ADMIN, COBROS),
+    # HU-029 CA-4: el asesor comercial consulta la bitácora de cobro (lectura).
+    "cobros.ver": _solo(ADMIN, ASESOR, COBROS),
     "cobros.registrar": _solo(ADMIN, COBROS),
     "comisiones.ver": _solo(ADMIN),
     "configuracion.ver": _solo(ADMIN),

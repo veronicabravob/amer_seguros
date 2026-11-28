@@ -437,3 +437,84 @@ class ArchivoPoliza(ModeloAuditable):
 
     def __str__(self):
         return self.nombre
+
+
+class RegistroInmutable(ModeloAuditable):
+    """Base de los registros que no se editan ni se borran (HU-029 RN-2): se corrigen con otro."""
+
+    MENSAJE_INMUTABLE = "Este registro no se edita ni se borra: registra uno nuevo que lo corrija"
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(self.MENSAJE_INMUTABLE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(self.MENSAJE_INMUTABLE)
+
+
+class GestionCobro(RegistroInmutable):
+    """Gestión de cobro sobre una póliza (HU-029, design D1)."""
+
+    class Canal(models.TextChoices):
+        """RN-1."""
+
+        LLAMADA = "llamada", "Llamada"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        CORREO = "correo", "Correo"
+        VISITA = "visita", "Visita"
+
+    class Resultado(models.TextChoices):
+        """D2: lista fija mientras el producto no pida un catálogo."""
+
+        NO_CONTESTA = "no_contesta", "No contesta"
+        VOLVER_A_LLAMAR = "volver_a_llamar", "Volver a llamar"
+        PAGO_COMPROMETIDO = "pago_comprometido", "Pago comprometido"
+        INFORMACION_ENVIADA = "informacion_enviada", "Información enviada"
+        SE_NIEGA = "se_niega", "Se niega a pagar"
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="gestiones_cobro"
+    )
+    canal = models.CharField("canal", max_length=12, choices=Canal.choices)
+    resultado = models.CharField("resultado", max_length=24, choices=Resultado.choices)
+    observacion = models.CharField("observación", max_length=500)
+    fecha_compromiso = models.DateField("fecha comprometida", null=True, blank=True)
+    proximo_contacto = models.DateField("próximo contacto", null=True, blank=True, db_index=True)
+
+    class Meta:
+        verbose_name = "gestión de cobro"
+        verbose_name_plural = "gestiones de cobro"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"{self.get_resultado_display()} ({self.poliza})"
+
+
+class PagoCobro(RegistroInmutable):
+    """Pago registrado por Cobros (HU-029 CA-3). Disminuye el saldo pendiente (D4)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="pagos_cobro"
+    )
+    valor = models.DecimalField(
+        "valor",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor del pago debe ser mayor que cero")
+        ],
+    )
+    fecha = models.DateField("fecha del pago")
+    referencia = models.CharField("referencia", max_length=120, blank=True)
+
+    class Meta:
+        verbose_name = "pago"
+        verbose_name_plural = "pagos"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"Pago de {self.valor} ({self.poliza})"

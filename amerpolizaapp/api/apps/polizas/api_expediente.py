@@ -11,8 +11,17 @@ from ninja.files import UploadedFile
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import anexos, archivos
-from .schemas_expediente import AnexoIn, AnexoOut, ArchivoOut
+from . import anexos, archivos, cobros
+from .schemas_expediente import (
+    AnexoIn,
+    AnexoOut,
+    ArchivoOut,
+    BitacoraCobroOut,
+    GestionIn,
+    GestionOut,
+    PagoIn,
+    PagoOut,
+)
 
 router = Router(tags=["expediente de la póliza"])
 # Rutas por id de registro del expediente, montadas en `/api/archivos` (y siguientes HU).
@@ -100,3 +109,39 @@ def eliminar_archivo(request, archivo_id: int):
     """Deja de listarse pero se conserva para auditoría (RN-3)."""
     archivos.eliminar(request.auth, archivo_id, request)
     return Status(204, None)
+
+
+# --- HU-029: bitácora de cobro --------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/cobros",
+    response={200: BitacoraCobroOut, **ERRORES_LECTURA},
+    summary="Bitácora de cobro de la póliza (HU-029)",
+)
+@requiere_permiso("cobros.ver")
+def bitacora_cobro(request, poliza_id: int):
+    """Estado de cobro, saldo, gestiones y pagos, de lo más reciente a lo más antiguo."""
+    return cobros.bitacora(request.auth, poliza_id)
+
+
+@router.post(
+    "/{poliza_id}/cobros",
+    response={201: GestionOut, **ERRORES_ESCRITURA},
+    summary="Registrar una gestión de cobro (HU-029)",
+)
+@requiere_permiso("cobros.registrar")
+def registrar_gestion(request, poliza_id: int, data: GestionIn):
+    """La gestión no se edita ni se borra después (RN-2)."""
+    return Status(201, cobros.registrar_gestion(request.auth, poliza_id, data.dict(), request))
+
+
+@router.post(
+    "/{poliza_id}/pagos",
+    response={201: PagoOut, **ERRORES_ESCRITURA},
+    summary="Registrar un pago (HU-029)",
+)
+@requiere_permiso("cobros.registrar")
+def registrar_pago(request, poliza_id: int, data: PagoIn):
+    """El valor no puede exceder el saldo pendiente (RN-3) → 422 en `valor`."""
+    return Status(201, cobros.registrar_pago(request.auth, poliza_id, data.dict(), request))
