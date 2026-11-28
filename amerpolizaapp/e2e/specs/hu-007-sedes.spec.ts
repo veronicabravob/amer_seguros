@@ -119,13 +119,16 @@ test.describe('Requirement · Sede principal única', () => {
         'from apps.sedes import services',
         'from apps.sedes.models import Sede',
         'from apps.polizas.models import Poliza',
+        'from apps.comisiones.models import Vendedor',
         'from apps.usuarios.models import Usuario',
         'antes = Sede.objects.count()',
         'with transaction.atomic():',
         // Desde HU-019 la sede de un usuario es una FK protegida, y desde HU-012 también la de
-        // una póliza: se sueltan antes de borrar.
+        // una póliza; desde HU-017 un vendedor también exige sede: se borran (dentro de la
+        // transacción revertida) tras soltarlos de sus pólizas.
         '    Usuario.objects.update(sede=None)',
-        '    Poliza.objects.update(sede=None)',
+        '    Poliza.objects.update(sede=None, vendedor=None)',
+        '    Vendedor.objects.all().delete()',
         '    Sede.objects.all().delete()',
         '    s = services.crear_sede(None, {"nombre": "Única", "correo": "u@amerseguros.com",' +
           ' "telefono": "1", "direccion": "x", "ciudad": "Paipa", "es_principal": False})',
