@@ -138,6 +138,6 @@ def test_hu015_vida_no_aplica_iva_y_berkley_tiene_retenciones(db):
     berkley = Aseguradora.objects.get(nit="900.814.916-1")
     assert (berkley.pct_retencion, berkley.pct_retencion_iva, berkley.pct_retencion_ica) == (
         Decimal("11.00"),
-        Decimal("1.00"),
+        Decimal("15.00"),
         Decimal("0.97"),
     )

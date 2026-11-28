@@ -131,3 +131,9 @@ PASSWORD_LONGITUD_MINIMA = 8
 # Nombre de la agencia que muestra la barra superior (llega en `GET /api/auth/me`).
 # Un solo valor mientras no haya multi-agencia (design.md D3 de hu-002-navegacion).
 AGENCIA_NOMBRE = "AMER Seguros"
+
+# --- Liquidación (HU-015 D7) ---------------------------------------------------
+# ¿La agencia es responsable de IVA? Si lo es, la aseguradora le practica ReteIVA sobre el IVA de
+# la comisión (comisión × %IVA × %ReteIVA). Si no lo es, la ReteIVA es 0. Por defecto, sí.
+# AMER_AGENCIA_RESPONSABLE_IVA=0 la apaga.
+AGENCIA_RESPONSABLE_IVA = os.environ.get("AMER_AGENCIA_RESPONSABLE_IVA", "1").strip() != "0"

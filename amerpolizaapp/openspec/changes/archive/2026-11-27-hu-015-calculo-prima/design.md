@@ -42,7 +42,8 @@ total_pagar  = prima_neta + gastos + valor_iva
 c            = prima_neta × pct_comision / 100              (exacto, sin redondear)
 valor_comision      = r(c)
 valor_retencion     = r(c × pct_retencion / 100)
-valor_retencion_iva = r(c × pct_retencion_iva / 100)
+valor_retencion_iva = r(c × pct_iva_comision / 100 × pct_retencion_iva / 100)
+                      si AGENCIA_RESPONSABLE_IVA, si no 0  (D7, decisión del 2026-11-27)
 valor_retencion_ica = r(c × pct_retencion_ica / 100)
 comision_neta = máx(0, valor_comision − valor_retencion − valor_retencion_iva − valor_retencion_ica)
 ```
@@ -80,9 +81,22 @@ Es un dato de entrada (≥ 0), no un cálculo. El "prima × 40" del prototipo se
 
 Los tres porcentajes de la aseguradora se aplican, cada uno por separado, sobre la comisión bruta
 exacta (sin cascada) y se descuentan de la comisión: es la lectura literal de la HU. Si la suma de
-porcentajes supera 100 se rechaza (`422`, campo `pct_retencion`). **Para confirmar con el
-producto**: en la práctica la retención de IVA suele aplicarse sobre el IVA de la comisión y no
-sobre la comisión; si se confirma, sólo cambia la línea de `valor_retencion_iva`.
+porcentajes supera 100 se rechaza (`422`, campo `pct_retencion`).
+
+**Decisión del producto (2026-11-27, `fix/HU-015-reteiva`)** — reemplaza la lectura literal:
+
+- La retención en la fuente y la ReteICA siguen sobre la comisión bruta exacta.
+- La **ReteIVA** se calcula sobre el **IVA de la comisión**: `r(c × %IVA × %ReteIVA)`. El %IVA es el
+  configurado en la aseguradora (`Aseguradora.pct_iva`), no un 19 fijo, y no depende de que el
+  ramo esté exento (la comisión es un servicio de la agencia). Con 19 % y 15 %: `r(c · 0,19 · 0,15)`.
+- Sólo aplica si la agencia es **responsable de IVA**: `settings.AGENCIA_RESPONSABLE_IVA`
+  (variable `AMER_AGENCIA_RESPONSABLE_IVA`, por defecto `1`; `0` la apaga). Si no lo es, la
+  ReteIVA es 0 y el `% ReteIVA` congelado en la póliza queda en 0.
+- La validación de "más de 100" usa el porcentaje efectivo (`%ReteIVA × %IVA / 100`).
+- Redondeo y tope sin cambios: `ROUND_HALF_UP` al peso desde el valor exacto y
+  `comision_neta = máx(0, r(c) − Σ retenciones)`.
+- Es una sola línea aislada en `liquidacion.liquidar` (`retencion_iva = …`), con
+  `Entrada.tasa_iva_comision`.
 
 ### D8 — Propuesta y ajustes (HU-014 RN-4)
 
@@ -117,6 +131,7 @@ con punto. `pesos(texto)` envuelve el `Decimal` que llega como texto. La tarjeta
 
 ## Risks / Trade-offs
 
-- [Retención de IVA sobre la comisión] lectura literal, pendiente de confirmar (D7).
+- ~~[Retención de IVA sobre la comisión]~~ Resuelto el 2026-11-27: ReteIVA sobre el IVA de la
+  comisión y sólo si la agencia es responsable de IVA (D7).
 - [Pólizas anteriores a la migración] quedan con retenciones en 0 y la migración copia la
   comisión bruta en la comisión neta; no hay datos productivos aún.
