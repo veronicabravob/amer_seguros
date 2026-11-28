@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
@@ -343,3 +344,56 @@ class BorradorPoliza(models.Model):
 
     def __str__(self):
         return f"Borrador de {self.usuario}"
+
+
+# --- expediente de la póliza (E9) ----------------------------------------------------------
+
+
+class Anexo(ModeloAuditable):
+    """Anexo que modifica una póliza en vigor (HU-027, design D1).
+
+    Pertenece siempre a una póliza y nunca cambia su número (RN-1). `numero` es el consecutivo de
+    la póliza (RN-2). Si cambia prima o valor asegurado, guarda la liquidación anterior y la nueva
+    (RN-3, D6); si no, ambas quedan vacías.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="anexos"
+    )
+    numero = models.PositiveIntegerField("número de anexo")
+    motivo = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo",
+        on_delete=models.PROTECT,
+        limit_choices_to={"anexo": True},
+        related_name="anexos",
+    )
+    fecha = models.DateField("fecha del anexo")
+    descripcion = models.CharField("descripción", max_length=500)
+    prima_neta = models.DecimalField(
+        "nueva prima neta", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    valor_asegurado = models.DecimalField(
+        "nuevo valor asegurado", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    liquidacion_anterior = models.JSONField(
+        "liquidación anterior", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+    liquidacion_nueva = models.JSONField(
+        "liquidación nueva", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+
+    class Meta:
+        verbose_name = "anexo"
+        verbose_name_plural = "anexos"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["poliza", "numero"], name="polizas_anexo_consecutivo")
+        ]
+
+    def __str__(self):
+        return f"Anexo {self.numero} de {self.poliza}"
+
+    @property
+    def cambia_valores(self) -> bool:
+        return bool(self.liquidacion_nueva)
