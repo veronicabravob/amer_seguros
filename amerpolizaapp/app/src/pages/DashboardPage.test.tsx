@@ -1,8 +1,8 @@
-/** HU-021 — indicadores del tablero conectados al API. */
+/** HU-021 y HU-022 — indicadores y bandeja del tablero conectados al API. */
 
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../api/tablero';
 import { ApiError } from '../api/client';
@@ -13,6 +13,7 @@ import DashboardPage from './DashboardPage';
 vi.mock('../api/tablero', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/tablero')>()),
   obtenerKpis: vi.fn(),
+  obtenerAtencion: vi.fn(),
 }));
 
 function kpis(extra: Partial<api.Kpis> = {}): api.Kpis {
@@ -28,11 +29,19 @@ function kpis(extra: Partial<api.Kpis> = {}): api.Kpis {
   };
 }
 
+function Ruta() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="ruta">{pathname + search}</div>;
+}
+
 function montar() {
   return render(
     <ConSesion usuario={usuarioDePrueba('Administrador')}>
-      <MemoryRouter>
-        <DashboardPage />
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="*" element={<Ruta />} />
+        </Routes>
       </MemoryRouter>
     </ConSesion>,
   );
@@ -42,6 +51,9 @@ const tarjeta = (clave: string) => screen.getByTestId(`kpi-${clave}`);
 
 beforeEach(() => {
   vi.mocked(api.obtenerKpis).mockReset();
+  vi.mocked(api.obtenerAtencion).mockReset();
+  vi.mocked(api.obtenerKpis).mockResolvedValue(kpis());
+  vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([]));
 });
 
 describe('HU-021 · indicadores del tablero', () => {
@@ -138,5 +150,115 @@ describe('HU-021 · indicadores del tablero', () => {
     expect(await screen.findByTestId('kpis-error')).toHaveTextContent('Ocurrió un error inesperado');
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByTestId('kpi-prima-valor')).toHaveTextContent('$4.812M');
+  });
+});
+
+function elemento(extra: Partial<api.ElementoAtencion> = {}): api.ElementoAtencion {
+  return {
+    poliza_id: 7,
+    numero: 'AUT-4451-08',
+    cliente_id: 3,
+    cliente: 'Alberto Guzmán Latorre',
+    ramo: 'Autos/Vehículos · Vehículos livianos',
+    tipo: 'vencida',
+    etiqueta_tipo: 'Vencida',
+    color: 'red',
+    dias_restantes: -26,
+    detalle: 'AUT-4451-08 · Autos/Vehículos · vencida hace 26 días',
+    accion: 'renovar',
+    etiqueta_accion: 'Renovar',
+    ...extra,
+  };
+}
+
+function bandeja(elementos: api.ElementoAtencion[], extra: Partial<api.Atencion> = {}): api.Atencion {
+  return {
+    total: elementos.length,
+    por_tipo: { vencida: 0, por_vencer: 0, renovacion: 0, cobro: 0 },
+    ver_todo: elementos.length ? 'vencida' : null,
+    elementos,
+    ...extra,
+  };
+}
+
+describe('HU-022 · bandeja "Requiere tu atención"', () => {
+  it('CA-1 lista los elementos en el orden del API con cliente, detalle, tipo y acción', async () => {
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(
+      bandeja([
+        elemento(),
+        elemento({
+          poliza_id: 8,
+          numero: '100-0575-31',
+          cliente: 'Estructuras Livianas SAS',
+          tipo: 'por_vencer',
+          etiqueta_tipo: 'Por vencer',
+          color: 'amb',
+          detalle: '100-0575-31 · Cumplimiento · vence en 12 días',
+          accion: 'contactar',
+          etiqueta_accion: 'Contactar',
+        }),
+      ]),
+    );
+    montar();
+
+    const filas = await screen.findAllByTestId('atencion-fila');
+    expect(filas).toHaveLength(2);
+    expect(filas[0]).toHaveTextContent('Alberto Guzmán Latorre');
+    expect(filas[0]).toHaveTextContent('vencida hace 26 días');
+    expect(within(filas[0]).getByTestId('atencion-tipo')).toHaveTextContent('Vencida');
+    expect(within(filas[1]).getByTestId('atencion-accion')).toHaveTextContent('Contactar');
+    expect(screen.queryByText('Distribuidora El Roble SAS')).not.toBeInTheDocument();
+  });
+
+  it('CA-2 semáforo: rojo vencida, ámbar por vencer, verde azulado renovación', async () => {
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(
+      bandeja([
+        elemento(),
+        elemento({ poliza_id: 8, tipo: 'por_vencer', color: 'amb', etiqueta_tipo: 'Por vencer' }),
+        elemento({ poliza_id: 9, tipo: 'renovacion', color: 'teal', etiqueta_tipo: 'Renovación' }),
+      ]),
+    );
+    montar();
+
+    const tipos = await screen.findAllByTestId('atencion-tipo');
+    expect(tipos.map((t) => t.className)).toEqual(['att-type red', 'att-type amb', 'att-type teal']);
+  });
+
+  it('CA-3 "Renovar" abre la póliza; "Contactar" el cliente; "Gestionar" la póliza', async () => {
+    expect(api.destinoDeAccion(elemento())).toBe('/polizas/7');
+    expect(api.destinoDeAccion(elemento({ accion: 'contactar' }))).toBe('/clientes/3');
+    expect(api.destinoDeAccion(elemento({ accion: 'gestionar' }))).toBe('/polizas/7');
+    expect(api.destinoDeAccion(elemento({ accion: 'recordar' }))).toBe('/polizas/7');
+
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()]));
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Renovar' }));
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/7');
+  });
+
+  it('CA-4 sin pendientes muestra "No tienes pendientes por ahora"', async () => {
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([]));
+    montar();
+    expect(await screen.findByTestId('atencion-vacia')).toHaveTextContent('No tienes pendientes por ahora');
+    expect(screen.queryAllByTestId('atencion-fila')).toHaveLength(0);
+    expect(screen.getByTestId('atencion-ver-todo')).toHaveAttribute('href', '/polizas');
+  });
+
+  it('CA-6 "Ver todo" lleva al listado con el chip que indica el API', async () => {
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()], { ver_todo: 'por_vencer' }));
+    montar();
+    await screen.findAllByTestId('atencion-fila');
+    expect(screen.getByTestId('atencion-ver-todo')).toHaveAttribute('href', '/polizas?estado=por_vencer');
+  });
+
+  it('un error muestra el aviso y "Reintentar"', async () => {
+    vi.mocked(api.obtenerAtencion)
+      .mockRejectedValueOnce(new ApiError(500, { codigo: 'error_interno', mensaje: 'Falló la bandeja' }))
+      .mockResolvedValueOnce(bandeja([elemento()]));
+    montar();
+    const aviso = await screen.findByTestId('atencion-error');
+    expect(aviso).toHaveTextContent('Falló la bandeja');
+    await userEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findAllByTestId('atencion-fila')).toHaveLength(1);
   });
 });

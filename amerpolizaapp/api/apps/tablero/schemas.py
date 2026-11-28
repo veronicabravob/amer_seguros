@@ -33,3 +33,38 @@ class KpisOut(Schema):
     prima_cartera: IndicadorDineroOut
     por_vencer: IndicadorConteoOut
     renovaciones_abiertas: IndicadorRenovacionesOut
+
+
+TipoAtencion = Literal["vencida", "por_vencer", "renovacion", "cobro"]
+AccionAtencion = Literal["renovar", "contactar", "gestionar", "recordar"]
+
+
+class ElementoAtencionOut(Schema):
+    poliza_id: int
+    numero: str
+    cliente_id: int
+    cliente: str
+    ramo: str
+    tipo: TipoAtencion
+    etiqueta_tipo: str
+    color: Literal["red", "amb", "teal"] = Field(..., description="Semáforo (tokens del diseño)")
+    dias_restantes: int = Field(..., description="Negativo si ya venció")
+    detalle: str = Field(..., description="Número · ramo · días")
+    accion: AccionAtencion
+    etiqueta_accion: str
+
+
+class PorTipoOut(Schema):
+    vencida: int
+    por_vencer: int
+    renovacion: int
+    cobro: int
+
+
+class AtencionOut(Schema):
+    total: int = Field(..., description="Todos los pendientes, aunque la bandeja muestre 10")
+    por_tipo: PorTipoOut
+    ver_todo: Literal["vencida", "por_vencer"] | None = Field(
+        None, description="Chip del listado para 'Ver todo'"
+    )
+    elementos: list[ElementoAtencionOut] = Field(..., max_length=10)

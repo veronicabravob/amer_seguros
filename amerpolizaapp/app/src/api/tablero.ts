@@ -31,3 +31,56 @@ export type Kpis = {
 export function obtenerKpis(signal?: AbortSignal): Promise<Kpis> {
   return pedir<Kpis>('/dashboard/kpis', { signal });
 }
+
+// --- HU-022: bandeja "Requiere tu atención" -------------------------------------------------
+
+export type TipoAtencion = 'vencida' | 'por_vencer' | 'renovacion' | 'cobro';
+export type AccionAtencion = 'renovar' | 'contactar' | 'gestionar' | 'recordar';
+
+export type ElementoAtencion = {
+  poliza_id: number;
+  numero: string;
+  cliente_id: number;
+  cliente: string;
+  ramo: string;
+  tipo: TipoAtencion;
+  etiqueta_tipo: string;
+  /** Clase del semáforo: `red` vencida, `amb` por vencer, `teal` renovación (CA-2). */
+  color: 'red' | 'amb' | 'teal';
+  dias_restantes: number;
+  detalle: string;
+  accion: AccionAtencion;
+  etiqueta_accion: string;
+};
+
+export type Atencion = {
+  total: number;
+  por_tipo: Record<TipoAtencion, number>;
+  /** Chip del listado para "Ver todo" (CA-6); `null` sin pendientes. */
+  ver_todo: 'vencida' | 'por_vencer' | null;
+  elementos: ElementoAtencion[];
+};
+
+export function obtenerAtencion(signal?: AbortSignal): Promise<Atencion> {
+  return pedir<Atencion>('/dashboard/atencion', { signal });
+}
+
+/**
+ * HU-022 CA-3: a dónde lleva "Renovar". Punto de extensión: hasta que HU-016 (E6) publique el
+ * asistente de renovación precargado, abre el detalle de la póliza, donde está su botón "Renovar".
+ */
+export function rutaRenovacion(polizaId: number): string {
+  return `/polizas/${polizaId}`;
+}
+
+/** Pantalla que resuelve cada fila: renovar, la ficha del cliente o la póliza. */
+export function destinoDeAccion(e: Pick<ElementoAtencion, 'accion' | 'poliza_id' | 'cliente_id'>): string {
+  if (e.accion === 'renovar') return rutaRenovacion(e.poliza_id);
+  if (e.accion === 'contactar') return `/clientes/${e.cliente_id}`;
+  return `/polizas/${e.poliza_id}`;
+}
+
+/** "Ver todo": el listado con el chip que indica el API. */
+export function rutaVerTodo(verTodo: Atencion['ver_todo'] | undefined): string {
+  return verTodo ? `/polizas?estado=${verTodo}` : '/polizas';
+}
