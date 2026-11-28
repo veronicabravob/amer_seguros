@@ -12,6 +12,8 @@ import {
   type PolizaDetalle,
 } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
+import { usePuede } from '../../components/auth/permisos';
+import ComisionVendedorCard from './ComisionVendedorCard';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 
@@ -37,6 +39,7 @@ export default function PolizaDetailPage() {
   const polizaId = Number(id);
   const valido = Number.isInteger(polizaId) && polizaId > 0;
   const [tab, setTab] = useState('resumen');
+  const puede = usePuede();
 
   const { datos: d, error, cargando, recargar } = useConsulta(
     (signal) => obtenerPoliza(polizaId, signal),
@@ -176,6 +179,7 @@ export default function PolizaDetailPage() {
               <InfoItem campo="asesor" label="Asesor" value={d.asesor ?? 'Sin asignar'} />
             </div>
           </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card side-card" data-testid="poliza-valores">
             <div className="prima-big">
               <div className="prima-num money" data-testid="poliza-prima-anual">{dinero(liq.prima_total)}</div>
@@ -219,6 +223,9 @@ export default function PolizaDetailPage() {
               <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Total a pagar</span>
               <span className="v money" style={{ color: 'var(--ink)' }}>{dinero(liq.total_pagar)}</span>
             </div>
+          </div>
+          {/* HU-018: comisión del vendedor, sólo con `comisiones.ver` (HU-020 RN-2). */}
+          {puede('comisiones.ver') && <ComisionVendedorCard polizaId={d.id} />}
           </div>
         </div>
       )}

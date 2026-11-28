@@ -10,6 +10,9 @@ import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PolizaDetailPage from './PolizaDetailPage';
 
+// HU-018: la tarjeta de comisión del vendedor tiene sus propias pruebas.
+vi.mock('./ComisionVendedorCard', () => ({ default: () => <div data-testid="comision-vendedor" /> }));
+
 vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
   obtenerPoliza: vi.fn(),
@@ -331,5 +334,17 @@ describe('api/polizas · porcentaje', () => {
   it('formatea sin decimales sobrantes', () => {
     expect(api.porcentaje('19.00')).toBe('19%');
     expect(api.porcentaje('15.50')).toBe('15,5%');
+  });
+});
+
+describe('HU-018 · comisión del vendedor en el detalle', () => {
+  it('la tarjeta sólo aparece con comisiones.ver (HU-020 RN-2)', async () => {
+    const { unmount } = montar();
+    expect(await screen.findByTestId('comision-vendedor')).toBeInTheDocument();
+    unmount();
+
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('comision-vendedor')).toBeNull();
   });
 });

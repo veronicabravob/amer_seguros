@@ -16,6 +16,7 @@ import UsuarioFormPage from './pages/config/UsuarioFormPage';
 import SedesPage from './pages/config/SedesPage';
 import VendedoresListPage from './pages/config/VendedoresListPage';
 import VendedorFormPage from './pages/config/VendedorFormPage';
+import ComisionesPage from './pages/config/ComisionesPage';
 import AfiliacionPage from './pages/config/AfiliacionPage';
 import AseguradorasListPage from './pages/config/AseguradorasListPage';
 import AseguradoraFormPage from './pages/config/AseguradoraFormPage';
@@ -70,6 +71,9 @@ function App() {
             <Route path="vendedores">
               <Route index element={<VendedoresListPage />} />
               <Route path="nuevo" element={<VendedorFormPage />} />
+            </Route>
+            <Route element={<RutaConPermiso accion="comisiones.ver" />}>
+              <Route path="comisiones" element={<ComisionesPage />} />
             </Route>
             <Route path="afiliacion" element={<AfiliacionPage />} />
             <Route path="aseguradoras">
