@@ -224,6 +224,14 @@ def listar_polizas(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PA
     )
 
 
+def polizas_filtradas(usuario, filtros: Filtros) -> QuerySet:
+    """Todas las pólizas del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
+    polizas = _filtrar_sin_estado(usuario, filtros)
+    if filtros.estado:
+        polizas = polizas.filter(_condicion_estado(filtros.estado, hoy()))
+    return polizas.order_by("-fecha_expedicion", "-id")
+
+
 def resumen(usuario, filtros: Filtros) -> dict:
     """Conteos por chip con los filtros salvo el estado (`GET /api/polizas/resumen`)."""
     return contar_por_estado(_filtrar_sin_estado(usuario, filtros), hoy())

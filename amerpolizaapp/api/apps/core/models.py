@@ -57,6 +57,8 @@ class Bitacora(models.Model):
         ACCESO_DENEGADO = "acceso_denegado", "Acceso denegado"
         # HU-024 RN-3: una acción masiva queda auditada como un lote.
         ACCION_MASIVA = "accion_masiva", "Acción masiva"
+        # HU-025 RN-3: cada exportación queda auditada.
+        EXPORTAR = "exportar", "Exportar"
 
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
