@@ -77,6 +77,31 @@ def test_limpiar_borra_las_polizas(db):
     assert Poliza.objects.count() == 12  # y se vuelven a sembrar
 
 
+def test_limpiar_borra_tambien_lo_que_cuelga_de_las_polizas_demo(db):
+    """Integración E8 + E9: avisos (`PROTECT`) y bitácora de cobro no bloquean `--limpiar`."""
+    from apps.notificaciones.models import Notificacion
+    from apps.polizas.models import GestionCobro
+
+    _seed()
+    poliza = Poliza.objects.first()
+    Notificacion.objects.create(
+        tipo=Notificacion.Tipo.COBRO_POR_VENCER,
+        cliente=poliza.cliente,
+        poliza=poliza,
+        asunto="Aviso",
+        cuerpo="Cuerpo",
+    )
+    GestionCobro.objects.create(
+        poliza=poliza, canal="llamada", resultado="no_contesta", observacion="Sin respuesta"
+    )
+
+    _seed("--limpiar")
+
+    assert Poliza.objects.count() == 12
+    assert not Notificacion.objects.exists()
+    assert not GestionCobro.objects.exists()
+
+
 def test_omite_las_polizas_sin_catalogos(db):
     salida = StringIO()
     seed.sembrar(salida)

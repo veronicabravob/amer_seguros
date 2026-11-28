@@ -275,10 +275,18 @@ def sembrar(stdout) -> None:
 
 
 def limpiar(stdout) -> None:
-    """Borra las pólizas de demostración (por número y aseguradora)."""
+    """Borra las pólizas de demostración (por número y aseguradora).
+
+    Sus avisos (HU-026) apuntan a la póliza con `PROTECT`: se borran antes que ella. Anexos,
+    archivos, gestiones, pagos y siniestros (E9) caen en cascada con la póliza.
+    """
+    from apps.notificaciones.models import Notificacion
+
     borradas = 0
     for datos in POLIZAS:
-        borradas += Poliza.objects.filter(
+        demo = Poliza.objects.filter(
             aseguradora__nit=datos["aseguradora"], numero_normalizado=datos["numero"].lower()
-        ).delete()[0]
+        )
+        Notificacion.objects.filter(poliza__in=demo).delete()
+        borradas += demo.delete()[0]
     stdout.write(f"polizas: registros borrados {borradas}")
