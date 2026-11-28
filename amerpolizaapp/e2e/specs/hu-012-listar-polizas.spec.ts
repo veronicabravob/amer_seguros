@@ -190,7 +190,7 @@ test.describe('Requirement · Apertura del detalle', () => {
     await fila.getByTestId('poliza-casilla').check();
     await expect(fila.getByTestId('poliza-casilla')).toBeChecked();
     await expect(page).toHaveURL(/\/polizas$/);
-    await expect(page.getByTestId('polizas-conteo')).toContainText('1 seleccionadas');
+    await expect(page.getByTestId('polizas-conteo')).toContainText('1 seleccionada');
 
     await fila.getByTestId('poliza-dias').click();
     await expect(page).toHaveURL(/\/polizas\/\d+$/);

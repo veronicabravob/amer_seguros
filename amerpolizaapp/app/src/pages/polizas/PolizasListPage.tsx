@@ -18,6 +18,22 @@ import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { fmt } from '../../data/helpers';
 import Chips from '../../components/ui/Chips';
 import { usePuede } from '../../components/auth/permisos';
+import type { Accion } from '../../api/sesion';
+import { POLIZAS, textoSeleccion } from '../../data/seleccion';
+import BarraAcciones from '../../components/seleccion/BarraAcciones';
+import { AvisoSeleccion, ConfirmarLote, ResultadoLoteModal } from '../../components/seleccion/DialogosLote';
+import {
+  useAvisoSeleccion,
+  useLote,
+  useSeleccion,
+  type AccionDeLote,
+} from '../../components/seleccion/useSeleccion';
+
+/**
+ * Acciones por lote de la barra (HU-024 D6): cada una exige su permiso de la matriz y se
+ * registra en el backend (`apps/core/lotes.py`). Punto de extensión: "Renovar" (HU-016, E6).
+ */
+const ACCIONES_POLIZAS: (AccionDeLote & { permiso: Accion })[] = [];
 
 const CHIPS: { key: ChipPoliza; label: string }[] = [
   { key: 'todas', label: 'Todas' },
@@ -36,23 +52,12 @@ export default function PolizasListPage() {
   const search = useBusquedaAplicada(escrita);
   const [params, setParams] = useSearchParams();
   const filtros = leerListado(params);
-  const [sel, setSel] = useState<Record<number, boolean>>({});
 
   /** Cambia los filtros en la URL (design D7). Salvo la página, todo cambio vuelve a la 1. */
   function cambiar(cambio: Partial<EstadoListado>) {
     const siguiente = { ...filtros, pagina: 1, ...cambio };
     setParams(escribirListado(siguiente), { replace: true });
   }
-
-  // Una búsqueda nueva también vuelve a la primera página.
-  const busquedaPrevia = useRef(search);
-  useEffect(() => {
-    if (busquedaPrevia.current === search) return;
-    busquedaPrevia.current = search;
-    if (filtros.pagina !== 1) cambiar({ pagina: 1 });
-    // `cambiar` y `filtros` se recalculan en cada render; sólo interesa la búsqueda.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) =>
@@ -70,6 +75,34 @@ export default function PolizasListPage() {
   );
 
   const filas = datos?.resultados ?? [];
+  const seleccion = useSeleccion(filas.map((p) => p.id));
+  const aviso = useAvisoSeleccion(seleccion.cantidad, seleccion.limpiar);
+  const lote = useLote('polizas', () => {
+    seleccion.limpiar();
+    recargar();
+  });
+  const acciones = ACCIONES_POLIZAS.filter((a) => puede(a.permiso));
+  // D2: la búsqueda global no puede detenerse; si limpia la selección se avisa.
+  const [seleccionLimpiada, setSeleccionLimpiada] = useState(false);
+
+  /** RN-1: un cambio de filtro o de página con selección pide confirmación antes. */
+  function cambiarFiltro(cambio: Partial<EstadoListado>) {
+    aviso.proteger(() => cambiar(cambio));
+  }
+
+  // Una búsqueda nueva también vuelve a la primera página y vacía la selección (D2).
+  const busquedaPrevia = useRef(search);
+  useEffect(() => {
+    if (busquedaPrevia.current === search) return;
+    busquedaPrevia.current = search;
+    if (seleccion.cantidad > 0) {
+      seleccion.limpiar();
+      setSeleccionLimpiada(true);
+    }
+    if (filtros.pagina !== 1) cambiar({ pagina: 1 });
+    // `cambiar`, `filtros` y `seleccion` se recalculan en cada render; sólo interesa la búsqueda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
   const conteos = datos?.conteos ?? { todas: 0, vigente: 0, por_vencer: 0, vencida: 0, nueva: 0 };
   const total = datos?.total ?? 0;
   const totalAgencia = datos?.total_agencia ?? 0;
@@ -84,25 +117,22 @@ export default function PolizasListPage() {
     testId: `chip-${c.key}`,
   }));
 
-  const selCount = Object.values(sel).filter(Boolean).length;
-  const allChecked = filas.length > 0 && filas.every((p) => sel[p.id]);
-
   function abrir(p: PolizaFila) {
     // HU-013 CA-6: el detalle vuelve al listado con los mismos filtros.
     navigate(`/polizas/${p.id}`, { state: { desde: location.search } });
   }
   function toggleRow(id: number) {
-    setSel((s) => ({ ...s, [id]: !s[id] }));
+    setSeleccionLimpiada(false);
+    seleccion.alternar(id);
   }
   function toggleAll(checked: boolean) {
-    if (!checked) return setSel({});
-    const next: Record<number, boolean> = {};
-    filas.forEach((p) => (next[p.id] = true));
-    setSel(next);
+    setSeleccionLimpiada(false);
+    seleccion.marcarPagina(checked);
   }
   function limpiarFiltros() {
-    cambiar({ estado: 'todas', aseguradora: null, ramo: null });
+    cambiarFiltro({ estado: 'todas', aseguradora: null, ramo: null });
   }
+  const numeroDe = (id: number) => filas.find((p) => p.id === id)?.numero;
 
   return (
     <>
@@ -110,7 +140,7 @@ export default function PolizasListPage() {
         <div>
           <h1 className="h1">Listado de pólizas</h1>
           <p className="psub" data-testid="polizas-conteo">
-            {total} de {totalAgencia} pólizas · {selCount} seleccionadas
+            {total} de {totalAgencia} pólizas · {textoSeleccion(seleccion.cantidad, POLIZAS)}
           </p>
         </div>
         {puede('polizas.crear') && (
@@ -130,7 +160,7 @@ export default function PolizasListPage() {
       </div>
 
       <div className="toolbar">
-        <Chips chips={statusChips} active={filtros.estado} onChange={(k) => cambiar({ estado: k as ChipPoliza })} />
+        <Chips chips={statusChips} active={filtros.estado} onChange={(k) => cambiarFiltro({ estado: k as ChipPoliza })} />
         <div style={{ flex: 1 }} />
         <div className="selctl">
           <select
@@ -138,7 +168,7 @@ export default function PolizasListPage() {
             aria-label="Filtrar por aseguradora"
             data-testid="poliza-filtro-aseguradora"
             value={filtros.aseguradora ?? ''}
-            onChange={(e) => cambiar({ aseguradora: e.target.value ? Number(e.target.value) : null })}
+            onChange={(e) => cambiarFiltro({ aseguradora: e.target.value ? Number(e.target.value) : null })}
           >
             <option value="">Todas las aseguradoras</option>
             {(datos?.aseguradoras ?? []).map((a) => (
@@ -150,7 +180,7 @@ export default function PolizasListPage() {
             aria-label="Filtrar por ramo"
             data-testid="poliza-filtro-ramo"
             value={filtros.ramo ?? ''}
-            onChange={(e) => cambiar({ ramo: e.target.value ? Number(e.target.value) : null })}
+            onChange={(e) => cambiarFiltro({ ramo: e.target.value ? Number(e.target.value) : null })}
           >
             <option value="">Todos los ramos</option>
             {(datos?.ramos ?? []).map((r) => (
@@ -189,16 +219,27 @@ export default function PolizasListPage() {
         </div>
       </div>
 
-      {selCount > 0 && (
-        <div className="bulkbar">
-          <span className="bulk-n">{selCount} seleccionadas</span>
-          <div className="bulk-sp" />
-          <button className="bulkbtn" onClick={() => setSel({})} type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-            Limpiar
+      <BarraAcciones
+        cantidad={seleccion.cantidad}
+        todas={seleccion.todas}
+        sustantivo={POLIZAS}
+        onLimpiar={seleccion.limpiar}
+      >
+        {acciones.map((a) => (
+          <button
+            key={a.clave}
+            className="bulkbtn"
+            type="button"
+            data-testid={`bulk-accion-${a.clave}`}
+            onClick={() => lote.pedirConfirmacion(a, seleccion.ids())}
+          >
+            {a.etiqueta}
           </button>
+        ))}
+      </BarraAcciones>
+      {seleccionLimpiada && seleccion.cantidad === 0 && (
+        <div className="hint" style={{ marginBottom: 10 }} data-testid="aviso-seleccion-limpiada">
+          Se limpió la selección porque cambió la búsqueda.
         </div>
       )}
 
@@ -247,7 +288,8 @@ export default function PolizasListPage() {
                         type="checkbox"
                         className="ck"
                         aria-label="Seleccionar todas"
-                        checked={allChecked}
+                        data-testid="sel-todas"
+                        checked={seleccion.todas}
                         onChange={(e) => toggleAll(e.target.checked)}
                       />
                     </th>
@@ -265,7 +307,7 @@ export default function PolizasListPage() {
                   {filas.map((p) => (
                     <tr
                       key={p.id}
-                      className={`prow${sel[p.id] ? ' sel' : ''}`}
+                      className={`prow${seleccion.marcada(p.id) ? ' sel' : ''}`}
                       onClick={() => abrir(p)}
                       data-testid="poliza-fila"
                     >
@@ -275,7 +317,7 @@ export default function PolizasListPage() {
                           className="ck"
                           aria-label={`Seleccionar ${p.numero}`}
                           data-testid="poliza-casilla"
-                          checked={!!sel[p.id]}
+                          checked={seleccion.marcada(p.id)}
                           onChange={() => toggleRow(p.id)}
                         />
                       </td>
@@ -382,7 +424,7 @@ export default function PolizasListPage() {
                 type="button"
                 aria-label="Página anterior"
                 disabled={paginaActual <= 1}
-                onClick={() => cambiar({ pagina: paginaActual - 1 })}
+                onClick={() => cambiarFiltro({ pagina: paginaActual - 1 })}
               >
                 ‹
               </button>
@@ -391,7 +433,7 @@ export default function PolizasListPage() {
                   key={n}
                   className={`pgb${n === paginaActual ? ' on' : ''}`}
                   type="button"
-                  onClick={() => cambiar({ pagina: n })}
+                  onClick={() => cambiarFiltro({ pagina: n })}
                 >
                   {n}
                 </button>
@@ -402,13 +444,41 @@ export default function PolizasListPage() {
                 aria-label="Página siguiente"
                 data-testid="polizas-pagina-siguiente"
                 disabled={paginaActual >= paginas}
-                onClick={() => cambiar({ pagina: paginaActual + 1 })}
+                onClick={() => cambiarFiltro({ pagina: paginaActual + 1 })}
               >
                 ›
               </button>
             </div>
           </div>
         </>
+      )}
+
+      {aviso.abierto && (
+        <AvisoSeleccion
+          cantidad={seleccion.cantidad}
+          sustantivo={POLIZAS}
+          onSeguir={aviso.seguir}
+          onConservar={aviso.conservar}
+        />
+      )}
+      {lote.accion !== null && (
+        <ConfirmarLote
+          accion={lote.accion}
+          cantidad={lote.cantidad}
+          sustantivo={POLIZAS}
+          enviando={lote.enviando}
+          error={lote.error}
+          onConfirmar={lote.confirmar}
+          onCancelar={lote.cancelar}
+        />
+      )}
+      {lote.resultado !== null && (
+        <ResultadoLoteModal
+          resultado={lote.resultado}
+          sustantivo={POLIZAS}
+          nombreDe={numeroDe}
+          onCerrar={lote.cerrarResultado}
+        />
       )}
     </>
   );

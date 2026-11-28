@@ -222,7 +222,7 @@ describe('HU-012 · listado de pólizas', () => {
 
     await usuario.click(within(filas[0]).getByTestId('poliza-casilla'));
     expect(within(filas[0]).getByTestId('poliza-casilla')).toBeChecked();
-    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('1 seleccionadas');
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('1 seleccionada');
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=vigente');
 
     await usuario.click(filas[1]);
@@ -377,3 +377,74 @@ describe('HU-003 · búsqueda global en el listado', () => {
   });
 });
 
+
+describe('HU-024 · selección en pólizas', () => {
+  it('CA-1 · tres filas: "3 seleccionadas" en la barra y en el encabezado', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    for (const c of casillas) await u.click(c);
+    expect(screen.getByTestId('bulk-conteo')).toHaveTextContent('3 seleccionadas');
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('3 seleccionadas');
+  });
+
+  it('CA-2 · el encabezado marca la página e indica que son todas', async () => {
+    const u = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    await u.click(screen.getByTestId('sel-todas'));
+    expect(screen.getByTestId('bulk-todas')).toHaveTextContent('todas las de esta página');
+  });
+
+  it('RN-1 · cambiar de chip con selección avisa; seguir aplica el filtro', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    await u.click(casillas[0]);
+    await u.click(screen.getByTestId('chip-vencida'));
+    expect(screen.getByTestId('aviso-seleccion')).toBeInTheDocument();
+    expect(screen.getByTestId('ubicacion').textContent).toBe('/polizas');
+
+    await u.click(screen.getByTestId('btn-conservar-seleccion'));
+    expect(screen.getByTestId('ubicacion').textContent).toBe('/polizas');
+    expect(casillas[0]).toBeChecked();
+
+    await u.click(screen.getByTestId('chip-vencida'));
+    await u.click(screen.getByTestId('btn-seguir-sin-seleccion'));
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=vencida');
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('0 seleccionadas');
+  });
+
+  it('RN-1 · cambiar la vista no es un cambio de filtro y conserva la selección', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    await u.click(casillas[0]);
+    await u.click(screen.getByTestId('vista-tarjetas'));
+    expect(screen.queryByTestId('aviso-seleccion')).not.toBeInTheDocument();
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('1 seleccionada');
+  });
+
+  it('D2 · una búsqueda global nueva vacía la selección y lo avisa', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    await u.click(casillas[0]);
+    act(() => fijarBusqueda('allianz'));
+    expect(await screen.findByTestId('aviso-seleccion-limpiada')).toHaveTextContent('cambió la búsqueda');
+    expect(screen.getByTestId('polizas-conteo')).toHaveTextContent('0 seleccionadas');
+    await u.click((await screen.findAllByTestId('poliza-casilla'))[0]);
+    expect(screen.queryByTestId('aviso-seleccion-limpiada')).not.toBeInTheDocument();
+  });
+
+  it('RN-1 · la paginación con selección también avisa', async () => {
+    const u = userEvent.setup();
+    vi.mocked(api.listarPolizas).mockResolvedValue(pagina([filaPoliza(1)], { total: 60, paginas: 3 }));
+    montar();
+    await u.click(await screen.findByTestId('poliza-casilla'));
+    await u.click(screen.getByTestId('polizas-pagina-siguiente'));
+    expect(screen.getByTestId('aviso-seleccion')).toBeInTheDocument();
+    await u.click(screen.getByTestId('btn-seguir-sin-seleccion'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ pagina: 2 }));
+  });
+});

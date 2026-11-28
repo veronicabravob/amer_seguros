@@ -278,3 +278,77 @@ describe('ClientesListPage', () => {
     expect(await screen.findAllByTestId('cliente-fila')).toHaveLength(1);
   });
 });
+
+describe('HU-024 · selección en clientes', () => {
+  it('CA-1 y CA-3 · conteo en la barra y en el encabezado; "Limpiar" la vacía', async () => {
+    const u = userEvent.setup();
+    montar('Administrador');
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(casillas[0]);
+    await u.click(casillas[1]);
+    expect(screen.getByTestId('bulk-conteo')).toHaveTextContent('2 seleccionados');
+    expect(screen.getByTestId('clientes-conteo')).toHaveTextContent('2 seleccionados');
+    await u.click(screen.getByTestId('bulk-limpiar'));
+    expect(screen.queryByTestId('bulkbar')).toBeNull();
+    expect(screen.getByTestId('clientes-conteo')).toHaveTextContent('0 seleccionados');
+  });
+
+  it('CA-6 · la casilla no abre el detalle', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(casillas[0]);
+    expect(screen.queryByText(/^detalle/)).toBeNull();
+    expect(casillas[0]).toBeChecked();
+  });
+
+  it('CA-2 · el encabezado marca todos los de la página', async () => {
+    const u = userEvent.setup();
+    montar();
+    const filas = await screen.findAllByTestId('cliente-fila');
+    await u.click(screen.getByTestId('sel-todas'));
+    expect(screen.getByTestId('bulk-conteo')).toHaveTextContent(
+      `${filas.length} seleccionados · todos los de esta página`,
+    );
+  });
+
+  it('RN-1 · buscar con selección avisa antes de aplicar el filtro', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(casillas[0]);
+    const llamadas = vi.mocked(api.listarClientes).mock.calls.length;
+
+    await u.type(screen.getByTestId('cliente-buscador'), 'a');
+    expect(screen.getByTestId('aviso-seleccion')).toHaveTextContent('1 cliente');
+    expect(vi.mocked(api.listarClientes).mock.calls.length).toBe(llamadas);
+    await u.click(screen.getByTestId('btn-conservar-seleccion'));
+    expect(screen.getByTestId('cliente-buscador')).toHaveValue('');
+    expect(casillas[0]).toBeChecked();
+
+    await u.selectOptions(screen.getByTestId('cliente-filtro-tipo'), 'Empresa');
+    await u.click(screen.getByTestId('btn-seguir-sin-seleccion'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ tipo: 'Empresa', pagina: 1 }));
+    expect(screen.queryByTestId('bulkbar')).toBeNull();
+  });
+
+  it('RN-1 · cambiar de página con selección también avisa', async () => {
+    const u = userEvent.setup();
+    vi.mocked(api.listarClientes).mockResolvedValue(pagina([fila(1), fila(2)], { total: 60, paginas: 3 }));
+    montar();
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(casillas[0]);
+    await u.click(screen.getByTestId('clientes-pagina-siguiente'));
+    await u.click(screen.getByTestId('btn-seguir-sin-seleccion'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ pagina: 2 }));
+  });
+
+  it('los botones sin comportamiento del prototipo ya no aparecen', async () => {
+    const u = userEvent.setup();
+    montar('Administrador');
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(casillas[0]);
+    expect(screen.queryByText('Segmentar')).toBeNull();
+    expect(screen.queryByText('Enviar email')).toBeNull();
+  });
+});
