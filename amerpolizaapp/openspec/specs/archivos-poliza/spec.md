@@ -1,0 +1,58 @@
+# archivos-poliza Specification
+
+## Purpose
+Define cómo se adjuntan, descargan y eliminan lógicamente los soportes del expediente de una póliza: formatos y tamaño permitidos, almacenamiento fuera del repositorio, descarga autenticada y permisos.
+
+## Requirements
+
+### Requirement: Carga de archivo válido
+
+Quien puede editar la póliza DEBE (MUST) poder cargar un PDF, JPG o PNG de hasta 10 MB. El archivo
+DEBE aparecer en la pestaña "Archivos" con su nombre, tamaño, quién lo subió y cuándo, aumentar el
+contador de la pestaña y dejar un evento en la actividad. Los archivos DEBEN guardarse fuera del
+repositorio de código.
+
+#### Scenario: PDF o imagen dentro del límite
+
+- **WHEN** el asesor carga un PDF válido en su póliza
+- **THEN** el archivo aparece en la pestaña Archivos con nombre, tamaño, autor y fecha, y el contador pasa a 1
+
+### Requirement: Tipo no permitido
+
+El sistema DEBE (MUST) rechazar los archivos que no sean PDF, JPG o PNG, por extensión o por
+contenido, indicando los formatos válidos.
+
+#### Scenario: Archivo con extensión no admitida
+
+- **WHEN** el asesor intenta cargar un archivo `.exe`
+- **THEN** el sistema lo rechaza indicando que los formatos válidos son PDF, JPG o PNG y no se agrega nada
+
+### Requirement: Tamaño máximo
+
+El sistema DEBE (MUST) rechazar los archivos de más de 10 MB informando el límite.
+
+#### Scenario: Archivo que supera el límite
+
+- **WHEN** el asesor intenta cargar un PDF de más de 10 MB
+- **THEN** el sistema lo rechaza informando que el tamaño máximo es 10 MB
+
+### Requirement: Descarga
+
+Todo usuario que ve la póliza DEBE (MUST) poder descargar sus archivos y obtener el documento
+original sin alteraciones. La descarga exige sesión.
+
+#### Scenario: Descarga del documento original
+
+- **WHEN** el usuario presiona descargar sobre un archivo de la póliza
+- **THEN** obtiene un archivo con el mismo nombre y exactamente el mismo contenido que se cargó
+
+### Requirement: Eliminación sujeta a permiso
+
+Sólo quien puede editar la póliza DEBE (MUST) poder eliminar sus archivos. La eliminación es lógica:
+el archivo deja de listarse pero se conserva para auditoría. Para quien no tiene permiso la acción
+no está disponible y el API responde `403`.
+
+#### Scenario: Usuario sin permiso intenta eliminar
+
+- **WHEN** un usuario de Cobros abre la pestaña Archivos e intenta eliminar un archivo por el API
+- **THEN** la acción de eliminar no aparece y el API responde `403`

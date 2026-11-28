@@ -1,5 +1,8 @@
 """Entorno de pruebas."""
 
+import tempfile
+from pathlib import Path
+
 from .base import *  # noqa: F403
 
 DEBUG = False
@@ -22,3 +25,7 @@ DATABASES = {
         "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
+
+# HU-028: las pruebas nunca escriben archivos en el repositorio (cada prueba de archivos usa
+# además su propia carpeta temporal).
+MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="amer-media-pruebas-"))

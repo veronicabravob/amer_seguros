@@ -89,6 +89,7 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     contadores: { anexos: 2, archivos: 0, siniestros: 1 },
     puede_editar: true,
     renovar: { disponible: true, motivo: '' },
+    anexos: { disponible: true, motivo: '' },
     poliza_origen: null,
     renovaciones: [],
     ...extra,
@@ -258,9 +259,23 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(await screen.findByTestId('actividad-item')).toHaveTextContent('Registró la póliza 994-0024-14');
     expect(screen.getByTestId('actividad-item')).toHaveTextContent('Laura Gómez');
 
-    await usuario.click(screen.getByTestId('tab-anexos'));
-    expect(screen.getByTestId('pestana-pendiente')).toHaveTextContent('Sin registros en "Anexos" para esta póliza.');
+    // E9: ninguna pestaña queda con el aviso de pendiente.
+    await usuario.click(screen.getByTestId('tab-siniestros'));
+    expect(screen.getByTestId('tab-siniestros')).toHaveClass('on');
+    expect(screen.queryByTestId('pestana-pendiente')).not.toBeInTheDocument();
     expect(screen.queryByTestId('poliza-valores')).not.toBeInTheDocument();
+  });
+
+  it('HU-029 CA-4 · la bitácora de cobro sólo para quien tiene `cobros.ver`', async () => {
+    montar('/polizas/7', 'Recepción');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('tab-cobros')).not.toBeInTheDocument();
+  });
+
+  it('HU-029 CA-4 · el asesor comercial ve la pestaña de la bitácora', async () => {
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-cobros')).toHaveTextContent('Bitácora de cobro');
   });
 
   it('CA-5 · actividad vacía y con error', async () => {

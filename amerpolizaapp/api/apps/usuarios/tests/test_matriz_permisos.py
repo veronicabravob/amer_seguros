@@ -30,7 +30,7 @@ ESPERADA = {
     "polizas.ver": {A: T, S: T, C: T, R: T},
     "polizas.crear": {A: T, S: T},
     "polizas.editar": {A: T, S: P},
-    "cobros.ver": {A: T, C: T},
+    "cobros.ver": {A: T, S: T, C: T},
     "cobros.registrar": {A: T, C: T},
     "comisiones.ver": {A: T},
     "configuracion.ver": {A: T},

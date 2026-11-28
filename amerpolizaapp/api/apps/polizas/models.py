@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
@@ -343,3 +344,245 @@ class BorradorPoliza(models.Model):
 
     def __str__(self):
         return f"Borrador de {self.usuario}"
+
+
+# --- expediente de la póliza (E9) ----------------------------------------------------------
+
+
+class Anexo(ModeloAuditable):
+    """Anexo que modifica una póliza en vigor (HU-027, design D1).
+
+    Pertenece siempre a una póliza y nunca cambia su número (RN-1). `numero` es el consecutivo de
+    la póliza (RN-2). Si cambia prima o valor asegurado, guarda la liquidación anterior y la nueva
+    (RN-3, D6); si no, ambas quedan vacías.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="anexos"
+    )
+    numero = models.PositiveIntegerField("número de anexo")
+    motivo = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo",
+        on_delete=models.PROTECT,
+        limit_choices_to={"anexo": True},
+        related_name="anexos",
+    )
+    fecha = models.DateField("fecha del anexo")
+    descripcion = models.CharField("descripción", max_length=500)
+    prima_neta = models.DecimalField(
+        "nueva prima neta", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    valor_asegurado = models.DecimalField(
+        "nuevo valor asegurado", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    liquidacion_anterior = models.JSONField(
+        "liquidación anterior", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+    liquidacion_nueva = models.JSONField(
+        "liquidación nueva", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+
+    class Meta:
+        verbose_name = "anexo"
+        verbose_name_plural = "anexos"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["poliza", "numero"], name="polizas_anexo_consecutivo")
+        ]
+
+    def __str__(self):
+        return f"Anexo {self.numero} de {self.poliza}"
+
+    @property
+    def cambia_valores(self) -> bool:
+        return bool(self.liquidacion_nueva)
+
+
+def ruta_archivo(instancia, nombre: str) -> str:
+    """HU-028 D1: `polizas/<id de la póliza>/<nombre interno aleatorio>`."""
+    return f"polizas/{instancia.poliza_id}/{nombre}"
+
+
+class ArchivoPoliza(ModeloAuditable):
+    """Soporte del expediente de la póliza (HU-028, design D2).
+
+    El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
+    se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="archivos"
+    )
+    archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
+    nombre = models.CharField("nombre original", max_length=255)
+    tamano = models.PositiveIntegerField("tamaño en bytes")
+    tipo_contenido = models.CharField("tipo de contenido", max_length=60)
+    sha256 = models.CharField("huella SHA-256", max_length=64)
+    eliminado = models.BooleanField("eliminado", default=False, db_index=True)
+    eliminado_en = models.DateTimeField("eliminado en", null=True, blank=True)
+    eliminado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="eliminado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archivos_poliza_eliminados",
+    )
+
+    class Meta:
+        verbose_name = "archivo de póliza"
+        verbose_name_plural = "archivos de póliza"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class RegistroInmutable(ModeloAuditable):
+    """Base de los registros que no se editan ni se borran (HU-029 RN-2): se corrigen con otro."""
+
+    MENSAJE_INMUTABLE = "Este registro no se edita ni se borra: registra uno nuevo que lo corrija"
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(self.MENSAJE_INMUTABLE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(self.MENSAJE_INMUTABLE)
+
+
+class GestionCobro(RegistroInmutable):
+    """Gestión de cobro sobre una póliza (HU-029, design D1)."""
+
+    class Canal(models.TextChoices):
+        """RN-1."""
+
+        LLAMADA = "llamada", "Llamada"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        CORREO = "correo", "Correo"
+        VISITA = "visita", "Visita"
+
+    class Resultado(models.TextChoices):
+        """D2: lista fija mientras el producto no pida un catálogo."""
+
+        NO_CONTESTA = "no_contesta", "No contesta"
+        VOLVER_A_LLAMAR = "volver_a_llamar", "Volver a llamar"
+        PAGO_COMPROMETIDO = "pago_comprometido", "Pago comprometido"
+        INFORMACION_ENVIADA = "informacion_enviada", "Información enviada"
+        SE_NIEGA = "se_niega", "Se niega a pagar"
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="gestiones_cobro"
+    )
+    canal = models.CharField("canal", max_length=12, choices=Canal.choices)
+    resultado = models.CharField("resultado", max_length=24, choices=Resultado.choices)
+    observacion = models.CharField("observación", max_length=500)
+    fecha_compromiso = models.DateField("fecha comprometida", null=True, blank=True)
+    proximo_contacto = models.DateField("próximo contacto", null=True, blank=True, db_index=True)
+
+    class Meta:
+        verbose_name = "gestión de cobro"
+        verbose_name_plural = "gestiones de cobro"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"{self.get_resultado_display()} ({self.poliza})"
+
+
+class PagoCobro(RegistroInmutable):
+    """Pago registrado por Cobros (HU-029 CA-3). Disminuye el saldo pendiente (D4)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="pagos_cobro"
+    )
+    valor = models.DecimalField(
+        "valor",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor del pago debe ser mayor que cero")
+        ],
+    )
+    fecha = models.DateField("fecha del pago")
+    referencia = models.CharField("referencia", max_length=120, blank=True)
+
+    class Meta:
+        verbose_name = "pago"
+        verbose_name_plural = "pagos"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"Pago de {self.valor} ({self.poliza})"
+
+
+class Siniestro(ModeloAuditable):
+    """Reclamación sobre una póliza (HU-030, design D1). Pertenece a una sola póliza (RN-1)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="siniestros"
+    )
+    numero = models.PositiveIntegerField("número de siniestro")
+    fecha_ocurrencia = models.DateField("fecha de ocurrencia")
+    descripcion = models.CharField("descripción", max_length=500)
+    valor_reclamado = models.DecimalField(
+        "valor reclamado",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor reclamado debe ser mayor que cero")
+        ],
+    )
+    estado = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado",
+        on_delete=models.PROTECT,
+        related_name="siniestros",
+    )
+    fuera_de_vigencia = models.BooleanField(
+        "registrado fuera de la vigencia (confirmado)", default=False
+    )
+
+    class Meta:
+        verbose_name = "siniestro"
+        verbose_name_plural = "siniestros"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["poliza", "numero"], name="polizas_siniestro_consecutivo"
+            )
+        ]
+
+    def __str__(self):
+        return f"Siniestro {self.numero} de {self.poliza}"
+
+
+class CambioEstadoSiniestro(RegistroInmutable):
+    """Traza de estados del siniestro (HU-030 RN-1): quién y cuándo, sin edición posible."""
+
+    siniestro = models.ForeignKey(
+        Siniestro, verbose_name="siniestro", on_delete=models.CASCADE, related_name="cambios"
+    )
+    estado_anterior = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado anterior",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    estado_nuevo = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado nuevo",
+        on_delete=models.PROTECT,
+        related_name="cambios_de_siniestro",
+    )
+
+    class Meta:
+        verbose_name = "cambio de estado de siniestro"
+        verbose_name_plural = "cambios de estado de siniestro"
+        ordering = ["-creado_en", "-id"]

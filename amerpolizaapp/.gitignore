@@ -12,6 +12,11 @@ dist/
 *.sqlite3
 *.sql
 
+# Archivos cargados al expediente (HU-028 RN-2): nunca se suben
+api/media/
+api/media-*/
+media/
+
 # Secretos
 .env
 .env.*

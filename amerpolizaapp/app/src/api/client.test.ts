@@ -48,6 +48,19 @@ describe('pedir', () => {
     expect(opciones.headers).toMatchObject({ 'Content-Type': 'application/json' });
   });
 
+  it('HU-028 · envía un FormData tal cual, sin Content-Type JSON y con el encabezado anti-CSRF', async () => {
+    vi.mocked(fetch).mockResolvedValue(respuesta(201, {}));
+    const formulario = new FormData();
+    formulario.append('archivo', new Blob(['%PDF-']), 'a.pdf');
+
+    await pedir('/polizas/7/archivos', { metodo: 'POST', cuerpo: formulario });
+
+    const opciones = vi.mocked(fetch).mock.calls[0][1]!;
+    expect(opciones.body).toBe(formulario);
+    expect(opciones.headers).not.toHaveProperty('Content-Type');
+    expect(opciones.headers).toMatchObject({ 'X-AMER-Solicitud': '1' });
+  });
+
   it('devuelve el cuerpo ya convertido', async () => {
     vi.mocked(fetch).mockResolvedValue(respuesta(200, { nombre: 'Laura Gómez' }));
 

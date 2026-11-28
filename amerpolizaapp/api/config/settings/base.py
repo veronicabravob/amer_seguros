@@ -153,3 +153,9 @@ NOTIFICACIONES_MAX_REINTENTOS = 3
 # la comisión (comisión × %IVA × %ReteIVA). Si no lo es, la ReteIVA es 0. Por defecto, sí.
 # AMER_AGENCIA_RESPONSABLE_IVA=0 la apaga.
 AGENCIA_RESPONSABLE_IVA = os.environ.get("AMER_AGENCIA_RESPONSABLE_IVA", "1").strip() != "0"
+
+# --- Archivos del expediente (HU-028 D1) ---------------------------------------------------
+# RN-2: fuera del repositorio. Por defecto `api/media/` (ignorada por Git); en despliegue,
+# AMER_MEDIA_ROOT apunta al volumen de datos. No hay MEDIA_URL pública: la única forma de leer un
+# archivo es `GET /api/archivos/{id}/descarga`, que exige sesión.
+MEDIA_ROOT = Path(os.environ.get("AMER_MEDIA_ROOT") or BASE_DIR / "media")

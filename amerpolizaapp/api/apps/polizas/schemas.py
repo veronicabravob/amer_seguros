@@ -154,6 +154,9 @@ class PolizaDetalleOut(PolizaFilaOut):
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
     renovar: "RenovacionDisponibleOut"
+    anexos: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-027 D4: ¿admite anexos? y, si no, por qué"
+    )
     poliza_origen: "PolizaRefOut | None" = None
     renovaciones: list["PolizaRefOut"] = []
 

@@ -83,6 +83,20 @@ ESPERADA: dict[tuple[str, str], str] = {
     # Notificaciones (HU-026).
     ("GET", "/notificaciones"): "clientes.ver",
     ("POST", "/notificaciones/procesar"): "notificaciones.procesar",
+    # E9: expediente de la póliza.
+    ("GET", "/polizas/{poliza_id}/anexos"): "polizas.ver",
+    ("POST", "/polizas/{poliza_id}/anexos"): "polizas.editar",
+    ("GET", "/polizas/{poliza_id}/archivos"): "polizas.ver",
+    ("POST", "/polizas/{poliza_id}/archivos"): "polizas.editar",
+    ("GET", "/archivos/{archivo_id}/descarga"): "polizas.ver",
+    ("DELETE", "/archivos/{archivo_id}"): "polizas.editar",
+    ("GET", "/polizas/{poliza_id}/cobros"): "cobros.ver",
+    ("POST", "/polizas/{poliza_id}/cobros"): "cobros.registrar",
+    ("POST", "/polizas/{poliza_id}/pagos"): "cobros.registrar",
+    ("GET", "/polizas/{poliza_id}/siniestros"): "polizas.ver",
+    ("POST", "/polizas/{poliza_id}/siniestros"): "polizas.editar",
+    ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",
+    ("GET", "/polizas/{poliza_id}/historial"): "polizas.ver",
 }
 for _c in CATALOGOS:
     ESPERADA |= {
@@ -126,6 +140,7 @@ CUERPOS_PATCH = {
     "/vendedores/{vendedor_id}/estado": {"activo": True},
     "/clientes/{cliente_id}/notificaciones": {"notif_cumpleanos": True},
     "/clientes/{cliente_id}/estado": {"estado": "Cliente"},
+    "/siniestros/{siniestro_id}/estado": {"estado_id": 1},
 }
 
 # Parámetros obligatorios de algunos GET: sin ellos responderían 422 antes del permiso.

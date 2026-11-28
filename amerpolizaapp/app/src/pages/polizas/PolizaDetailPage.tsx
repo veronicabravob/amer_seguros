@@ -16,8 +16,13 @@ import { usePuede } from '../../components/auth/permisos';
 import ComisionVendedorCard from './ComisionVendedorCard';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
+import AnexosTab from './expediente/AnexosTab';
+import ArchivosTab from './expediente/ArchivosTab';
+import CobrosTab from './expediente/CobrosTab';
+import HistorialTab from './expediente/HistorialTab';
+import SiniestrosTab from './expediente/SiniestrosTab';
 
-function pestanas(d: PolizaDetalle): TabDef[] {
+function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
   return [
     { key: 'resumen', label: 'Resumen' },
     { key: 'tomador', label: 'Tomador y asegurado' },
@@ -27,10 +32,14 @@ function pestanas(d: PolizaDetalle): TabDef[] {
     { key: 'bitacora', label: 'Historial' },
     { key: 'siniestros', label: 'Siniestros', count: String(d.contadores.siniestros) },
     { key: 'actividad', label: 'Actividad' },
-  ].map((t) => ({ ...t, testId: `tab-${t.key}` }));
+  ]
+    // HU-029 CA-4: la bitácora de cobro sólo para quien tiene `cobros.ver`.
+    .filter((t) => t.key !== 'cobros' || veCobros)
+    .map((t) => ({ ...t, testId: `tab-${t.key}` }));
 }
 
 const dinero = (valor: string) => pesos(valor);
+
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -78,12 +87,12 @@ export default function PolizaDetailPage() {
       </div>
     );
   }
-  if (d === null || cargando) {
+  // Al recargar la misma póliza (tras un anexo, un archivo…) se conserva la pantalla.
+  if (d === null || (cargando && d.id !== polizaId)) {
     return <div className="card empty">Cargando póliza…</div>;
   }
 
-  const tabs = pestanas(d);
-  const curTab = tabs.find((t) => t.key === tab) ?? tabs[0];
+  const tabs = pestanas(d, puede('cobros.ver'));
   const liq = d.liquidacion;
   const retenciones = totalRetenciones(liq);
   const ben = d.beneficiario;
@@ -327,10 +336,25 @@ export default function PolizaDetailPage() {
         </div>
       )}
 
-      {tab !== 'resumen' && tab !== 'tomador' && tab !== 'actividad' && (
-        <div className="card placeholder-panel" data-testid="pestana-pendiente">
-          Sin registros en "{curTab.label}" para esta póliza.
-        </div>
+      {tab === 'anexos' && (
+        <AnexosTab
+          polizaId={d.id}
+          puedeEditar={d.puede_editar}
+          disponibilidad={d.anexos}
+          alCambiar={recargar}
+        />
+      )}
+
+      {tab === 'archivos' && (
+        <ArchivosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
+      )}
+
+      {tab === 'cobros' && puede('cobros.ver') && <CobrosTab polizaId={d.id} />}
+
+      {tab === 'bitacora' && <HistorialTab polizaId={d.id} />}
+
+      {tab === 'siniestros' && (
+        <SiniestrosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
       )}
     </>
   );

@@ -6,6 +6,7 @@ la `Bitacora`.
 """
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 
@@ -85,3 +86,14 @@ class Bitacora(models.Model):
 
     def __str__(self):
         return f"{self.get_accion_display()} {self.entidad}#{self.entidad_id}"
+
+    # HU-030 RN-2 / CA-5: la bitácora es de sólo escritura por el sistema (append-only).
+    MENSAJE_INALTERABLE = "Los eventos de la bitácora no se editan ni se borran"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(self.MENSAJE_INALTERABLE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(self.MENSAJE_INALTERABLE)
