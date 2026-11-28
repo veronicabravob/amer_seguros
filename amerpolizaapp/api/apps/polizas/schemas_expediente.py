@@ -1,6 +1,7 @@
 """Esquemas del expediente de la póliza (E9): anexos, archivos, cobros, siniestros e historial."""
 
 from datetime import date, datetime
+from typing import Any
 
 from ninja import Field, Schema
 
@@ -155,3 +156,82 @@ class BitacoraCobroOut(Schema):
     puede_registrar: bool
     gestiones: list[GestionOut]
     pagos: list[PagoOut]
+
+
+# --- HU-030: siniestros e historial ---------------------------------------------------------
+
+
+class SiniestroIn(Schema):
+    fecha_ocurrencia: date | None = None
+    descripcion: str = Field("", max_length=500)
+    valor_reclamado: Dinero | None = None
+    confirmar_fuera_de_vigencia: bool = Field(
+        False, description="CA-3: confirma una ocurrencia fuera de la vigencia"
+    )
+
+
+class EstadoSiniestroIn(Schema):
+    estado_id: int | None = None
+
+
+class EstadoRefOut(Schema):
+    id: int
+    nombre: str
+    color: str
+
+
+class CambioSiniestroOut(Schema):
+    id: int
+    estado_anterior: str | None
+    estado_nuevo: str
+    usuario: str | None
+    fecha: datetime
+
+    @staticmethod
+    def resolve_estado_anterior(obj) -> str | None:
+        return obj.estado_anterior.nombre if obj.estado_anterior_id else None
+
+    @staticmethod
+    def resolve_estado_nuevo(obj) -> str:
+        return obj.estado_nuevo.nombre
+
+    @staticmethod
+    def resolve_usuario(obj) -> str | None:
+        return obj.creado_por.nombre if obj.creado_por_id else None
+
+    @staticmethod
+    def resolve_fecha(obj) -> datetime:
+        return obj.creado_en
+
+
+class SiniestroOut(Schema):
+    id: int
+    numero: int
+    fecha_ocurrencia: date
+    descripcion: str
+    valor_reclamado: Dinero
+    estado: EstadoRefOut
+    fuera_de_vigencia: bool
+    cambios: list[CambioSiniestroOut] = Field(..., description="Del más reciente al más antiguo")
+
+    @staticmethod
+    def resolve_cambios(obj) -> list:
+        return sorted(obj.cambios.all(), key=lambda c: (c.creado_en, c.pk), reverse=True)
+
+
+class CambioHistorialOut(Schema):
+    campo: str
+    antes: Any = None
+    despues: Any = None
+
+
+class EntradaHistorialOut(Schema):
+    id: int
+    tipo: str
+    etiqueta: str
+    resumen: str
+    usuario: str | None
+    fecha: datetime
+    poliza_id: int
+    poliza_numero: str
+    cambios: list[CambioHistorialOut]

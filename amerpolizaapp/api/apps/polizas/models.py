@@ -518,3 +518,71 @@ class PagoCobro(RegistroInmutable):
 
     def __str__(self):
         return f"Pago de {self.valor} ({self.poliza})"
+
+
+class Siniestro(ModeloAuditable):
+    """Reclamación sobre una póliza (HU-030, design D1). Pertenece a una sola póliza (RN-1)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="siniestros"
+    )
+    numero = models.PositiveIntegerField("número de siniestro")
+    fecha_ocurrencia = models.DateField("fecha de ocurrencia")
+    descripcion = models.CharField("descripción", max_length=500)
+    valor_reclamado = models.DecimalField(
+        "valor reclamado",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor reclamado debe ser mayor que cero")
+        ],
+    )
+    estado = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado",
+        on_delete=models.PROTECT,
+        related_name="siniestros",
+    )
+    fuera_de_vigencia = models.BooleanField(
+        "registrado fuera de la vigencia (confirmado)", default=False
+    )
+
+    class Meta:
+        verbose_name = "siniestro"
+        verbose_name_plural = "siniestros"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["poliza", "numero"], name="polizas_siniestro_consecutivo"
+            )
+        ]
+
+    def __str__(self):
+        return f"Siniestro {self.numero} de {self.poliza}"
+
+
+class CambioEstadoSiniestro(RegistroInmutable):
+    """Traza de estados del siniestro (HU-030 RN-1): quién y cuándo, sin edición posible."""
+
+    siniestro = models.ForeignKey(
+        Siniestro, verbose_name="siniestro", on_delete=models.CASCADE, related_name="cambios"
+    )
+    estado_anterior = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado anterior",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    estado_nuevo = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado nuevo",
+        on_delete=models.PROTECT,
+        related_name="cambios_de_siniestro",
+    )
+
+    class Meta:
+        verbose_name = "cambio de estado de siniestro"
+        verbose_name_plural = "cambios de estado de siniestro"
+        ordering = ["-creado_en", "-id"]

@@ -11,21 +11,26 @@ from ninja.files import UploadedFile
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import anexos, archivos, cobros
+from . import anexos, archivos, cobros, historial, siniestros
 from .schemas_expediente import (
     AnexoIn,
     AnexoOut,
     ArchivoOut,
     BitacoraCobroOut,
+    EntradaHistorialOut,
+    EstadoSiniestroIn,
     GestionIn,
     GestionOut,
     PagoIn,
     PagoOut,
+    SiniestroIn,
+    SiniestroOut,
 )
 
 router = Router(tags=["expediente de la póliza"])
 # Rutas por id de registro del expediente, montadas en `/api/archivos` (y siguientes HU).
 archivos_router = Router(tags=["expediente de la póliza"])
+siniestros_router = Router(tags=["expediente de la póliza"])
 
 ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut}
 ERRORES_ESCRITURA = {**ERRORES_LECTURA, 409: ErrorOut}
@@ -145,3 +150,49 @@ def registrar_gestion(request, poliza_id: int, data: GestionIn):
 def registrar_pago(request, poliza_id: int, data: PagoIn):
     """El valor no puede exceder el saldo pendiente (RN-3) → 422 en `valor`."""
     return Status(201, cobros.registrar_pago(request.auth, poliza_id, data.dict(), request))
+
+
+# --- HU-030: siniestros e historial ---------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/siniestros",
+    response={200: list[SiniestroOut], **ERRORES_LECTURA},
+    summary="Siniestros de la póliza (HU-030)",
+)
+@requiere_permiso("polizas.ver")
+def listar_siniestros(request, poliza_id: int):
+    return siniestros.listar(request.auth, poliza_id)
+
+
+@router.post(
+    "/{poliza_id}/siniestros",
+    response={201: SiniestroOut, **ERRORES_ESCRITURA},
+    summary="Registrar un siniestro (HU-030)",
+)
+@requiere_permiso("polizas.editar")
+def registrar_siniestro(request, poliza_id: int, data: SiniestroIn):
+    """Queda "Solicitado". Fuera de la vigencia sin confirmar → 409 `fuera_de_vigencia`."""
+    return Status(201, siniestros.registrar(request.auth, poliza_id, data.dict(), request))
+
+
+@siniestros_router.patch(
+    "/{siniestro_id}/estado",
+    response={200: SiniestroOut, **ERRORES_ESCRITURA},
+    summary="Cambiar el estado de un siniestro (HU-030)",
+)
+@requiere_permiso("polizas.editar")
+def cambiar_estado_siniestro(request, siniestro_id: int, data: EstadoSiniestroIn):
+    """Cualquier estado activo del catálogo distinto del actual; deja autor y fecha."""
+    return siniestros.cambiar_estado(request.auth, siniestro_id, data.estado_id, request)
+
+
+@router.get(
+    "/{poliza_id}/historial",
+    response={200: list[EntradaHistorialOut], **ERRORES_LECTURA},
+    summary="Historial completo de la póliza (HU-030)",
+)
+@requiere_permiso("polizas.ver")
+def historial_poliza(request, poliza_id: int):
+    """Sólo lectura: no existen rutas para editar ni borrar el historial (CA-5)."""
+    return historial.historial(request.auth, poliza_id)
