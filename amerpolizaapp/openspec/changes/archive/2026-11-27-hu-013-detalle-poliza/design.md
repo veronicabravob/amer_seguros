@@ -22,8 +22,9 @@
 
 ### D1 — `GET /api/polizas/{id}` (`polizas.ver`)
 
-Se consulta sobre `polizas_visibles(usuario)`: un id inexistente **o de otra sede** responde
-`404 no_encontrado` (no se revela que existe). Respuesta `PolizaDetalleOut` = `PolizaFilaOut` +
+Se consulta sobre `polizas_visibles(usuario)`: un id inexistente responde `404 no_encontrado`.
+(Decisión del producto 2026-11-27: todo perfil ve todas las sedes, así que una póliza de otra
+sede ya no responde 404; la regla provisional "otra sede → 404" quedó descartada.) Respuesta `PolizaDetalleOut` = `PolizaFilaOut` +
 
 - `fecha_expedicion`, `renovable`, `forma_pago`, `asesor_id`, `sede`;
 - `tomador` y `asegurado`: `{id, nombre, tipo_documento, documento, tipo_persona}` (el asegurado
@@ -93,7 +94,9 @@ extensión de HU-027, HU-028 y HU-030); la pestaña muestra el número real.
 
 ## Decisiones pendientes del producto
 
-- **Alcance por sede de los perfiles distintos del Administrador** (heredado de HU-012 D4): el
+- ~~**Alcance por sede de los perfiles distintos del Administrador**~~ — **resuelta el
+  2026-11-27**: todo perfil ve las pólizas de todas las sedes (HU-012 D4); el asesor sigue
+  editando sólo las suyas. Texto original, ya descartado: el
   producto sólo decidió que el Administrador ve todas las sedes. Asesor, Cobros y Recepción ven
   de forma provisional sólo las pólizas de su sede, también en el detalle (otra sede → "Póliza no
   encontrada"). Si el producto lo descarta, sólo cambia `services.polizas_visibles`.
@@ -102,5 +105,5 @@ extensión de HU-027, HU-028 y HU-030); la pestaña muestra el número real.
 
 - [Beneficiario por ramo principal] Es una regla provisional en código; si el producto la quiere
   configurable, se agrega un atributo al ramo (HU-005) y sólo cambia `beneficiario_aplica`.
-- [404 para otra sede] Un asesor que recibe un enlace de otra sede ve "Póliza no encontrada" y no
-  "sin permiso": se prefirió no revelar la existencia del registro.
+- ~~[404 para otra sede]~~ Ya no aplica: desde el 2026-11-27 toda póliza de otra sede se abre en
+  modo consulta.

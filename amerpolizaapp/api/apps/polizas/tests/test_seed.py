@@ -63,7 +63,9 @@ def test_las_sedes_son_las_de_los_asesores(db):
     _seed()
 
     carlos = Usuario.objects.get(correo=seed.CARLOS)
-    assert services.polizas_visibles(carlos).count() == 5
+    # Decisión del producto: todo perfil ve las pólizas de todas las sedes.
+    assert services.polizas_visibles(carlos).count() == Poliza.objects.count() == 12
+    assert Poliza.objects.filter(sede=carlos.sede).count() == 5
     assert set(Poliza.objects.values_list("sede__nombre", flat=True)) == {"Duitama", "Tunja"}
 
 

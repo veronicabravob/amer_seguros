@@ -162,14 +162,19 @@ def test_hu013_rn3_contadores_reales(admin, crear_poliza):
 # --- alcance y edición (D1, D4) -------------------------------------------------------------
 
 
-def test_hu013_ca7_inexistente_o_de_otra_sede_no_se_encuentra(asesor, admin, crear_poliza):
+def test_hu013_ca7_inexistente_no_se_encuentra(admin, asesor):
     from apps.polizas.models import Poliza
 
-    otra_sede = crear_poliza(sede=admin.sede)
-    with pytest.raises(Poliza.DoesNotExist):
-        services.detalle(asesor, otra_sede.pk)
-    with pytest.raises(Poliza.DoesNotExist):
-        services.detalle(admin, 999999)
+    for usuario in (admin, asesor):
+        with pytest.raises(Poliza.DoesNotExist):
+            services.detalle(usuario, 999999)
+
+
+def test_hu013_el_asesor_abre_pero_no_edita_la_poliza_de_otra_sede(asesor, admin, crear_poliza):
+    otra_sede = crear_poliza(sede=admin.sede, asesor=admin)
+    detalle = services.detalle(asesor, otra_sede.pk)
+    assert detalle["id"] == otra_sede.pk
+    assert detalle["puede_editar"] is False
 
 
 def test_hu020_ca2_el_asesor_edita_solo_las_suyas(asesor, admin, crear_poliza):
