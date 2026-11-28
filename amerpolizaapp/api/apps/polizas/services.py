@@ -271,12 +271,11 @@ def beneficiario_aplica(ramo) -> bool:
 
 
 def contadores(poliza: Poliza) -> dict:
-    """RN-3: registros reales de las pestañas.
+    """RN-3: registros reales de las pestañas del expediente (E9).
 
-    Punto de extensión: hoy 0 porque no existen anexos (HU-027), archivos (HU-028) ni
-    siniestros (HU-030); cada HU cambia su línea por la consulta real.
+    Archivos (HU-028) y siniestros (HU-030) siguen en 0 hasta que cada HU cambie su línea.
     """
-    return {"anexos": 0, "archivos": 0, "siniestros": 0}
+    return {"anexos": poliza.anexos.count(), "archivos": 0, "siniestros": 0}
 
 
 def _propietario(poliza: Poliza) -> int:
@@ -342,6 +341,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         # HU-016 D4 y D7: si se puede renovar (y por qué no) y la cadena de renovaciones.
         # Es `renovar` y no `renovacion`: ésa ya es la etiqueta RENOV de la fila.
         "renovar": _disponibilidad(poliza),
+        # HU-027 D4: ¿admite anexos? y, si no, por qué.
+        "anexos": _disponibilidad_anexos(poliza),
         "poliza_origen": (
             {"id": poliza.poliza_origen_id, "numero": poliza.poliza_origen.numero}
             if poliza.poliza_origen_id
@@ -351,6 +352,14 @@ def detalle(usuario, poliza_id: int) -> dict:
             {"id": r.pk, "numero": r.numero} for r in poliza.renovaciones.order_by("id")
         ],
     }
+
+
+def _disponibilidad_anexos(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .anexos import disponibilidad
+
+    return asdict(disponibilidad(poliza, hoy()))
 
 
 def _disponibilidad(poliza: Poliza) -> dict:

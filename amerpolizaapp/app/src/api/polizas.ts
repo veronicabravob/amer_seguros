@@ -247,6 +247,8 @@ export type PolizaDetalle = PolizaFila & {
   puede_editar: boolean;
   /** HU-016: ¿se puede renovar? y, si no, por qué. */
   renovar: { disponible: boolean; motivo: string };
+  /** HU-027 CA-4: ¿admite anexos? y, si no, por qué. */
+  anexos: { disponible: boolean; motivo: string };
   /** HU-016 RN-2: cadena de renovaciones. */
   poliza_origen: { id: number; numero: string } | null;
   renovaciones: { id: number; numero: string }[];

@@ -89,6 +89,7 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     contadores: { anexos: 2, archivos: 0, siniestros: 1 },
     puede_editar: true,
     renovar: { disponible: true, motivo: '' },
+    anexos: { disponible: true, motivo: '' },
     poliza_origen: null,
     renovaciones: [],
     ...extra,
@@ -258,8 +259,8 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(await screen.findByTestId('actividad-item')).toHaveTextContent('Registró la póliza 994-0024-14');
     expect(screen.getByTestId('actividad-item')).toHaveTextContent('Laura Gómez');
 
-    await usuario.click(screen.getByTestId('tab-anexos'));
-    expect(screen.getByTestId('pestana-pendiente')).toHaveTextContent('Sin registros en "Anexos" para esta póliza.');
+    await usuario.click(screen.getByTestId('tab-archivos'));
+    expect(screen.getByTestId('pestana-pendiente')).toHaveTextContent('Sin registros en "Archivos" para esta póliza.');
     expect(screen.queryByTestId('poliza-valores')).not.toBeInTheDocument();
   });
 

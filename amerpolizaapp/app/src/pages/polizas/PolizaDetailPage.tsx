@@ -16,6 +16,7 @@ import { usePuede } from '../../components/auth/permisos';
 import ComisionVendedorCard from './ComisionVendedorCard';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
+import AnexosTab from './expediente/AnexosTab';
 
 function pestanas(d: PolizaDetalle): TabDef[] {
   return [
@@ -31,6 +32,9 @@ function pestanas(d: PolizaDetalle): TabDef[] {
 }
 
 const dinero = (valor: string) => pesos(valor);
+
+/** Pestañas con contenido real; el resto muestra el aviso de pendiente. */
+const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos']);
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -78,7 +82,8 @@ export default function PolizaDetailPage() {
       </div>
     );
   }
-  if (d === null || cargando) {
+  // Al recargar la misma póliza (tras un anexo, un archivo…) se conserva la pantalla.
+  if (d === null || (cargando && d.id !== polizaId)) {
     return <div className="card empty">Cargando póliza…</div>;
   }
 
@@ -327,7 +332,16 @@ export default function PolizaDetailPage() {
         </div>
       )}
 
-      {tab !== 'resumen' && tab !== 'tomador' && tab !== 'actividad' && (
+      {tab === 'anexos' && (
+        <AnexosTab
+          polizaId={d.id}
+          puedeEditar={d.puede_editar}
+          disponibilidad={d.anexos}
+          alCambiar={recargar}
+        />
+      )}
+
+      {!PESTANAS_CONECTADAS.has(tab) && (
         <div className="card placeholder-panel" data-testid="pestana-pendiente">
           Sin registros en "{curTab.label}" para esta póliza.
         </div>
