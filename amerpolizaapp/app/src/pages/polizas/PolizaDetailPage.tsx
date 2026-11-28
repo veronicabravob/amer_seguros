@@ -19,6 +19,8 @@ import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import AnexosTab from './expediente/AnexosTab';
 import ArchivosTab from './expediente/ArchivosTab';
 import CobrosTab from './expediente/CobrosTab';
+import HistorialTab from './expediente/HistorialTab';
+import SiniestrosTab from './expediente/SiniestrosTab';
 
 function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
   return [
@@ -38,8 +40,6 @@ function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
 
 const dinero = (valor: string) => pesos(valor);
 
-/** Pestañas con contenido real; el resto muestra el aviso de pendiente. */
-const PESTANAS_CONECTADAS = new Set(['resumen', 'tomador', 'actividad', 'anexos', 'archivos', 'cobros']);
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -93,7 +93,6 @@ export default function PolizaDetailPage() {
   }
 
   const tabs = pestanas(d, puede('cobros.ver'));
-  const curTab = tabs.find((t) => t.key === tab) ?? tabs[0];
   const liq = d.liquidacion;
   const retenciones = totalRetenciones(liq);
   const ben = d.beneficiario;
@@ -352,10 +351,10 @@ export default function PolizaDetailPage() {
 
       {tab === 'cobros' && puede('cobros.ver') && <CobrosTab polizaId={d.id} />}
 
-      {!PESTANAS_CONECTADAS.has(tab) && (
-        <div className="card placeholder-panel" data-testid="pestana-pendiente">
-          Sin registros en "{curTab.label}" para esta póliza.
-        </div>
+      {tab === 'bitacora' && <HistorialTab polizaId={d.id} />}
+
+      {tab === 'siniestros' && (
+        <SiniestrosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
       )}
     </>
   );

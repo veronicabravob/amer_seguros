@@ -2,7 +2,7 @@
 
 import { ApiError, pedir, URL_API } from './client';
 import { pesos } from '../data/helpers';
-import type { MotivoPoliza } from './parametros';
+import type { EstadoSiniestro, MotivoPoliza } from './parametros';
 
 /** "2026-06-15" → "15/06/2026" sin pasar por la zona horaria del navegador. */
 export function fechaIso(iso: string): string {
@@ -264,4 +264,87 @@ export function registrarPago(
   entrada: { valor: string | null; fecha: string; referencia: string },
 ): Promise<PagoCobro> {
   return pedir<PagoCobro>(`/polizas/${polizaId}/pagos`, { metodo: 'POST', cuerpo: entrada });
+}
+
+// --- HU-030: siniestros e historial ---------------------------------------------------------
+
+export type EstadoSiniestroRef = { id: number; nombre: string; color: string };
+
+export type CambioSiniestro = {
+  id: number;
+  estado_anterior: string | null;
+  estado_nuevo: string;
+  usuario: string | null;
+  fecha: string;
+};
+
+export type Siniestro = {
+  id: number;
+  numero: number;
+  fecha_ocurrencia: string;
+  descripcion: string;
+  valor_reclamado: string;
+  estado: EstadoSiniestroRef;
+  fuera_de_vigencia: boolean;
+  /** Traza de estados, del más reciente al más antiguo (RN-1). */
+  cambios: CambioSiniestro[];
+};
+
+export type EntradaSiniestro = {
+  fecha_ocurrencia: string;
+  descripcion: string;
+  valor_reclamado: string | null;
+  confirmar_fuera_de_vigencia: boolean;
+};
+
+export function listarSiniestros(polizaId: number, signal?: AbortSignal): Promise<Siniestro[]> {
+  return pedir<Siniestro[]>(`/polizas/${polizaId}/siniestros`, { signal });
+}
+
+export function registrarSiniestro(polizaId: number, entrada: EntradaSiniestro): Promise<Siniestro> {
+  return pedir<Siniestro>(`/polizas/${polizaId}/siniestros`, { metodo: 'POST', cuerpo: entrada });
+}
+
+export function cambiarEstadoSiniestro(id: number, estadoId: number): Promise<Siniestro> {
+  return pedir<Siniestro>(`/siniestros/${id}/estado`, { metodo: 'PATCH', cuerpo: { estado_id: estadoId } });
+}
+
+/** RN-3: los estados activos del catálogo de HU-006. */
+export function estadosDeSiniestro(signal?: AbortSignal): Promise<EstadoSiniestro[]> {
+  return pedir<EstadoSiniestro[]>('/parametros/estados-siniestro', { query: { activo: true }, signal });
+}
+
+export type EntradaHistorial = {
+  id: number;
+  tipo: string;
+  etiqueta: string;
+  resumen: string;
+  usuario: string | null;
+  fecha: string;
+  poliza_id: number;
+  poliza_numero: string;
+  cambios: { campo: string; antes: unknown; despues: unknown }[];
+};
+
+export function historialDePoliza(polizaId: number, signal?: AbortSignal): Promise<EntradaHistorial[]> {
+  return pedir<EntradaHistorial[]>(`/polizas/${polizaId}/historial`, { signal });
+}
+
+const CAMPOS_DINERO = new Set(['prima_neta', 'valor_iva', 'prima_total', 'total_pagar', 'valor_asegurado', 'saldo']);
+
+export const ETIQUETA_CAMBIO: Record<string, string> = {
+  prima_neta: 'Prima neta',
+  valor_iva: 'IVA',
+  prima_total: 'Prima anual',
+  total_pagar: 'Total a pagar',
+  valor_asegurado: 'Valor asegurado',
+  saldo: 'Saldo',
+  estado: 'Estado',
+};
+
+/** Un valor de "antes / después" del historial, con formato de dinero cuando corresponde. */
+export function textoDeCambio(campo: string, valor: unknown): string {
+  if (valor === null || valor === undefined || valor === '') return '—';
+  if (CAMPOS_DINERO.has(campo)) return pesos(String(valor));
+  return String(valor);
 }
