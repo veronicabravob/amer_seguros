@@ -259,8 +259,10 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(await screen.findByTestId('actividad-item')).toHaveTextContent('Registró la póliza 994-0024-14');
     expect(screen.getByTestId('actividad-item')).toHaveTextContent('Laura Gómez');
 
+    // E9: ninguna pestaña queda con el aviso de pendiente.
     await usuario.click(screen.getByTestId('tab-siniestros'));
-    expect(screen.getByTestId('pestana-pendiente')).toHaveTextContent('Sin registros en "Siniestros" para esta póliza.');
+    expect(screen.getByTestId('tab-siniestros')).toHaveClass('on');
+    expect(screen.queryByTestId('pestana-pendiente')).not.toBeInTheDocument();
     expect(screen.queryByTestId('poliza-valores')).not.toBeInTheDocument();
   });
 

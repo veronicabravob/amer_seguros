@@ -32,7 +32,7 @@ from apps.comisiones.api import router as vendedores_router
 from apps.core.excepciones import ReglaDeNegocio
 from apps.parametros.api import router as parametros_router
 from apps.polizas.api import router as polizas_router
-from apps.polizas.api_expediente import archivos_router
+from apps.polizas.api_expediente import archivos_router, siniestros_router
 from apps.polizas.api_expediente import router as expediente_router
 from apps.sedes.api import router as sedes_router
 from apps.usuarios.api import router as auth_router
@@ -62,6 +62,7 @@ api.add_router("/polizas", polizas_router)
 # E9: anexos, archivos, cobros, siniestros e historial bajo `/api/polizas/{id}/…`.
 api.add_router("/polizas", expediente_router)
 api.add_router("/archivos", archivos_router)
+api.add_router("/siniestros", siniestros_router)
 api.add_router("/vendedores", vendedores_router)
 api.add_router("/comisiones", comisiones_router)
 
