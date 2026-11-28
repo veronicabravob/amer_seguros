@@ -11,8 +11,9 @@ import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from django.db import transaction
+from django.core.files.uploadedfile import UploadedFile
 
+from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
@@ -123,14 +124,24 @@ def propuesta(usuario, poliza_id: int, request=None) -> dict:
 # --- renovación (CA-2, CA-3, CA-5) ----------------------------------------------------------
 
 
-@transaction.atomic
-def renovar(usuario, poliza_id: int, datos: dict, request=None) -> Poliza:
-    """Emite la renovación enlazada y cierra la póliza de origen como Renovada."""
+@adjuntos.atomico()
+def renovar(
+    usuario,
+    poliza_id: int,
+    datos: dict,
+    request=None,
+    documentos: dict[str, UploadedFile | None] | None = None,
+) -> Poliza:
+    """Emite la renovación enlazada y cierra la póliza de origen como Renovada.
+
+    HU-032 D5: exige los documentos de la línea; la tarjeta de propiedad y la cédula de la
+    anterior se copian a la nueva. Si algo falla no quedan archivos en disco.
+    """
     origen = Poliza.objects.select_for_update().get(pk=_origen(usuario, poliza_id, request).pk)
     estado = disponibilidad(origen)
     if not estado.disponible:
         raise ReglaDeNegocio("no_renovable", estado.motivo)
-    nueva = emision.crear_poliza(usuario, datos, request, origen=origen)
+    nueva = emision.crear_poliza(usuario, datos, request, origen=origen, documentos=documentos)
     origen.estado = Poliza.Estado.RENOVADA
     origen.save(update_fields=["estado", "actualizado_en"])
     registrar_evento(

@@ -4,6 +4,11 @@ import { listarAseguradoras } from '../../api/aseguradoras';
 import { ApiError } from '../../api/client';
 import { listarClientes, obtenerCliente } from '../../api/clientes';
 import {
+  documentosFaltantes,
+  documentosRequeridos,
+  type DocumentoExigible,
+} from '../../api/documentos';
+import {
   CRITERIOS_AGRUPACION,
   PASO_DE_CAMPO,
   TIPOS_COLECTIVO,
@@ -22,17 +27,20 @@ import {
   soloDigitos,
   validarNumero,
   validarPaso,
+  type ArchivosDocumentos,
   type Borrador,
   type Errores,
   type FormularioPoliza,
   type TipoPoliza,
 } from '../../api/emision';
+import { validarArchivo } from '../../api/expediente';
 import { fechaDeDia, liquidarPoliza, porcentaje, type LiquidacionCalculada } from '../../api/polizas';
 import { listarRamos } from '../../api/ramos';
 import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
 import Switch from '../../components/ui/Switch';
 import { pesos } from '../../data/helpers';
+import DocumentosObligatorios, { type ErroresDocumentos } from './DocumentosObligatorios';
 
 type Campo = keyof FormularioPoliza;
 
@@ -65,6 +73,9 @@ function idDe(valor: string | null): number | null {
  *
  * Modo renovación (HU-016 D8): `/polizas/<id>/renovar`, precargado con la propuesta del API, sin
  * borrador, y al confirmar abre el detalle de la nueva póliza.
+ *
+ * HU-032: el paso 4 pide los documentos obligatorios de la línea del ramo y no guarda sin ellos.
+ * Los archivos viajan con la póliza (multipart) y no se guardan en el borrador.
  */
 export default function PolizaCreatePage() {
   const navigate = useNavigate();
@@ -89,6 +100,9 @@ export default function PolizaCreatePage() {
   const [revisado, setRevisado] = useState(false);
   // Ajustes del paso 3 que la persona tocó: los demás muestran la propuesta (RN-4).
   const [tocados, setTocados] = useState<Set<Campo>>(new Set());
+  // HU-032: archivos de los documentos obligatorios y sus errores (paso 4).
+  const [archivosDocs, setArchivosDocs] = useState<ArchivosDocumentos>({});
+  const [erroresDocs, setErroresDocs] = useState<ErroresDocumentos>({});
 
   // --- catálogos ------------------------------------------------------------------------------
   const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
@@ -106,6 +120,26 @@ export default function PolizaCreatePage() {
   const ramoElegido = (ramos.datos ?? []).find((r) => r.id === form.ramo_id) ?? null;
   const aseguradoraElegida = (aseguradoras.datos ?? []).find((a) => a.id === form.aseguradora_id) ?? null;
   const vendedorElegido = (vendedores.datos ?? []).find((a) => a.id === form.vendedor_id) ?? null;
+
+  // --- documentos obligatorios (HU-032 D4) ---------------------------------------------------
+  const docs = useConsulta(
+    (signal) => documentosRequeridos({ ramo: form.ramo_id!, cliente: form.cliente_id, origen: renovarDe }, signal),
+    [form.ramo_id, form.cliente_id, renovarDe],
+    { activa: form.ramo_id !== null },
+  );
+  const requeridos = form.ramo_id !== null ? (docs.datos ?? []) : [];
+
+  const elegirDocumento = (tipo: DocumentoExigible, archivo: File | null) => {
+    // La validación de la pantalla es una ayuda: la que cuenta es la del backend.
+    const aviso = archivo === null ? null : validarArchivo(archivo);
+    setErroresDocs((e) => {
+      const siguientes = { ...e };
+      if (aviso === null) delete siguientes[tipo];
+      else siguientes[tipo] = aviso;
+      return siguientes;
+    });
+    if (aviso === null) setArchivosDocs((a) => ({ ...a, [tipo]: archivo }));
+  };
 
   // HU-017 D1: el vendedor por defecto es el primero que puede asignar (el Asesor, el suyo).
   useEffect(() => {
@@ -331,17 +365,43 @@ export default function PolizaCreatePage() {
         return;
       }
     }
+    // HU-032: sin la consulta de documentos (o con documentos por cargar) no se envía.
+    if (form.ramo_id !== null && (docs.cargando || docs.error !== null)) {
+      setStep(4);
+      if (docs.error !== null) setErrorGeneral('Revisa los documentos obligatorios antes de guardar');
+      return;
+    }
+    const faltan = documentosFaltantes(requeridos, archivosDocs);
+    if (faltan.length > 0) {
+      setErroresDocs(
+        Object.fromEntries(faltan.map((d) => [d.tipo, `Carga ${d.etiqueta.toLowerCase()}: es obligatorio`])),
+      );
+      setStep(4);
+      return;
+    }
+    // Sólo viajan los documentos que exige la línea.
+    const enviar: ArchivosDocumentos = Object.fromEntries(
+      requeridos.filter((d) => archivosDocs[d.tipo]).map((d) => [d.tipo, archivosDocs[d.tipo]]),
+    );
     setEnviando(true);
     try {
       if (renovarDe !== null) {
-        const nueva = await renovarPoliza(renovarDe, form);
+        const nueva = await renovarPoliza(renovarDe, form, enviar);
         navigate(`/polizas/${nueva.id}`);
       } else {
-        await emitirPoliza(form);
+        await emitirPoliza(form, enviar);
         navigate('/polizas');
       }
     } catch (fallo) {
       setEnviando(false);
+      if (fallo instanceof ApiError && fallo.campo?.startsWith('documento_')) {
+        const tipo = fallo.campo.slice('documento_'.length) as DocumentoExigible;
+        setErroresDocs({ [tipo]: fallo.message });
+        setStep(4);
+        // Otro documento pudo cambiar (p. ej. la cédula ya no está en la ficha del cliente).
+        docs.recargar();
+        return;
+      }
       if (fallo instanceof ApiError && fallo.campo) {
         setErrores({ [fallo.campo]: fallo.message });
         setStep(PASO_DE_CAMPO[fallo.campo] ?? step);
@@ -791,6 +851,16 @@ export default function PolizaCreatePage() {
                       />
                     </Campo>
                   </div>
+                  <DocumentosObligatorios
+                    requeridos={requeridos}
+                    archivos={archivosDocs}
+                    errores={erroresDocs}
+                    linea={ramoElegido?.ramo_principal ?? ''}
+                    cargando={docs.cargando}
+                    error={form.ramo_id !== null && docs.error !== null ? docs.error.message : null}
+                    onElegir={elegirDocumento}
+                    onReintentar={docs.recargar}
+                  />
                   <div className="sum" data-testid="resumen">
                     <Fila etiqueta="Tipo de póliza" dato="tipo">{form.tipo}</Fila>
                     <Fila etiqueta="Número" dato="numero">{form.numero}</Fila>

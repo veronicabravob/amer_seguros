@@ -72,7 +72,8 @@ def _filas_polizas(usuario, consulta: QuerySet) -> list[dict]:
     for poliza in consulta.select_related(
         "cliente", "aseguradora", "ramo__ramo_principal", "asesor"
     ):
-        fila = polizas.fila(poliza, dia)
+        # Las columnas exportadas no incluyen los documentos pendientes (HU-032): no se calculan.
+        fila = polizas.fila(poliza, dia, pendientes=[])
         if con_comision:
             fila["pct_comision"] = poliza.pct_comision
             fila["valor_comision"] = poliza.valor_comision

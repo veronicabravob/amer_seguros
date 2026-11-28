@@ -24,7 +24,7 @@ from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
 from apps.usuarios.permisos import puede
 
-from . import liquidacion, vigencia
+from . import documentos, liquidacion, vigencia
 from .models import Poliza
 
 TAM_PAGINA = 25  # RN-4
@@ -69,9 +69,15 @@ def nombre_ramo(ramo) -> str:
     return f"{principal} · {ramo.subramo}"
 
 
-def fila(poliza: Poliza, dia: date) -> dict:
-    """Una póliza del listado (`PolizaFilaOut`) con su vigencia calculada."""
+def fila(poliza: Poliza, dia: date, pendientes: list[str] | None = None) -> dict:
+    """Una póliza del listado (`PolizaFilaOut`) con su vigencia calculada.
+
+    `pendientes` (HU-032 D6): los documentos obligatorios que le faltan, si ya se calcularon
+    para toda la página; si no, se calculan para esta póliza.
+    """
     calculo = vigencia.calcular(poliza, dia)
+    if pendientes is None:
+        pendientes = documentos.pendientes(poliza)
     return {
         "id": poliza.pk,
         "numero": poliza.numero,
@@ -95,6 +101,7 @@ def fila(poliza: Poliza, dia: date) -> dict:
         "nueva": vigencia.es_nueva(poliza.fecha_expedicion, poliza.es_renovacion, dia),
         "renovacion": poliza.es_renovacion,
         "asesor": poliza.asesor.nombre if poliza.asesor_id else None,
+        "documentos_pendientes": [documentos.como_dict(t) for t in pendientes],
     }
 
 
@@ -158,6 +165,8 @@ class Filtros:
     estado: str | None = None
     aseguradora: int | None = None
     ramo: int | None = None
+    # HU-032 D6: "pendientes" deja sólo las pólizas a las que les falta un documento obligatorio.
+    documentos: str | None = None
 
 
 def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
@@ -166,6 +175,8 @@ def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
         polizas = polizas.filter(aseguradora_id=filtros.aseguradora)
     if filtros.ramo:
         polizas = polizas.filter(ramo_id=filtros.ramo)
+    if filtros.documentos == "pendientes":
+        polizas = polizas.filter(documentos.condicion_pendientes())
     return polizas
 
 
@@ -216,9 +227,12 @@ def listar_polizas(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PA
     paginas = max(1, math.ceil(total / tam))
     pagina = max(1, min(pagina, paginas))
     inicio = (pagina - 1) * tam
-    polizas = _con_relaciones(filtradas).order_by("-fecha_expedicion", "-id")[inicio : inicio + tam]
+    polizas = list(
+        _con_relaciones(filtradas).order_by("-fecha_expedicion", "-id")[inicio : inicio + tam]
+    )
+    pendientes = documentos.pendientes_por_poliza(polizas)
     return Pagina(
-        resultados=[fila(p, dia) for p in polizas],
+        resultados=[fila(p, dia, pendientes[p.pk]) for p in polizas],
         total=total,
         total_agencia=visibles.count(),
         pagina=pagina,
@@ -332,8 +346,9 @@ def detalle(usuario, poliza_id: int) -> dict:
     """`PolizaDetalleOut` (D1): fila + resumen, partes, beneficiario, liquidación y contadores."""
     poliza = obtener_poliza(usuario, poliza_id)
     ve_comision = puede(usuario, "comisiones.ver")
+    base = fila(poliza, hoy())
     return {
-        **fila(poliza, hoy()),
+        **base,
         "fecha_expedicion": poliza.fecha_expedicion,
         "renovable": poliza.renovable,
         "forma_pago": poliza.forma_pago,
@@ -367,7 +382,24 @@ def detalle(usuario, poliza_id: int) -> dict:
         "renovaciones": [
             {"id": r.pk, "numero": r.numero} for r in poliza.renovaciones.order_by("id")
         ],
+        # HU-032 D6: los documentos que exige su línea y los que le faltan.
+        "documentos": {
+            "exigidos": [documentos.como_dict(t) for t in documentos.exigidos(poliza.ramo)],
+            "pendientes": base["documentos_pendientes"],
+        },
     }
+
+
+def documentos_requeridos(
+    usuario, ramo_id: int, cliente_id: int | None = None, origen_id: int | None = None
+) -> list[dict]:
+    """`GET /api/polizas/documentos-requeridos` (HU-032 D4): lo que pedirá la emisión."""
+    from apps.clientes.models import Cliente
+
+    ramo = Ramo.objects.select_related("ramo_principal").get(pk=ramo_id)
+    cliente = Cliente.objects.filter(pk=cliente_id).first() if cliente_id else None
+    origen = obtener_poliza(usuario, origen_id) if origen_id else None
+    return documentos.requeridos(ramo, cliente, origen)
 
 
 def _disponibilidad_anexos(poliza: Poliza) -> dict:

@@ -4,6 +4,7 @@
  */
 
 import { pedir } from './client';
+import type { DocumentoExigible } from './documentos';
 
 export type RecursoCatalogo =
   | 'coberturas'
@@ -32,13 +33,16 @@ export type RamoPrincipal = ElementoCatalogo & {
   admite_beneficiario_oneroso: boolean;
   /** Ramos que usan la línea: con alguno no se elimina, sólo se inactiva. */
   ramos: number;
+  /** HU-032: documentos que se cargan al emitir una póliza de la línea. */
+  documentos_obligatorios: DocumentoExigible[];
 };
 
 /** Lo que se envía al crear o editar: el nombre más los campos propios del catálogo. */
 export type EntradaCatalogo = { nombre: string };
 export type EntradaMotivo = EntradaCatalogo & Pick<MotivoPoliza, 'cancelacion' | 'no_renovacion' | 'anexo'>;
 export type EntradaEstadoSiniestro = EntradaCatalogo & Pick<EstadoSiniestro, 'color'>;
-export type EntradaRamoPrincipal = EntradaCatalogo & Pick<RamoPrincipal, 'admite_beneficiario_oneroso'>;
+export type EntradaRamoPrincipal = EntradaCatalogo &
+  Pick<RamoPrincipal, 'admite_beneficiario_oneroso' | 'documentos_obligatorios'>;
 
 const ruta = (recurso: RecursoCatalogo) => `/parametros/${recurso}`;
 

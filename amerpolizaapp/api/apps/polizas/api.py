@@ -6,7 +6,10 @@ lo decide `services.polizas_visibles` (design D4): todo usuario ve todas las sed
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """
 
-from ninja import Query, Router, Schema, Status
+import pydantic
+from ninja import Field, File, Form, Query, Router, Schema, Status
+from ninja.errors import ValidationError as EntradaInvalida
+from ninja.files import UploadedFile
 
 from apps.clientes.schemas import EventoOut
 from apps.comisiones import services as comisiones
@@ -15,11 +18,13 @@ from apps.core import lotes
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import emision, renovacion, services
+from . import documentos, emision, renovacion, services
 from .schemas import (
     BorradorIn,
     BorradorOut,
     ConteosOut,
+    DocumentoFiltro,
+    DocumentoRequeridoOut,
     EstadoFiltro,
     LiquidacionCalculadaOut,
     LiquidarIn,
@@ -41,6 +46,7 @@ class FiltrosIn(Schema):
     estado: EstadoFiltro | None = None
     aseguradora: int | None = None
     ramo: int | None = None
+    documentos: DocumentoFiltro | None = None
 
 
 class ListadoIn(FiltrosIn):
@@ -51,7 +57,11 @@ class ListadoIn(FiltrosIn):
 @router.get("", response={200: PolizaPaginaOut, **ERRORES_LECTURA}, summary="Listar pólizas")
 @requiere_permiso("polizas.ver")
 def listar(request, filtros: Query[ListadoIn]):
-    """Chip de estado, aseguradora, ramo y búsqueda combinables; 25 por página (RN-4)."""
+    """Chip de estado, aseguradora, ramo y búsqueda combinables; 25 por página (RN-4).
+
+    `documentos=pendientes` (HU-032) deja sólo las pólizas a las que les falta un documento
+    obligatorio de su línea.
+    """
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")
     return services.listar_polizas(request.auth, services.Filtros(**datos), pagina, tam)
@@ -79,6 +89,76 @@ def crear(request, data: PolizaIn):
     """
     poliza = emision.crear_poliza(request.auth, data.dict(), request)
     return Status(201, services.detalle(request.auth, poliza.pk))
+
+
+# --- HU-032: emisión con documentos ---------------------------------------------------------
+
+
+def _datos_del_formulario(datos: str | None) -> dict:
+    """El campo `datos` del multipart: el mismo JSON de `POST /api/polizas` (design D3)."""
+    try:
+        return PolizaIn.model_validate_json(datos or "{}").dict()
+    except pydantic.ValidationError as error:
+        errores = error.errors(include_url=False, include_context=False, include_input=False)
+        raise EntradaInvalida(
+            [{**e, "loc": ("form", "datos", *e["loc"])} for e in errores]
+        ) from error
+
+
+def _documentos(poliza, tarjeta, cedula) -> dict:
+    tipos = documentos.TIPOS
+    return {tipos.POLIZA: poliza, tipos.TARJETA_PROPIEDAD: tarjeta, tipos.CEDULA: cedula}
+
+
+DESCRIPCION_MULTIPART = (
+    "`multipart/form-data`: `datos` lleva el mismo JSON de la emisión; `documento_poliza`, "
+    "`documento_tarjeta_propiedad` y `documento_cedula`, los archivos (PDF, JPG o PNG de hasta "
+    "10 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
+    "`documento_<tipo>`. Atómico: si falla, no quedan ni la póliza ni archivos."
+)
+
+
+@router.post(
+    "/con-documentos",
+    response={201: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Emitir una póliza con sus documentos (HU-032, multipart)",
+    description=DESCRIPCION_MULTIPART,
+)
+@requiere_permiso("polizas.crear")
+def crear_con_documentos(
+    request,
+    datos: str = Form(""),
+    documento_poliza: UploadedFile | None = File(None),
+    documento_tarjeta_propiedad: UploadedFile | None = File(None),
+    documento_cedula: UploadedFile | None = File(None),
+):
+    poliza = emision.crear_poliza(
+        request.auth,
+        _datos_del_formulario(datos),
+        request,
+        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+    )
+    return Status(201, services.detalle(request.auth, poliza.pk))
+
+
+class DocumentosRequeridosIn(Schema):
+    ramo: int
+    cliente: int | None = None
+    origen: int | None = Field(None, description="Póliza que se renueva")
+
+
+@router.get(
+    "/documentos-requeridos",
+    response={200: list[DocumentoRequeridoOut], **ERRORES_LECTURA},
+    summary="Documentos que exige el ramo (HU-032)",
+)
+@requiere_permiso("polizas.ver")
+def documentos_requeridos(request, filtros: Query[DocumentosRequeridosIn]):
+    """Por cada documento obligatorio de la línea, de dónde se cumple: `cargar`, `cliente` (la
+    cédula ya está en la ficha) o `poliza_anterior` (en una renovación)."""
+    return services.documentos_requeridos(
+        request.auth, filtros.ramo, filtros.cliente, filtros.origen
+    )
 
 
 class ValidarNumeroIn(Schema):
@@ -225,4 +305,30 @@ def propuesta_renovacion(request, poliza_id: int):
 def renovar(request, poliza_id: int, data: PolizaIn):
     """Emite la renovación enlazada y deja la anterior Renovada. No renovable → 409."""
     nueva = renovacion.renovar(request.auth, poliza_id, data.dict(), request)
+    return Status(201, services.detalle(request.auth, nueva.pk))
+
+
+@router.post(
+    "/{poliza_id}/renovar/con-documentos",
+    response={201: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Renovar una póliza con sus documentos (HU-032, multipart)",
+    description=DESCRIPCION_MULTIPART
+    + " La tarjeta de propiedad y la cédula de la póliza anterior cuentan y se copian.",
+)
+@requiere_permiso("polizas.editar")
+def renovar_con_documentos(
+    request,
+    poliza_id: int,
+    datos: str = Form(""),
+    documento_poliza: UploadedFile | None = File(None),
+    documento_tarjeta_propiedad: UploadedFile | None = File(None),
+    documento_cedula: UploadedFile | None = File(None),
+):
+    nueva = renovacion.renovar(
+        request.auth,
+        poliza_id,
+        _datos_del_formulario(datos),
+        request,
+        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+    )
     return Status(201, services.detalle(request.auth, nueva.pk))

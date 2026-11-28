@@ -19,7 +19,7 @@ export type Adjunto = {
   tipo_contenido: string;
   subido_por: string | null;
   subido_en: string;
-  /** HU-031: sólo los archivos del cliente tienen tipo de documento. */
+  /** HU-031 / HU-032: tipo de documento del archivo (cliente o póliza). */
   tipo_documento_texto?: string | null;
 };
 
@@ -53,7 +53,7 @@ type Props<A extends Adjunto> = {
   puedeEditar: boolean;
   /** Tras cargar o eliminar (p. ej. recargar contadores o la actividad). */
   alCambiar?: () => void;
-  /** HU-031: lista fija de tipos de documento; sin ella no hay selector ni columna "Tipo". */
+  /** HU-031 / HU-032: lista fija de tipos de documento; sin ella no hay selector ni columna "Tipo". */
   tipos?: readonly OpcionTipo[];
   /** Muestra el contador de archivos junto al título. */
   contador?: boolean;

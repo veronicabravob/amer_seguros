@@ -71,6 +71,34 @@ class Aseguradora(ModeloAuditable):
                 raise ValidationError({"nit": error.messages}) from error
 
 
+class TipoDocumentoPoliza(models.TextChoices):
+    """Tipos de documento de los archivos de la póliza (HU-032 D1).
+
+    Lista fija: los tres primeros son los que un ramo principal puede exigir (`EXIGIBLES`).
+    """
+
+    POLIZA = "poliza", "Póliza"
+    TARJETA_PROPIEDAD = "tarjeta_propiedad", "Tarjeta de propiedad"
+    CEDULA = "cedula", "Cédula"
+    OTRO = "otro", "Otro"
+
+
+DOCUMENTOS_EXIGIBLES = (
+    TipoDocumentoPoliza.POLIZA,
+    TipoDocumentoPoliza.TARJETA_PROPIEDAD,
+    TipoDocumentoPoliza.CEDULA,
+)
+MENSAJE_DOCUMENTO_DESCONOCIDO = (
+    "Elige documentos de la lista: Póliza, Tarjeta de propiedad o Cédula"
+)
+
+
+def ordenar_documentos(tipos) -> list[str]:
+    """Sin repetidos y en el orden de la lista fija; descarta lo que no es exigible."""
+    elegidos = {str(t) for t in tipos or ()}
+    return [str(t) for t in DOCUMENTOS_EXIGIBLES if t in elegidos]
+
+
 class RamoPrincipal(CatalogoSimple):
     """Línea de negocio de los ramos: catálogo configurable (HU-005, design D13).
 
@@ -80,15 +108,28 @@ class RamoPrincipal(CatalogoSimple):
     inactiva, y entonces deja de ofrecerse al crear ramos.
     """
 
-    CAMPOS_PROPIOS = ("admite_beneficiario_oneroso",)
+    CAMPOS_PROPIOS = ("admite_beneficiario_oneroso", "documentos_obligatorios")
 
     # HU-013 CA-4: los ramos de esta línea piden beneficiario oneroso (acreedor de un vehículo
     # financiado, entidad de un contrato garantizado). Reemplaza la lista fija de D5.
     admite_beneficiario_oneroso = models.BooleanField("admite beneficiario oneroso", default=False)
+    # HU-032 D2: documentos que deben cargarse al emitir una póliza de esta línea.
+    documentos_obligatorios = models.JSONField("documentos obligatorios", default=list, blank=True)
 
     class Meta(CatalogoSimple.Meta):
         verbose_name = "ramo principal"
         verbose_name_plural = "ramos principales"
+
+    def clean_fields(self, exclude=None):
+        tipos = self.documentos_obligatorios
+        if not isinstance(tipos, list | tuple) or any(t not in DOCUMENTOS_EXIGIBLES for t in tipos):
+            raise ValidationError({"documentos_obligatorios": MENSAJE_DOCUMENTO_DESCONOCIDO})
+        super().clean_fields(exclude=exclude)
+
+    def _normalizar(self):
+        super()._normalizar()
+        if isinstance(self.documentos_obligatorios, list | tuple):
+            self.documentos_obligatorios = ordenar_documentos(self.documentos_obligatorios)
 
     @classmethod
     def anotar_listado(cls, consulta: QuerySet) -> QuerySet:

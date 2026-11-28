@@ -40,6 +40,7 @@ function filaPoliza(id: number, extra: Partial<api.PolizaFila> = {}): api.Poliza
     nueva: false,
     renovacion: false,
     asesor: 'Laura Gómez',
+    documentos_pendientes: [],
     ...extra,
   };
 }
@@ -318,11 +319,17 @@ describe('HU-012 · listado de pólizas', () => {
 
 describe('api/polizas · utilidades', () => {
   it('lee y escribe los filtros de la URL ignorando valores inválidos', () => {
-    const leido = api.leerListado(new URLSearchParams('estado=x&aseguradora=-1&ramo=4&vista=otra&pagina=0'));
-    expect(leido).toEqual({ estado: 'todas', aseguradora: null, ramo: 4, vista: 'tabla', pagina: 1 });
+    const leido = api.leerListado(
+      new URLSearchParams('estado=x&aseguradora=-1&ramo=4&documentos=otros&vista=otra&pagina=0'),
+    );
+    expect(leido).toEqual({ estado: 'todas', aseguradora: null, ramo: 4, documentos: null, vista: 'tabla', pagina: 1 });
     expect(api.escribirListado({ ...leido, estado: 'nueva', vista: 'tarjetas', pagina: 3 }).toString()).toBe(
       'estado=nueva&ramo=4&vista=tarjetas&pagina=3',
     );
+    // HU-032: el filtro de documentos pendientes también viaja en la URL.
+    const pendientes = api.leerListado(new URLSearchParams('documentos=pendientes'));
+    expect(pendientes.documentos).toBe('pendientes');
+    expect(api.escribirListado(pendientes).toString()).toBe('documentos=pendientes');
   });
 
   it('clase y color por estado de vigencia', () => {
@@ -499,5 +506,45 @@ describe('HU-026 · "Enviar aviso de vencimiento" en la barra', () => {
     await u.click((await screen.findAllByTestId('poliza-casilla'))[0]);
     expect(screen.getByTestId('bulkbar')).toBeInTheDocument();
     expect(screen.queryByTestId('bulk-accion-enviar_aviso')).not.toBeInTheDocument();
+  });
+});
+
+
+describe('HU-032 · documentos pendientes en el listado', () => {
+  const PENDIENTES = [
+    { tipo: 'poliza' as const, etiqueta: 'Póliza' },
+    { tipo: 'cedula' as const, etiqueta: 'Cédula' },
+  ];
+
+  it('marca la fila con los documentos que faltan', async () => {
+    vi.mocked(api.listarPolizas).mockResolvedValue(
+      pagina([filaPoliza(1, { documentos_pendientes: PENDIENTES }), filaPoliza(2)]),
+    );
+    montar();
+
+    const filas = await screen.findAllByTestId('poliza-fila');
+    const marca = within(filas[0]).getByTestId('poliza-tag-documentos');
+    expect(marca).toHaveTextContent('DOCS');
+    expect(marca).toHaveAttribute('title', 'Documentos pendientes: Póliza y Cédula');
+    expect(within(filas[1]).queryByTestId('poliza-tag-documentos')).toBeNull();
+  });
+
+  it('el filtro «Documentos pendientes» se aplica y queda en la URL', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+
+    await usuario.selectOptions(screen.getByTestId('poliza-filtro-documentos'), 'pendientes');
+
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ documentos: 'pendientes', pagina: 1 }));
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?documentos=pendientes');
+  });
+
+  it('la vista de tarjetas también muestra la marca', async () => {
+    vi.mocked(api.listarPolizas).mockResolvedValue(pagina([filaPoliza(1, { documentos_pendientes: PENDIENTES })]));
+    montar('Asesor comercial', '/polizas?vista=tarjetas');
+
+    const tarjeta = await screen.findByTestId('poliza-tarjeta');
+    expect(within(tarjeta).getByTestId('poliza-tag-documentos')).toBeInTheDocument();
   });
 });

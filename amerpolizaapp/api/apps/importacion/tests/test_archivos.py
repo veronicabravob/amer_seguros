@@ -9,7 +9,12 @@ from django.core.management.base import CommandError
 
 from apps.clientes.models import ArchivoCliente
 from apps.core.models import Bitacora
-from apps.importacion.archivos import ResultadoArchivo, importar, tipo_documento_cliente
+from apps.importacion.archivos import (
+    ResultadoArchivo,
+    importar,
+    tipo_documento_cliente,
+    tipo_documento_poliza,
+)
 from apps.importacion.models import RegistroImportado
 from apps.polizas.models import ArchivoPoliza
 from apps.polizas.tests.conftest import (  # noqa: F401 — fixtures reutilizadas
@@ -78,6 +83,7 @@ def test_adjunta_al_cliente_y_a_la_poliza(tmp_path, destinos, usuario_admin):
     assert del_cliente == {"RUT_1.pdf": "rut", "cedula_representante.pdf": "cedula"}
     archivo = ArchivoPoliza.objects.get(poliza=poliza)
     assert archivo.nombre == "caratula.pdf"
+    assert archivo.tipo_documento == "otro"
     assert archivo.creado_por == usuario_admin
     assert archivo.archivo.read() == PDF
     eventos = Bitacora.objects.filter(entidad__in=["clientes.Cliente", "polizas.Poliza"])
@@ -144,3 +150,76 @@ def test_comando(tmp_path, destinos, usuario_admin):
 def test_comando_origen_inexistente(tmp_path, usuario_admin):
     with pytest.raises(CommandError, match="No existe"):
         call_command("importar_archivos", "--origen", str(tmp_path / "no.zip"), stdout=StringIO())
+
+
+# --- HU-032 D8: tipo de documento de los archivos de la póliza --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("nombre", "numero", "tipo"),
+    [
+        ("AUT-4451-08.pdf", "AUT-4451-08", "poliza"),
+        ("aut 445108.PDF", "AUT-4451-08", "poliza"),
+        ("AUT-4451-08_anexo.pdf", "AUT-4451-08", "otro"),
+        ("Tarjeta_Propiedad_1.pdf", "AUT-4451-08", "tarjeta_propiedad"),
+        ("propiedad vehiculo.jpg", "AUT-4451-08", "tarjeta_propiedad"),
+        ("Cédula tomador.pdf", "AUT-4451-08", "cedula"),
+        ("caratula.pdf", "AUT-4451-08", "otro"),
+        ("caratula.pdf", "", "otro"),
+    ],
+)
+def test_hu032_tipo_documento_poliza_por_nombre(nombre, numero, tipo):
+    assert tipo_documento_poliza(nombre, numero) == tipo
+
+
+def _lote_poliza(poliza):
+    return {
+        f"marca_1/polizas/id_700/b{poliza.numero}.pdf": b"%PDF-1.4 poliza",
+        "marca_1/polizas/id_700/btarjeta_propiedad.pdf": b"%PDF-1.4 tarjeta",
+        "marca_1/polizas/id_700/bcedula.pdf": b"%PDF-1.4 cedula",
+        "marca_1/polizas/id_700/bfactura.pdf": b"%PDF-1.4 otro",
+    }
+
+
+def test_hu032_d8_adjunta_los_archivos_de_la_poliza_con_su_tipo(tmp_path, destinos, usuario_admin):
+    _, poliza = destinos
+    importar(_zip(tmp_path, _lote_poliza(poliza)), usuario_admin, aplicar=True)
+
+    tipos = dict(
+        ArchivoPoliza.objects.filter(poliza=poliza).values_list("nombre", "tipo_documento")
+    )
+    assert tipos == {
+        f"{poliza.numero}.pdf": "poliza",
+        "tarjeta_propiedad.pdf": "tarjeta_propiedad",
+        "cedula.pdf": "cedula",
+        "factura.pdf": "otro",
+    }
+    evento = Bitacora.objects.filter(entidad="polizas.Poliza", resumen__contains="cedula.pdf").get()
+    assert evento.datos["tipo_documento"] == "cedula"
+
+
+def test_hu032_d8_reimportar_completa_los_tipos_vacios(tmp_path, destinos, usuario_admin):
+    _, poliza = destinos
+    origen = _zip(tmp_path, _lote_poliza(poliza))
+    importar(origen, usuario_admin, aplicar=True)
+    # Como los adjuntó la versión anterior de la importación: sin tipo.
+    ArchivoPoliza.objects.update(tipo_documento="")
+
+    simulacion = importar(origen, usuario_admin)
+    assert simulacion.contar() == {ResultadoArchivo.YA_EXISTE: 4}
+    assert all("se completa como" in f.detalle for f in simulacion.filas)
+    assert not ArchivoPoliza.objects.exclude(tipo_documento="").exists()
+
+    segunda = importar(origen, usuario_admin, aplicar=True)
+    assert segunda.contar() == {ResultadoArchivo.TIPO_COMPLETADO: 4}
+    assert ArchivoPoliza.objects.count() == 4
+    assert sorted(ArchivoPoliza.objects.values_list("tipo_documento", flat=True)) == [
+        "cedula",
+        "otro",
+        "poliza",
+        "tarjeta_propiedad",
+    ]
+
+    tercera = importar(origen, usuario_admin, aplicar=True)
+    assert tercera.contar() == {ResultadoArchivo.YA_EXISTE: 4}
+    assert all(f.detalle == "" for f in tercera.filas)

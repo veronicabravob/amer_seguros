@@ -1,0 +1,64 @@
+/** HU-032 — documentos de la póliza: tipos, obligatorios por ramo principal y pendientes. */
+
+import { pedir } from './client';
+
+export type TipoDocumentoPoliza = 'poliza' | 'tarjeta_propiedad' | 'cedula' | 'otro';
+/** Los que un ramo principal puede exigir (design D1). */
+export type DocumentoExigible = Exclude<TipoDocumentoPoliza, 'otro'>;
+
+/** D1: lista fija; el backend rechaza cualquier otro valor. */
+export const TIPOS_DOCUMENTO_POLIZA: readonly { valor: TipoDocumentoPoliza; etiqueta: string }[] = [
+  { valor: 'poliza', etiqueta: 'Póliza' },
+  { valor: 'tarjeta_propiedad', etiqueta: 'Tarjeta de propiedad' },
+  { valor: 'cedula', etiqueta: 'Cédula' },
+  { valor: 'otro', etiqueta: 'Otro' },
+];
+
+export const DOCUMENTOS_EXIGIBLES = TIPOS_DOCUMENTO_POLIZA.filter(
+  (t): t is { valor: DocumentoExigible; etiqueta: string } => t.valor !== 'otro',
+);
+
+export function etiquetaDocumento(tipo: string): string {
+  return TIPOS_DOCUMENTO_POLIZA.find((t) => t.valor === tipo)?.etiqueta ?? tipo;
+}
+
+export type DocumentoPoliza = { tipo: DocumentoExigible; etiqueta: string };
+
+/** De dónde se cumple un documento obligatorio al emitir (D4). */
+export type OrigenDocumento = 'cargar' | 'cliente' | 'poliza_anterior';
+export type DocumentoRequerido = DocumentoPoliza & { origen: OrigenDocumento };
+
+/** Campo del multipart y de los errores del API: `documento_<tipo>`. */
+export const campoDocumento = (tipo: DocumentoExigible) => `documento_${tipo}`;
+
+/** `GET /api/polizas/documentos-requeridos?ramo=&cliente=&origen=`. */
+export function documentosRequeridos(
+  filtros: { ramo: number; cliente?: number | null; origen?: number | null },
+  signal?: AbortSignal,
+): Promise<DocumentoRequerido[]> {
+  return pedir<DocumentoRequerido[]>('/polizas/documentos-requeridos', {
+    query: { ramo: filtros.ramo, cliente: filtros.cliente ?? undefined, origen: filtros.origen ?? undefined },
+    signal,
+  });
+}
+
+/** "Póliza, Tarjeta de propiedad y Cédula". */
+export function listaLegible(documentos: readonly { etiqueta: string }[]): string {
+  const nombres = documentos.map((d) => d.etiqueta);
+  if (nombres.length <= 1) return nombres.join('');
+  return `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
+
+/** Lo que falta por cargar: los obligatorios que no se cumplen de otra forma y no tienen archivo. */
+export function documentosFaltantes(
+  requeridos: readonly DocumentoRequerido[],
+  archivos: Partial<Record<DocumentoExigible, File | null>>,
+): DocumentoRequerido[] {
+  return requeridos.filter((d) => d.origen === 'cargar' && !archivos[d.tipo]);
+}
+
+/** Marca o desmarca un documento obligatorio, conservando el orden de la lista fija. */
+export function alternarDocumento(actuales: readonly DocumentoExigible[], tipo: DocumentoExigible): DocumentoExigible[] {
+  const elegidos = actuales.includes(tipo) ? actuales.filter((t) => t !== tipo) : [...actuales, tipo];
+  return DOCUMENTOS_EXIGIBLES.map((d) => d.valor).filter((t) => elegidos.includes(t));
+}

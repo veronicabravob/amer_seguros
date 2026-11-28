@@ -71,6 +71,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-029 — Bitácora de cobro](HU-029-bitacora-cobro.md)
 - [HU-030 — Siniestros e historial de la póliza](HU-030-siniestros-historial.md)
 - [HU-031 — Archivos del cliente](HU-031-archivos-cliente.md)
+- [HU-032 — Documentos obligatorios por ramo principal](HU-032-documentos-obligatorios.md)
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

@@ -12,6 +12,7 @@ import PolizaDetailPage from './PolizaDetailPage';
 
 // HU-029: la bitácora de cobro tiene sus propias pruebas (CobrosTab.test).
 vi.mock('./expediente/CobrosTab', () => ({ default: () => <div data-testid="cobros" /> }));
+vi.mock('./expediente/ArchivosTab', () => ({ default: () => <div data-testid="archivos-tab" /> }));
 
 // HU-018: la tarjeta de comisión del vendedor tiene sus propias pruebas.
 vi.mock('./ComisionVendedorCard', () => ({ default: () => <div data-testid="comision-vendedor" /> }));
@@ -55,6 +56,8 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     nueva: true,
     renovacion: false,
     asesor: 'Laura Gómez',
+    documentos_pendientes: [],
+    documentos: { exigidos: [], pendientes: [] },
     fecha_expedicion: '2026-11-09',
     renovable: true,
     forma_pago: 'Financiado',
@@ -430,5 +433,47 @@ describe('HU-016 · renovar desde el detalle', () => {
 
     expect(await screen.findByTestId('poliza-dato-origen')).toHaveTextContent('ORIG-1');
     expect(within(screen.getByTestId('poliza-dato-renovada-por')).getByRole('link')).toHaveAttribute('href', '/polizas/9');
+  });
+});
+
+
+describe('HU-032 · documentos pendientes en el detalle', () => {
+  const pendientes = [
+    { tipo: 'poliza' as const, etiqueta: 'Póliza' },
+    { tipo: 'tarjeta_propiedad' as const, etiqueta: 'Tarjeta de propiedad' },
+    { tipo: 'cedula' as const, etiqueta: 'Cédula' },
+  ];
+
+  it('avisa qué documentos faltan y lleva a la pestaña Archivos', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ documentos: { exigidos: pendientes, pendientes }, documentos_pendientes: pendientes }),
+    );
+    montar();
+
+    const aviso = await screen.findByTestId('poliza-documentos-pendientes');
+    expect(aviso).toHaveTextContent('Documentos pendientes: Póliza, Tarjeta de propiedad y Cédula');
+    expect(screen.getByTestId('btn-ir-archivos')).toHaveTextContent('Cargar en Archivos');
+    await userEvent.click(screen.getByTestId('btn-ir-archivos'));
+
+    expect(screen.getByTestId('tab-archivos')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('archivos-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('btn-ir-archivos')).toBeNull();
+  });
+
+  it('quien no edita la póliza sólo puede ver los archivos', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ puede_editar: false, documentos: { exigidos: pendientes, pendientes: [pendientes[0]] } }),
+    );
+    montar();
+
+    expect(await screen.findByTestId('poliza-documentos-pendientes-lista')).toHaveTextContent(/^Póliza$/);
+    expect(screen.getByTestId('btn-ir-archivos')).toHaveTextContent('Ver archivos');
+  });
+
+  it('sin pendientes no hay aviso', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(detalle({ documentos: { exigidos: pendientes, pendientes: [] } }));
+    montar();
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('poliza-documentos-pendientes')).toBeNull();
   });
 });

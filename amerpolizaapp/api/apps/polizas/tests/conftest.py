@@ -16,6 +16,26 @@ HOY = date(2026, 6, 15)
 NITS = ["860.026.182-5", "860.002.184-6", "900.814.916-1", "860.004.875-6"]
 
 
+@pytest.fixture(autouse=True)
+def sin_documentos_obligatorios(request):
+    """HU-032 D9: por omisión ninguna línea exige documentos en estas pruebas.
+
+    La migración 0008 deja Autos/Vehículos (la línea de `crear_ramo`) con tres documentos
+    obligatorios; las pruebas de emisión anteriores a HU-032 no los cargan. Las de HU-032
+    configuran la línea explícitamente. Sólo corre en pruebas con acceso a la base.
+    """
+    nombres = set(request.fixturenames)
+    if "transactional_db" in nombres:
+        request.getfixturevalue("transactional_db")
+    elif "db" in nombres or request.node.get_closest_marker("django_db"):
+        request.getfixturevalue("db")
+    else:
+        return
+    from apps.catalogos.models import RamoPrincipal
+
+    RamoPrincipal.objects.exclude(documentos_obligatorios=[]).update(documentos_obligatorios=[])
+
+
 @pytest.fixture
 def hoy_fijo(monkeypatch):
     """Congela la fecha del sistema en `HOY` para los servicios y los modelos."""

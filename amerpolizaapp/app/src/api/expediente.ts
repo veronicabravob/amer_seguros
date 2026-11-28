@@ -95,6 +95,9 @@ export type ArchivoPoliza = {
   nombre: string;
   tamano: number;
   tipo_contenido: string;
+  /** HU-032 D1: Póliza, Tarjeta de propiedad, Cédula u Otro; `null` en los anteriores. */
+  tipo_documento: string | null;
+  tipo_documento_texto: string | null;
   subido_por: string | null;
   subido_en: string;
 };
@@ -132,9 +135,11 @@ export function listarArchivos(polizaId: number, signal?: AbortSignal): Promise<
   return pedir<ArchivoPoliza[]>(`/polizas/${polizaId}/archivos`, { signal });
 }
 
-export function subirArchivo(polizaId: number, archivo: File): Promise<ArchivoPoliza> {
+/** Multipart con `archivo` y, si se eligió, `tipo_documento` (HU-032). */
+export function subirArchivo(polizaId: number, archivo: File, tipoDocumento = ''): Promise<ArchivoPoliza> {
   const formulario = new FormData();
   formulario.append('archivo', archivo);
+  if (tipoDocumento !== '') formulario.append('tipo_documento', tipoDocumento);
   return pedir<ArchivoPoliza>(`/polizas/${polizaId}/archivos`, { metodo: 'POST', cuerpo: formulario });
 }
 

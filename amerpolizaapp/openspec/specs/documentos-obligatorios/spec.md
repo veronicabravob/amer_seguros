@@ -1,0 +1,113 @@
+# documentos-obligatorios Specification
+
+## Purpose
+Define qué documentos debe tener una póliza según su ramo principal, cómo se exigen al emitirla o
+renovarla, cómo cuenta la cédula que ya está en la ficha del cliente y cómo se señalan las pólizas
+existentes a las que les faltan documentos.
+
+## Requirements
+
+### Requirement: Documentos obligatorios configurables por ramo principal
+Cada ramo principal SHALL tener un conjunto, posiblemente vacío, de tipos de documento
+obligatorios tomados de la lista fija Póliza, Tarjeta de propiedad y Cédula. Sólo quien tiene
+`ramos.gestionar` SHALL poder cambiarlo, desde Configuración → Ramos principales; el listado de
+ramos principales SHALL mostrar los documentos de cada línea. Un valor fuera de la lista SHALL
+rechazarse con 422. Al instalar la funcionalidad, la línea Autos/Vehículos (reconocida sin
+distinguir mayúsculas, acentos ni separadores) SHALL quedar con los tres documentos y las demás
+sin ninguno; si la línea no existe, la instalación SHALL completarse sin error.
+
+#### Scenario: El administrador configura los documentos de una línea
+- **WHEN** un usuario con `ramos.gestionar` marca Póliza y Tarjeta de propiedad en una línea y guarda
+- **THEN** la línea queda con esos dos documentos obligatorios y el listado los muestra
+
+#### Scenario: Tipo de documento desconocido
+- **WHEN** se envía un documento obligatorio que no está en la lista fija
+- **THEN** el sistema responde 422 y la línea no cambia
+
+#### Scenario: Autos/Vehículos viene configurada
+- **WHEN** se instala la funcionalidad en una base con la línea Autos/Vehículos
+- **THEN** esa línea exige Póliza, Tarjeta de propiedad y Cédula y las demás no exigen ninguno
+
+### Requirement: La emisión exige los documentos de la línea
+Al crear una póliza cuyo ramo pertenece a una línea con documentos obligatorios, el sistema SHALL
+exigir un archivo de cada tipo obligatorio que no esté ya satisfecho, validado con las reglas de
+HU-028 (PDF, JPG o PNG de hasta 10 MB, validado por contenido). Si falta alguno o alguno es
+inválido, SHALL responder 422 indicando el documento (`documento_poliza`,
+`documento_tarjeta_propiedad` o `documento_cedula`), y no SHALL quedar ni la póliza ni ningún
+archivo guardado. Si la emisión tiene éxito, cada documento SHALL quedar en el expediente de la
+póliza con su tipo y en la actividad de la póliza. El asistente de emisión SHALL pedir estos
+documentos antes de guardar y no SHALL permitir guardar sin ellos.
+
+#### Scenario: Póliza de autos sin documentos
+- **WHEN** se intenta emitir una póliza de Autos/Vehículos sin cargar la póliza, la tarjeta de propiedad ni la cédula
+- **THEN** el sistema responde 422, el asistente marca los documentos faltantes y la póliza no se crea
+
+#### Scenario: Póliza de autos con sus documentos
+- **WHEN** se emite una póliza de Autos/Vehículos con la póliza, la tarjeta de propiedad y la cédula
+- **THEN** la póliza se crea y su pestaña Archivos lista los tres documentos con su tipo
+
+#### Scenario: Un documento inválido no deja nada guardado
+- **WHEN** uno de los documentos no es un PDF, JPG o PNG válido
+- **THEN** el sistema responde 422 en ese documento y no queda la póliza ni ningún archivo
+
+#### Scenario: Línea sin documentos obligatorios
+- **WHEN** se emite una póliza de una línea sin documentos obligatorios
+- **THEN** la póliza se crea sin pedir documentos, también por el endpoint JSON
+
+### Requirement: La cédula del cliente cumple el requisito
+Si el tomador de la póliza tiene en su ficha un archivo no eliminado con tipo de documento Cédula
+(HU-031), el requisito de cédula SHALL darse por cumplido: el asistente SHALL mostrar «Ya está en
+la ficha del cliente» en lugar de pedirla y el servidor no SHALL exigirla. Una cédula cargada con
+la póliza SHALL guardarse sólo en la póliza.
+
+#### Scenario: Cédula ya registrada en el cliente
+- **WHEN** se emite una póliza de Autos/Vehículos para un cliente que ya tiene su cédula en la ficha
+- **THEN** el asistente indica «Ya está en la ficha del cliente» y basta con cargar la póliza y la tarjeta de propiedad
+
+### Requirement: La renovación exige los documentos y hereda los del vehículo y el tomador
+Renovar una póliza de una línea con documentos obligatorios SHALL exigir los mismos documentos.
+La tarjeta de propiedad y la cédula que tenga la póliza anterior (o la cédula de la ficha del
+cliente) SHALL contar automáticamente; las de la póliza anterior SHALL copiarse a la nueva. El
+documento Póliza SHALL cargarse siempre con la renovación.
+
+#### Scenario: Renovación con los documentos de la anterior
+- **WHEN** se renueva una póliza de autos que tiene tarjeta de propiedad y cédula, cargando sólo la póliza nueva
+- **THEN** la renovación se crea y su expediente tiene la póliza nueva y copias de la tarjeta de propiedad y la cédula
+
+#### Scenario: Renovación sin la póliza nueva
+- **WHEN** se renueva una póliza de autos sin cargar el documento Póliza
+- **THEN** el sistema responde 422 en `documento_poliza` y no crea la renovación
+
+### Requirement: Indicador de documentos pendientes
+Las pólizas existentes no SHALL bloquearse por documentos faltantes, ni cambiar su ramo o eliminar
+uno de sus archivos SHALL impedirse. Una póliza cuya línea exige documentos que no tiene (sin
+contar los eliminados, y contando la cédula de la ficha del tomador) SHALL mostrar «Documentos
+pendientes» en su detalle con la lista de los que faltan, y una marca en su fila del listado de
+pólizas. El listado SHALL ofrecer un filtro que deje sólo las pólizas con documentos pendientes.
+
+#### Scenario: Póliza anterior sin documentos
+- **WHEN** se abre una póliza de Autos/Vehículos registrada antes de esta funcionalidad y sin archivos
+- **THEN** el detalle muestra «Documentos pendientes» con Póliza, Tarjeta de propiedad y Cédula
+
+#### Scenario: Marca y filtro en el listado
+- **WHEN** se filtra el listado de pólizas por «Documentos pendientes»
+- **THEN** sólo aparecen pólizas con documentos pendientes, cada una con su marca
+
+#### Scenario: Cargar el documento que faltaba
+- **WHEN** se carga en la pestaña Archivos un documento del tipo que faltaba
+- **THEN** ese documento deja de figurar como pendiente
+
+### Requirement: Tipo de documento al importar archivos del sistema anterior
+La importación de archivos de pólizas SHALL deducir el tipo por el nombre del archivo: Póliza si
+el nombre sin extensión es el número de la póliza, Tarjeta de propiedad si contiene «tarjeta» o
+«propiedad», Cédula si contiene «cedula» (sin distinguir mayúsculas ni acentos) y Otro en los
+demás casos. Al volver a correr, un archivo ya adjunto (misma huella SHA-256) cuyo tipo esté vacío
+SHALL recibir el tipo deducido, sin duplicarse.
+
+#### Scenario: Tipos deducidos al importar
+- **WHEN** se importan para una póliza los archivos `<número>.pdf`, `tarjeta_propiedad.pdf` y `cedula.pdf`
+- **THEN** quedan con los tipos Póliza, Tarjeta de propiedad y Cédula
+
+#### Scenario: Reimportar completa los tipos vacíos
+- **WHEN** se vuelve a importar un lote cuyos archivos ya estaban adjuntos sin tipo
+- **THEN** los archivos reciben su tipo y no se crea ningún archivo nuevo

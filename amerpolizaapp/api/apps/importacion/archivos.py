@@ -10,11 +10,14 @@ El `id` es el mismo que trae la primera columna de los Excel, así que se cruza 
 
 - Cada archivo pasa por las mismas validaciones que una carga desde la app (`apps.core.adjuntos`:
   formato, firma del contenido y tamaño) y deja el evento en la actividad del cliente o la póliza.
-- Es idempotente: si el destino ya tiene un archivo vigente con la misma huella SHA-256, se omite.
+- Es idempotente: si el destino ya tiene un archivo vigente con la misma huella SHA-256, se omite;
+  si ese archivo es de una póliza y no tiene tipo, al aplicar se le completa (HU-032 D8).
 - El exportador antepone una `b` a todos los nombres (`bRUT_1.pdf`). Si **todos** los archivos del
   lote empiezan por `b`, se quita esa letra; si alguno no, los nombres se dejan como vienen.
 - En el cliente se deduce el tipo de documento por el nombre (cédula, RUT, cámara de comercio,
   autorización de datos; lo demás queda como «Otro»).
+- En la póliza también (HU-032 D8): el nombre sin extensión igual al número de la póliza es la
+  Póliza; «tarjeta» o «propiedad», la Tarjeta de propiedad; «cedula», la Cédula; lo demás, «Otro».
 - Sin `aplicar` sólo valida y cruza (no guarda archivos ni registros).
 """
 
@@ -32,6 +35,7 @@ from django.db import transaction
 
 from apps.clientes.models import ArchivoCliente, Cliente
 from apps.core import adjuntos
+from apps.core.busqueda import normalizar
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.polizas.models import ArchivoPoliza, Poliza
@@ -52,12 +56,19 @@ PALABRAS_TIPO = [
     ("rut", TIPOS_CLIENTE.RUT),
     ("cedula", TIPOS_CLIENTE.CEDULA),
 ]
+TIPOS_POLIZA = ArchivoPoliza.TipoDocumento
+PALABRAS_TIPO_POLIZA = [
+    ("tarjeta", TIPOS_POLIZA.TARJETA_PROPIEDAD),
+    ("propiedad", TIPOS_POLIZA.TARJETA_PROPIEDAD),
+    ("cedula", TIPOS_POLIZA.CEDULA),
+]
 
 
 class ResultadoArchivo:
     ADJUNTADO = "adjuntado"
     VALIDO = "válido (simulación)"
     YA_EXISTE = "ya estaba adjunto"
+    TIPO_COMPLETADO = "tipo de documento completado"
     SIN_DESTINO = "sin destino"
     INVALIDO = "archivo rechazado"
 
@@ -136,6 +147,23 @@ def tipo_documento_cliente(nombre: str) -> str:
     return TIPOS_CLIENTE.OTRO
 
 
+def _compacto(texto: str) -> str:
+    """Sin mayúsculas, acentos ni separadores: «AUT 4451-08» → «aut445108»."""
+    return re.sub(r"[^a-z0-9]", "", normalizar(texto))
+
+
+def tipo_documento_poliza(nombre: str, numero: str = "") -> str:
+    """HU-032 D8: el tipo del archivo de una póliza deducido por su nombre."""
+    raiz = Path(nombre).stem
+    if numero and _compacto(raiz) and _compacto(raiz) == _compacto(numero):
+        return TIPOS_POLIZA.POLIZA
+    base = _sin_tildes(raiz)
+    for palabra, tipo in PALABRAS_TIPO_POLIZA:
+        if palabra in base:
+            return tipo
+    return TIPOS_POLIZA.OTRO
+
+
 def _destino(entrada: _Entrada) -> Cliente | Poliza | None:
     registro = RegistroImportado.objects.filter(
         fuente=FUENTES[entrada.destino], identificador=entrada.id_origen
@@ -150,12 +178,17 @@ def _adjuntar(usuario, objeto, archivo: SimpleUploadedFile, nombre: str) -> None
     if isinstance(objeto, Cliente):
         registro = ArchivoCliente(cliente=objeto, tipo_documento=tipo_documento_cliente(nombre))
     else:
-        registro = ArchivoPoliza(poliza=objeto)
+        registro = ArchivoPoliza(
+            poliza=objeto, tipo_documento=tipo_documento_poliza(nombre, objeto.numero)
+        )
     adjuntos.preparar(registro, archivo)
     guardar(registro, usuario)
-    datos = {"tipo": "archivo", "archivo_id": registro.pk, "nombre": registro.nombre}
-    if isinstance(registro, ArchivoCliente):
-        datos["tipo_documento"] = registro.tipo_documento
+    datos = {
+        "tipo": "archivo",
+        "archivo_id": registro.pk,
+        "nombre": registro.nombre,
+        "tipo_documento": registro.tipo_documento,
+    }
     registrar_evento(
         usuario,
         Bitacora.Accion.CREAR,
@@ -189,8 +222,17 @@ def importar(origen: Path, usuario, *, aplicar: bool = False) -> Resumen:
             fila.detalle = "; ".join(error.message_dict.get("archivo", error.messages))
             continue
         huella = hashlib.sha256(e.contenido).hexdigest()
-        if objeto.archivos.filter(eliminado=False, sha256=huella).exists():
+        existentes = objeto.archivos.filter(eliminado=False, sha256=huella)
+        if existentes.exists():
             fila.resultado = ResultadoArchivo.YA_EXISTE
+            if isinstance(objeto, Poliza) and existentes.filter(tipo_documento="").exists():
+                tipo = tipo_documento_poliza(nombre, objeto.numero)
+                fila.detalle = (
+                    f"sin tipo: se completa como {ArchivoPoliza.TipoDocumento(tipo).label}"
+                )
+                if aplicar:
+                    existentes.filter(tipo_documento="").update(tipo_documento=tipo)
+                    fila.resultado = ResultadoArchivo.TIPO_COMPLETADO
             continue
         if not aplicar:
             fila.resultado = ResultadoArchivo.VALIDO

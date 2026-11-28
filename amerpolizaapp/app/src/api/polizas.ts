@@ -1,6 +1,7 @@
 /** Llamadas de pólizas (HU-012) y utilidades de presentación. */
 
 import { pedir } from './client';
+import type { DocumentoPoliza } from './documentos';
 
 /** Chip de estado del listado (`?estado=`). `todas` no viaja al API. */
 export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'nueva';
@@ -36,6 +37,8 @@ export type PolizaFila = {
   nueva: boolean;
   renovacion: boolean;
   asesor: string | null;
+  /** HU-032: documentos obligatorios de su línea que le faltan. */
+  documentos_pendientes: DocumentoPoliza[];
 };
 
 export type ConteosPolizas = Record<ChipPoliza, number>;
@@ -62,8 +65,12 @@ export type FiltrosPolizas = {
   estado?: ChipPoliza;
   aseguradora?: number | null;
   ramo?: number | null;
+  /** HU-032: sólo las pólizas con documentos pendientes. */
+  documentos?: FiltroDocumentos | null;
   pagina?: number;
 };
+
+export type FiltroDocumentos = 'pendientes';
 
 export function listarPolizas(
   filtros: FiltrosPolizas = {},
@@ -76,6 +83,7 @@ export function listarPolizas(
       estado: filtros.estado && filtros.estado !== 'todas' ? filtros.estado : undefined,
       aseguradora: filtros.aseguradora ?? undefined,
       ramo: filtros.ramo ?? undefined,
+      documentos: filtros.documentos ?? undefined,
       pagina: filtros.pagina,
     },
     signal,
@@ -90,6 +98,7 @@ export type EstadoListado = {
   estado: ChipPoliza;
   aseguradora: number | null;
   ramo: number | null;
+  documentos: FiltroDocumentos | null;
   vista: Vista;
   pagina: number;
 };
@@ -102,13 +111,14 @@ function entero(valor: string | null): number | null {
   return n > 0 ? n : null;
 }
 
-/** Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&vista=&pagina=`. */
+/** Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&documentos=&vista=&pagina=`. */
 export function leerListado(params: URLSearchParams): EstadoListado {
   const estado = params.get('estado') as ChipPoliza | null;
   return {
     estado: estado !== null && CHIPS.includes(estado) ? estado : 'todas',
     aseguradora: entero(params.get('aseguradora')),
     ramo: entero(params.get('ramo')),
+    documentos: params.get('documentos') === 'pendientes' ? 'pendientes' : null,
     vista: params.get('vista') === 'tarjetas' ? 'tarjetas' : 'tabla',
     pagina: entero(params.get('pagina')) ?? 1,
   };
@@ -120,6 +130,7 @@ export function escribirListado(estado: EstadoListado): URLSearchParams {
   if (estado.estado !== 'todas') params.set('estado', estado.estado);
   if (estado.aseguradora !== null) params.set('aseguradora', String(estado.aseguradora));
   if (estado.ramo !== null) params.set('ramo', String(estado.ramo));
+  if (estado.documentos !== null) params.set('documentos', estado.documentos);
   if (estado.vista !== 'tabla') params.set('vista', estado.vista);
   if (estado.pagina > 1) params.set('pagina', String(estado.pagina));
   return params;
@@ -252,6 +263,8 @@ export type PolizaDetalle = PolizaFila & {
   /** HU-016 RN-2: cadena de renovaciones. */
   poliza_origen: { id: number; numero: string } | null;
   renovaciones: { id: number; numero: string }[];
+  /** HU-032 D6: los que exige su línea y los que le faltan. */
+  documentos: { exigidos: DocumentoPoliza[]; pendientes: DocumentoPoliza[] };
 };
 
 export type EventoPoliza = {

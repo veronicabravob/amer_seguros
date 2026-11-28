@@ -4,19 +4,25 @@
 paso en la pantalla no sustituye a ésta. La liquidación sale de HU-015
 (`services.calcular_liquidacion`) y el alta pasa por `services.registrar_alta` (HU-012 D6), que
 deja el evento y convierte al Prospecto en Cliente.
+
+HU-032: si la línea del ramo exige documentos, la emisión los recibe en `documentos`
+(`{tipo: archivo}`), los valida antes de escribir y los adjunta dentro de la misma transacción;
+si algo falla no quedan ni la póliza ni archivos en disco (`adjuntos.atomico`, design D3).
 """
 
 from datetime import date
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.core.files.uploadedfile import UploadedFile
 
 from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
 from apps.clientes.models import Cliente
 from apps.comisiones import services as comisiones
 from apps.comisiones import vendedores
+from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 
+from . import documentos as docs
 from . import services
 from .models import (
     MENSAJE_NUMERO_DUPLICADO,
@@ -146,13 +152,23 @@ def expedicion_por_defecto(inicio: date, hoy: date) -> date:
 # --- emisión (CA-7) -------------------------------------------------------------------------
 
 
-@transaction.atomic
-def crear_poliza(usuario, datos: dict, request=None, origen: Poliza | None = None) -> Poliza:
+@adjuntos.atomico()
+def crear_poliza(
+    usuario,
+    datos: dict,
+    request=None,
+    origen: Poliza | None = None,
+    documentos: dict[str, UploadedFile | None] | None = None,
+) -> Poliza:
     """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario.
 
     Con `origen` es una renovación (HU-016 D6): queda marcada y enlazada, y el borrador de la
     emisión nueva no se toca. Quién puede renovar y si se puede lo decide `renovacion`.
+
+    HU-032: `documentos` (`{tipo: archivo}`) son los obligatorios de la línea; sin ellos → 422
+    en `documento_<tipo>`. En una renovación cuentan la tarjeta y la cédula de `origen`.
     """
+    documentos = {tipo: archivo for tipo, archivo in (documentos or {}).items() if archivo}
     faltantes = campos_faltantes(datos)
     if faltantes:
         raise ValidationError(faltantes)
@@ -204,7 +220,10 @@ def crear_poliza(usuario, datos: dict, request=None, origen: Poliza | None = Non
     comisiones.congelar(poliza)
     # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
+    # HU-032: los documentos se validan todos antes de escribir la póliza o un archivo.
+    requisitos = docs.verificar(ramo, cliente, documentos, origen)
     services.registrar_alta(usuario, poliza)
+    docs.adjuntar(usuario, poliza, documentos, requisitos, origen)
     if origen is None:
         BorradorPoliza.objects.filter(usuario=usuario).delete()
     return poliza

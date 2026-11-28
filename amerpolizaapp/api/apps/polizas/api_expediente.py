@@ -4,7 +4,7 @@ Consultar exige `polizas.ver` (todo perfil ve todas las sedes); registrar exige 
 acción y, sobre la póliza concreta, lo que decida cada servicio (p. ej. `exigir_edicion`).
 """
 
-from ninja import File, Router, Status
+from ninja import File, Form, Router, Status
 from ninja.files import UploadedFile
 
 from apps.core import adjuntos
@@ -82,9 +82,19 @@ def listar_archivos(request, poliza_id: int):
     summary="Cargar un archivo (HU-028, multipart)",
 )
 @requiere_permiso("polizas.editar")
-def cargar_archivo(request, poliza_id: int, archivo: UploadedFile | None = File(None)):
-    """PDF, JPG o PNG de hasta 10 MB, validado por contenido → 201; si no, 422 en `archivo`."""
-    return Status(201, archivos.subir(request.auth, poliza_id, archivo, request))
+def cargar_archivo(
+    request,
+    poliza_id: int,
+    archivo: UploadedFile | None = File(None),
+    tipo_documento: str | None = Form(None),
+):
+    """PDF, JPG o PNG de hasta 10 MB, validado por contenido → 201; si no, 422 en `archivo`.
+
+    `tipo_documento` (opcional, HU-032): `poliza`, `tarjeta_propiedad`, `cedula` u `otro`; otro
+    valor → 422 en `tipo_documento`.
+    """
+    registro = archivos.subir(request.auth, poliza_id, archivo, request, tipo_documento)
+    return Status(201, registro)
 
 
 @archivos_router.get(
