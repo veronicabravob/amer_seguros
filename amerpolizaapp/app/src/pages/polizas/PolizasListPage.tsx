@@ -324,7 +324,7 @@ export default function PolizasListPage() {
         <>
           {filtros.vista === 'tabla' ? (
             <div className="card tblwrap">
-              <table className="tbl">
+              <table className="tbl tbl-pol">
                 <thead>
                   <tr>
                     <th style={{ width: 38 }}>
@@ -366,7 +366,7 @@ export default function PolizasListPage() {
                         />
                       </td>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div className="pnum-row">
                           <span className="pnum mono" data-testid="poliza-numero">{p.numero}</span>
                           {p.nueva && <span className="tag-new" data-testid="poliza-tag-nueva">NUEVA</span>}
                           {p.renovacion && <span className="tag-ren" data-testid="poliza-tag-renov">RENOV</span>}

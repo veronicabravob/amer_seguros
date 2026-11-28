@@ -371,3 +371,11 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .fempty .upz-ic{background:var(--bg);color:var(--mut)}
 .actbtn.del:hover{background:var(--red-t);color:var(--red);border-color:var(--red-t)}
 @media (max-width:720px){.upz{flex-wrap:wrap}.upz-acc{width:100%}.upz-acc .sel{flex:1}.fnm-t{max-width:180px}}
+/* Listado de pólizas: la tabla y los filtros caben sin barra horizontal en pantallas de portátil. */
+.selctl{flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.selctl .sel{max-width:210px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.pnum-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
+.tbl-pol thead th,.tbl-pol tbody td{padding-left:10px;padding-right:10px}
+.tbl-pol thead th:first-child,.tbl-pol tbody td:first-child{padding-left:16px}
+.tbl-pol .money{white-space:nowrap}
+.tbl-pol .pnum{white-space:nowrap}
