@@ -273,9 +273,14 @@ def beneficiario_aplica(ramo) -> bool:
 def contadores(poliza: Poliza) -> dict:
     """RN-3: registros reales de las pestañas del expediente (E9).
 
-    Archivos (HU-028) y siniestros (HU-030) siguen en 0 hasta que cada HU cambie su línea.
+    Siniestros (HU-030) sigue en 0 hasta que su HU cambie la línea. Los archivos eliminados
+    (lógicamente) no cuentan.
     """
-    return {"anexos": poliza.anexos.count(), "archivos": 0, "siniestros": 0}
+    return {
+        "anexos": poliza.anexos.count(),
+        "archivos": poliza.archivos.filter(eliminado=False).count(),
+        "siniestros": 0,
+    }
 
 
 def _propietario(poliza: Poliza) -> int:

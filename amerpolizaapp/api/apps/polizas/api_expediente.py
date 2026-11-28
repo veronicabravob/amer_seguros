@@ -4,15 +4,19 @@ Consultar exige `polizas.ver` (todo perfil ve todas las sedes); registrar exige 
 acción y, sobre la póliza concreta, lo que decida cada servicio (p. ej. `exigir_edicion`).
 """
 
-from ninja import Router, Status
+from django.http import FileResponse
+from ninja import File, Router, Status
+from ninja.files import UploadedFile
 
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import anexos
-from .schemas_expediente import AnexoIn, AnexoOut
+from . import anexos, archivos
+from .schemas_expediente import AnexoIn, AnexoOut, ArchivoOut
 
 router = Router(tags=["expediente de la póliza"])
+# Rutas por id de registro del expediente, montadas en `/api/archivos` (y siguientes HU).
+archivos_router = Router(tags=["expediente de la póliza"])
 
 ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut}
 ERRORES_ESCRITURA = {**ERRORES_LECTURA, 409: ErrorOut}
@@ -42,3 +46,57 @@ def registrar_anexo(request, poliza_id: int, data: AnexoIn):
     """Póliza no vigente → 409 `poliza_no_vigente`; motivo o fecha no válidos → 422."""
     anexo = anexos.registrar(request.auth, poliza_id, data.dict(), request)
     return Status(201, anexo)
+
+
+# --- HU-028: archivos -----------------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/archivos",
+    response={200: list[ArchivoOut], **ERRORES_LECTURA},
+    summary="Archivos de la póliza (HU-028)",
+)
+@requiere_permiso("polizas.ver")
+def listar_archivos(request, poliza_id: int):
+    """Los no eliminados, del más reciente al más antiguo."""
+    return archivos.listar(request.auth, poliza_id)
+
+
+@router.post(
+    "/{poliza_id}/archivos",
+    response={201: ArchivoOut, **ERRORES_ESCRITURA},
+    summary="Cargar un archivo (HU-028, multipart)",
+)
+@requiere_permiso("polizas.editar")
+def cargar_archivo(request, poliza_id: int, archivo: UploadedFile | None = File(None)):
+    """PDF, JPG o PNG de hasta 10 MB, validado por contenido → 201; si no, 422 en `archivo`."""
+    return Status(201, archivos.subir(request.auth, poliza_id, archivo, request))
+
+
+@archivos_router.get(
+    "/{archivo_id}/descarga",
+    response={200: None, **ERRORES_LECTURA},
+    summary="Descargar el archivo original (HU-028)",
+)
+@requiere_permiso("polizas.ver")
+def descargar_archivo(request, archivo_id: int):
+    """El documento tal cual se cargó, como adjunto con su nombre original. Eliminado → 404."""
+    registro = archivos.para_descargar(request.auth, archivo_id)
+    return FileResponse(
+        registro.archivo.open("rb"),
+        as_attachment=True,
+        filename=registro.nombre,
+        content_type=registro.tipo_contenido,
+    )
+
+
+@archivos_router.delete(
+    "/{archivo_id}",
+    response={204: None, **ERRORES_LECTURA},
+    summary="Eliminar un archivo (HU-028, lógico)",
+)
+@requiere_permiso("polizas.editar")
+def eliminar_archivo(request, archivo_id: int):
+    """Deja de listarse pero se conserva para auditoría (RN-3)."""
+    archivos.eliminar(request.auth, archivo_id, request)
+    return Status(204, None)

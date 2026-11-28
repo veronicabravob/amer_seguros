@@ -57,3 +57,25 @@ class AnexoOut(Schema):
     @staticmethod
     def resolve_creado_por(obj) -> str | None:
         return obj.creado_por.nombre if obj.creado_por_id else None
+
+
+# --- HU-028: archivos -----------------------------------------------------------------------
+
+
+class ArchivoOut(Schema):
+    """Sin la ruta interna ni la huella: el contenido sólo sale por la descarga autenticada."""
+
+    id: int
+    nombre: str
+    tamano: int = Field(..., description="Bytes")
+    tipo_contenido: str
+    subido_por: str | None
+    subido_en: datetime
+
+    @staticmethod
+    def resolve_subido_por(obj) -> str | None:
+        return obj.creado_por.nombre if obj.creado_por_id else None
+
+    @staticmethod
+    def resolve_subido_en(obj) -> datetime:
+        return obj.creado_en

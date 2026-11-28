@@ -397,3 +397,43 @@ class Anexo(ModeloAuditable):
     @property
     def cambia_valores(self) -> bool:
         return bool(self.liquidacion_nueva)
+
+
+def ruta_archivo(instancia, nombre: str) -> str:
+    """HU-028 D1: `polizas/<id de la póliza>/<nombre interno aleatorio>`."""
+    return f"polizas/{instancia.poliza_id}/{nombre}"
+
+
+class ArchivoPoliza(ModeloAuditable):
+    """Soporte del expediente de la póliza (HU-028, design D2).
+
+    El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
+    se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="archivos"
+    )
+    archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
+    nombre = models.CharField("nombre original", max_length=255)
+    tamano = models.PositiveIntegerField("tamaño en bytes")
+    tipo_contenido = models.CharField("tipo de contenido", max_length=60)
+    sha256 = models.CharField("huella SHA-256", max_length=64)
+    eliminado = models.BooleanField("eliminado", default=False, db_index=True)
+    eliminado_en = models.DateTimeField("eliminado en", null=True, blank=True)
+    eliminado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="eliminado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archivos_poliza_eliminados",
+    )
+
+    class Meta:
+        verbose_name = "archivo de póliza"
+        verbose_name_plural = "archivos de póliza"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return self.nombre

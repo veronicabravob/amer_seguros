@@ -9,6 +9,9 @@ from .base import BASE_DIR, DATABASES, SECRET_KEY
 # Las pruebas E2E usan su propia base para no pisar la de desarrollo.
 if os.environ.get("AMER_DB"):
     DATABASES["default"]["NAME"] = BASE_DIR / f"db.{os.environ['AMER_DB']}.sqlite3"
+    # Y su propia carpeta de archivos (HU-028), también ignorada por Git.
+    if not os.environ.get("AMER_MEDIA_ROOT"):
+        MEDIA_ROOT = BASE_DIR / f"media-{os.environ['AMER_DB']}"
 
 # Las pruebas E2E acortan la ventana de RN-2 para poder comprobar que el bloqueo vence sin
 # esperar 15 minutos reales. El valor real vive en base.py y lo fijan las pruebas unitarias;
