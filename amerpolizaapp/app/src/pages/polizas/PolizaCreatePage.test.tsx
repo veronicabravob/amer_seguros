@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as aseguradoras from '../../api/aseguradoras';
 import { ApiError } from '../../api/client';
 import * as clientes from '../../api/clientes';
+import * as documentos from '../../api/documentos';
 import * as emision from '../../api/emision';
 import * as polizas from '../../api/polizas';
 import * as ramos from '../../api/ramos';
@@ -24,6 +25,10 @@ vi.mock('../../api/emision', async (importOriginal) => ({
   validarNumero: vi.fn(),
   obtenerRenovacion: vi.fn(),
   renovarPoliza: vi.fn(),
+}));
+vi.mock('../../api/documentos', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/documentos')>()),
+  documentosRequeridos: vi.fn(),
 }));
 vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
@@ -132,6 +137,8 @@ beforeEach(() => {
     resultados: [CLIENTE, { ...CLIENTE, id: 5, nombre: 'Andina Inactiva', estado: 'Inactivo' }],
   } as unknown as clientes.PaginaClientes);
   vi.mocked(clientes.obtenerCliente).mockReset().mockResolvedValue(CLIENTE as unknown as clientes.ClienteFicha);
+  // HU-032: por omisión la línea del ramo no exige documentos.
+  vi.mocked(documentos.documentosRequeridos).mockReset().mockResolvedValue([]);
 });
 
 const paso = () => screen.getByTestId('paso-actual');
@@ -469,7 +476,7 @@ describe('api/emision', () => {
     await real.descartarBorrador();
     const rutas = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit).method} ${url}`);
     expect(rutas).toEqual([
-      'POST /api/polizas',
+      'POST /api/polizas/con-documentos',
       'GET /api/polizas/validar-numero?num=A+1&aseguradora=3',
       'GET /api/polizas/vendedores',
       'GET /api/polizas/borrador',
@@ -579,5 +586,204 @@ describe('HU-016 · asistente en modo renovación', () => {
       datos: { ...PROPUESTA.datos, numero_asegurados: 12, polizas_a_agrupar: 3, valor_asegurado: '40000000.00' },
     });
     expect(f).toMatchObject({ numero: '', numero_asegurados: '12', polizas_a_agrupar: '3', valor_asegurado: '40000000' });
+  });
+});
+
+
+describe('HU-032 · documentos obligatorios en el paso 4', () => {
+  const TRES: documentos.DocumentoRequerido[] = [
+    { tipo: 'poliza', etiqueta: 'Póliza', origen: 'cargar' },
+    { tipo: 'tarjeta_propiedad', etiqueta: 'Tarjeta de propiedad', origen: 'cargar' },
+    { tipo: 'cedula', etiqueta: 'Cédula', origen: 'cargar' },
+  ];
+  const pdf = (nombre: string) => new File(['%PDF-1.4'], nombre, { type: 'application/pdf' });
+
+  async function hastaElPasoCuatro(usuario: ReturnType<typeof userEvent.setup>) {
+    montar();
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+  }
+
+  it('sin los documentos no guarda y marca cada uno', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue(TRES);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    expect(await screen.findByTestId('documentos-obligatorios')).toHaveTextContent('El ramo Autos/Vehículos exige');
+    expect(documentos.documentosRequeridos).toHaveBeenLastCalledWith(
+      { ramo: 10, cliente: 4, origen: null },
+      expect.anything(),
+    );
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-documento_poliza')).toHaveTextContent('Carga póliza: es obligatorio');
+    expect(screen.getByTestId('error-documento_tarjeta_propiedad')).toBeInTheDocument();
+    expect(screen.getByTestId('error-documento_cedula')).toBeInTheDocument();
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+  });
+
+  it('con los documentos emite y los envía con la póliza', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue(TRES);
+    vi.mocked(emision.emitirPoliza).mockResolvedValue({ id: 9 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+    await screen.findByTestId('documentos-obligatorios');
+
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('caratula.pdf'));
+    await usuario.upload(screen.getByTestId('documento-tarjeta_propiedad-archivo'), pdf('tarjeta.pdf'));
+    await usuario.upload(screen.getByTestId('documento-cedula-archivo'), pdf('cedula.pdf'));
+    expect(screen.getByTestId('documento-tarjeta_propiedad-nombre')).toHaveTextContent('tarjeta.pdf');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    const [, archivos] = vi.mocked(emision.emitirPoliza).mock.calls[0];
+    expect(Object.keys(archivos ?? {})).toEqual(['poliza', 'tarjeta_propiedad', 'cedula']);
+    expect(archivos?.cedula?.name).toBe('cedula.pdf');
+  });
+
+  it('un formato no permitido se rechaza al elegirlo y se puede quitar el archivo', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue(TRES);
+    const usuario = userEvent.setup({ applyAccept: false });
+    await hastaElPasoCuatro(usuario);
+    await screen.findByTestId('documentos-obligatorios');
+
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), new File(['MZ'], 'virus.exe'));
+    expect(screen.getByTestId('error-documento_poliza')).toHaveTextContent('Formato no permitido');
+    expect(screen.queryByTestId('documento-poliza-nombre')).toBeNull();
+
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('caratula.pdf'));
+    expect(screen.queryByTestId('error-documento_poliza')).toBeNull();
+    await usuario.click(screen.getByTestId('documento-poliza-quitar'));
+    expect(screen.queryByTestId('documento-poliza-nombre')).toBeNull();
+  });
+
+  it('la cédula de la ficha del cliente no se pide', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue([
+      TRES[0],
+      TRES[1],
+      { ...TRES[2], origen: 'cliente' },
+    ]);
+    vi.mocked(emision.emitirPoliza).mockResolvedValue({ id: 9 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    expect(await screen.findByTestId('documento-cedula-cumplido')).toHaveTextContent('Ya está en la ficha del cliente');
+    expect(screen.queryByTestId('documento-cedula-cargar')).toBeNull();
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('caratula.pdf'));
+    await usuario.upload(screen.getByTestId('documento-tarjeta_propiedad-archivo'), pdf('tarjeta.pdf'));
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    const [, archivos] = vi.mocked(emision.emitirPoliza).mock.calls[0];
+    expect(Object.keys(archivos ?? {})).toEqual(['poliza', 'tarjeta_propiedad']);
+  });
+
+  it('un 422 del API en un documento se muestra en su fila', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue([TRES[0]]);
+    vi.mocked(emision.emitirPoliza).mockRejectedValue(
+      new ApiError(422, {
+        codigo: 'entrada_invalida',
+        mensaje: 'El contenido del archivo no corresponde a un PDF válido',
+        campo: 'documento_poliza',
+      }),
+    );
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+    await screen.findByTestId('documentos-obligatorios');
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('caratula.pdf'));
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByTestId('error-documento_poliza')).toHaveTextContent('no corresponde a un PDF');
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+  });
+
+  it('si no se pudieron consultar los documentos no guarda', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockRejectedValue(new ApiError(500, { mensaje: 'Falla' }));
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    expect(await screen.findByTestId('documentos-error')).toHaveTextContent('Falla');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
+    expect(screen.getByTestId('poliza-error-general')).toHaveTextContent('Revisa los documentos obligatorios');
+  });
+
+  it('en la renovación la tarjeta y la cédula se toman de la póliza anterior', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue([
+      TRES[0],
+      { ...TRES[1], origen: 'poliza_anterior' },
+      { ...TRES[2], origen: 'poliza_anterior' },
+    ]);
+    vi.mocked(emision.obtenerRenovacion).mockReset().mockResolvedValue({
+      poliza_id: 7,
+      numero: 'AUT-2026',
+      disponible: true,
+      motivo: '',
+      datos: {
+        tipo: 'Individual',
+        cliente_id: 4,
+        cliente_nombre: 'Andina Construcciones SAS',
+        aseguradora_id: 1,
+        ramo_id: 10,
+        riesgo: 'Placa ABC-123',
+        tipo_colectivo: '',
+        numero_asegurados: null,
+        criterio_agrupacion: '',
+        polizas_a_agrupar: null,
+        fecha_inicio: '2026-12-11',
+        fecha_fin: '2027-12-11',
+        renovable: true,
+        prima_neta: '1000000.00',
+        valor_asegurado: '0.00',
+        vendedor_id: 2,
+      },
+    });
+    vi.mocked(emision.renovarPoliza).mockReset().mockResolvedValue({ id: 31 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    render(
+      <ConSesion usuario={usuarioDePrueba('Administrador')}>
+        <MemoryRouter initialEntries={['/polizas/7/renovar']}>
+          <Routes>
+            <Route path="/polizas/:id/renovar" element={<PolizaCreatePage />} />
+            <Route path="/polizas/:id" element={<div>detalle nuevo</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ConSesion>,
+    );
+    await screen.findByTestId('renovacion-origen');
+    await usuario.type(screen.getByTestId('campo-numero'), 'AUT-2027');
+    await usuario.click(screen.getByTestId('paso-4'));
+
+    expect(await screen.findByTestId('documento-tarjeta_propiedad-cumplido')).toHaveTextContent(
+      'Se toma de la póliza anterior',
+    );
+    expect(documentos.documentosRequeridos).toHaveBeenLastCalledWith(
+      { ramo: 10, cliente: 4, origen: 7 },
+      expect.anything(),
+    );
+    await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('poliza-2027.pdf'));
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('detalle nuevo')).toBeInTheDocument();
+    const [, , archivos] = vi.mocked(emision.renovarPoliza).mock.calls[0];
+    expect(Object.keys(archivos ?? {})).toEqual(['poliza']);
+  });
+
+  it('el multipart lleva los datos en JSON y cada archivo en documento_<tipo>', async () => {
+    const real = await vi.importActual<typeof import('../../api/emision')>('../../api/emision');
+    const formulario = real.formularioConDocumentos(
+      { ...real.formularioVacio(), numero: ' AUT-9 ' },
+      { poliza: pdf('caratula.pdf'), cedula: null },
+    );
+    expect(JSON.parse(formulario.get('datos') as string)).toMatchObject({ numero: 'AUT-9' });
+    expect((formulario.get('documento_poliza') as File).name).toBe('caratula.pdf');
+    expect(formulario.has('documento_cedula')).toBe(false);
   });
 });

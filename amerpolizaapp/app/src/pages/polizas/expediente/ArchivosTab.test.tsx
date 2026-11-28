@@ -19,6 +19,8 @@ const archivo = (extra: Partial<api.ArchivoPoliza> = {}): api.ArchivoPoliza => (
   nombre: 'poliza-firmada.pdf',
   tamano: 2048,
   tipo_contenido: 'application/pdf',
+  tipo_documento: null,
+  tipo_documento_texto: null,
   subido_por: 'Laura Gómez',
   subido_en: new Date().toISOString(),
   ...extra,
@@ -48,7 +50,7 @@ describe('HU-028 · archivos', () => {
     const elegido = pdf();
     await usuario.upload(screen.getByTestId('archivo-carga'), elegido);
 
-    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido));
+    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, ''));
     const fila = await screen.findByTestId('archivo-fila');
     expect(fila).toHaveTextContent('poliza-firmada.pdf');
     expect(screen.getByTestId('archivo-tamano')).toHaveTextContent('2 KB');
@@ -128,5 +130,24 @@ describe('ayudas de archivos', () => {
     expect(api.validarArchivo({ name: 'a.png', size: 0 })).toBe('El archivo está vacío');
     expect(api.validarArchivo({ name: 'a.jpg', size: api.TAMANO_MAXIMO_ARCHIVO + 1 })).toContain('10 MB');
     expect(api.validarArchivo({ name: 'a.exe', size: 10 })).toContain('PDF, JPG o PNG');
+  });
+});
+
+
+describe('HU-032 · tipo de documento en los archivos de la póliza', () => {
+  it('carga con el tipo elegido y lo muestra en la tabla', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarArchivos)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([archivo({ tipo_documento: 'tarjeta_propiedad', tipo_documento_texto: 'Tarjeta de propiedad' })]);
+    montar();
+    await screen.findByTestId('archivos-vacio');
+
+    await usuario.selectOptions(screen.getByTestId('archivo-tipo'), 'tarjeta_propiedad');
+    const elegido = pdf('tarjeta.pdf');
+    await usuario.upload(screen.getByTestId('archivo-carga'), elegido);
+
+    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, 'tarjeta_propiedad'));
+    expect(await screen.findByTestId('archivo-tipo-documento')).toHaveTextContent('Tarjeta de propiedad');
   });
 });

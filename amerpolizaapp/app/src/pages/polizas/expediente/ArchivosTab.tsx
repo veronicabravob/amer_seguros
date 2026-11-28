@@ -1,6 +1,10 @@
-/** HU-028 — pestaña "Archivos" del detalle de la póliza (tabla común en `ArchivosAdjuntos`). */
+/**
+ * HU-028 — pestaña "Archivos" del detalle de la póliza (tabla común en `ArchivosAdjuntos`).
+ * HU-032: con el tipo de documento (Póliza, Tarjeta de propiedad, Cédula u Otro).
+ */
 
 import ArchivosAdjuntos, { type FuenteAdjuntos } from '../../../components/archivos/ArchivosAdjuntos';
+import { TIPOS_DOCUMENTO_POLIZA } from '../../../api/documentos';
 import { eliminarArchivo, listarArchivos, subirArchivo, urlDescarga, type ArchivoPoliza } from '../../../api/expediente';
 
 type Props = {
@@ -15,7 +19,7 @@ export default function ArchivosTab({ polizaId, puedeEditar, alCambiar }: Props)
   const fuente: FuenteAdjuntos<ArchivoPoliza> = {
     clave: `poliza-${polizaId}`,
     listar: (signal) => listarArchivos(polizaId, signal),
-    subir: (archivo) => subirArchivo(polizaId, archivo),
+    subir: (archivo, tipoDocumento) => subirArchivo(polizaId, archivo, tipoDocumento),
     eliminar: (archivo) => eliminarArchivo(archivo.id),
     urlDescarga: (archivo) => urlDescarga(archivo.id),
   };
@@ -27,6 +31,7 @@ export default function ArchivosTab({ polizaId, puedeEditar, alCambiar }: Props)
       donde="la póliza"
       puedeEditar={puedeEditar}
       alCambiar={alCambiar}
+      tipos={TIPOS_DOCUMENTO_POLIZA}
     />
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { haceCuanto } from '../../api/clientes';
+import { listaLegible } from '../../api/documentos';
 import {
   actividadDePoliza,
   claseDeVigencia,
@@ -183,6 +184,31 @@ export default function PolizaDetailPage() {
         <p className="hint" id="poliza-no-renovable" data-testid="poliza-no-renovable" style={{ margin: '-6px 0 12px' }}>
           No se puede renovar: {d.renovar.motivo}
         </p>
+      )}
+
+      {/* HU-032 D6: no bloquea la póliza; sólo avisa qué falta para completar el expediente. */}
+      {d.documentos.pendientes.length > 0 && (
+        <div className="aviso-wn" role="status" data-testid="poliza-documentos-pendientes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+            <path d="M14 3v6h6M12 12v4M12 18.5v.5" />
+          </svg>
+          <span>
+            <b>Documentos pendientes:</b>{' '}
+            <span data-testid="poliza-documentos-pendientes-lista">{listaLegible(d.documentos.pendientes)}</span>
+          </span>
+          <div style={{ flex: 1 }} />
+          {tab !== 'archivos' && (
+            <button
+              className="btn btn-sm"
+              type="button"
+              onClick={() => setTab('archivos')}
+              data-testid="btn-ir-archivos"
+            >
+              {d.puede_editar ? 'Cargar en Archivos' : 'Ver archivos'}
+            </button>
+          )}
+        </div>
       )}
 
       <Tabs tabs={tabs} active={tab} onChange={setTab} />

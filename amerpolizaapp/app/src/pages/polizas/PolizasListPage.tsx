@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { paginasVisibles } from '../../api/clientes';
+import { listaLegible } from '../../api/documentos';
 import {
   claseDeVigencia,
   colorDeVigencia,
@@ -77,11 +78,12 @@ export default function PolizasListPage() {
           estado: filtros.estado,
           aseguradora: filtros.aseguradora,
           ramo: filtros.ramo,
+          documentos: filtros.documentos,
           pagina: filtros.pagina,
         },
         signal,
       ),
-    [search, filtros.estado, filtros.aseguradora, filtros.ramo, filtros.pagina],
+    [search, filtros.estado, filtros.aseguradora, filtros.ramo, filtros.documentos, filtros.pagina],
   );
 
   const filas = datos?.resultados ?? [];
@@ -120,7 +122,8 @@ export default function PolizasListPage() {
   const totalAgencia = datos?.total_agencia ?? 0;
   const paginas = datos?.paginas ?? 1;
   const paginaActual = datos?.pagina ?? 1;
-  const hayFiltros = filtros.estado !== 'todas' || filtros.aseguradora !== null || filtros.ramo !== null;
+  const hayFiltros =
+    filtros.estado !== 'todas' || filtros.aseguradora !== null || filtros.ramo !== null || filtros.documentos !== null;
 
   const statusChips = CHIPS.map((c) => ({
     key: c.key,
@@ -142,7 +145,7 @@ export default function PolizasListPage() {
     seleccion.marcarPagina(checked);
   }
   function limpiarFiltros() {
-    cambiarFiltro({ estado: 'todas', aseguradora: null, ramo: null });
+    cambiarFiltro({ estado: 'todas', aseguradora: null, ramo: null, documentos: null });
   }
   const numeroDe = (id: number) => filas.find((p) => p.id === id)?.numero;
 
@@ -198,6 +201,17 @@ export default function PolizasListPage() {
             {(datos?.ramos ?? []).map((r) => (
               <option key={r.id} value={r.id}>{r.nombre}</option>
             ))}
+          </select>
+          {/* HU-032 D6: pólizas a las que les falta un documento obligatorio de su línea. */}
+          <select
+            className="sel"
+            aria-label="Filtrar por documentos"
+            data-testid="poliza-filtro-documentos"
+            value={filtros.documentos ?? ''}
+            onChange={(e) => cambiarFiltro({ documentos: e.target.value === 'pendientes' ? 'pendientes' : null })}
+          >
+            <option value="">Todos los documentos</option>
+            <option value="pendientes">Documentos pendientes</option>
           </select>
           <button
             className="btn"
@@ -356,6 +370,7 @@ export default function PolizasListPage() {
                           <span className="pnum mono" data-testid="poliza-numero">{p.numero}</span>
                           {p.nueva && <span className="tag-new" data-testid="poliza-tag-nueva">NUEVA</span>}
                           {p.renovacion && <span className="tag-ren" data-testid="poliza-tag-renov">RENOV</span>}
+                          <EtiquetaDocumentos poliza={p} />
                         </div>
                         <div className="cli-doc">{p.riesgo}</div>
                       </td>
@@ -412,7 +427,10 @@ export default function PolizasListPage() {
                 <div className="card pcard" key={p.id} onClick={() => abrir(p)} data-testid="poliza-tarjeta">
                   <div className="pcard-hd">
                     <div>
-                      <div className="pcard-num mono" data-testid="poliza-numero">{p.numero}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div className="pcard-num mono" data-testid="poliza-numero">{p.numero}</div>
+                        <EtiquetaDocumentos poliza={p} />
+                      </div>
                       <div className="pcard-cli" data-testid="poliza-cliente">{p.cliente}</div>
                     </div>
                     <span className={`badge ${claseDeVigencia(p.estado_vigencia)}`} data-testid="poliza-estado">
@@ -513,6 +531,7 @@ export default function PolizasListPage() {
             estado: filtros.estado === 'todas' ? undefined : filtros.estado,
             aseguradora: filtros.aseguradora,
             ramo: filtros.ramo,
+            documentos: filtros.documentos,
           }}
           onCerrar={() => setExportando(null)}
         />
@@ -526,5 +545,17 @@ export default function PolizasListPage() {
         />
       )}
     </>
+  );
+}
+
+/** HU-032 D6: marca de la fila cuando a la póliza le faltan documentos obligatorios. */
+function EtiquetaDocumentos({ poliza }: { poliza: PolizaFila }) {
+  const pendientes = poliza.documentos_pendientes ?? [];
+  if (pendientes.length === 0) return null;
+  const texto = `Documentos pendientes: ${listaLegible(pendientes)}`;
+  return (
+    <span className="tag-doc" title={texto} aria-label={texto} data-testid="poliza-tag-documentos">
+      DOCS
+    </span>
   );
 }

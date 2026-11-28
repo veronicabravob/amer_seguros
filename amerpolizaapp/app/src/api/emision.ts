@@ -1,6 +1,7 @@
 /** Emisión de pólizas desde el asistente (HU-014): tipos, llamadas y validación por paso. */
 
 import { pedir } from './client';
+import { campoDocumento, type DocumentoExigible } from './documentos';
 import type { PolizaDetalle } from './polizas';
 
 export type TipoPoliza = 'Individual' | 'Colectiva' | 'Agrupadora';
@@ -170,8 +171,28 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
   };
 }
 
-export function emitirPoliza(f: FormularioPoliza): Promise<PolizaDetalle> {
-  return pedir<PolizaDetalle>('/polizas', { metodo: 'POST', cuerpo: cuerpoDeEmision(f) });
+/** HU-032: los archivos de los documentos obligatorios elegidos en el paso 4. */
+export type ArchivosDocumentos = Partial<Record<DocumentoExigible, File | null>>;
+
+/**
+ * HU-032 D3: el multipart de la emisión con documentos: `datos` lleva el mismo JSON de
+ * `POST /api/polizas` y cada archivo va en `documento_<tipo>`.
+ */
+export function formularioConDocumentos(f: FormularioPoliza, archivos: ArchivosDocumentos): FormData {
+  const formulario = new FormData();
+  formulario.append('datos', JSON.stringify(cuerpoDeEmision(f)));
+  for (const [tipo, archivo] of Object.entries(archivos) as [DocumentoExigible, File | null][]) {
+    if (archivo) formulario.append(campoDocumento(tipo), archivo);
+  }
+  return formulario;
+}
+
+/** `POST /api/polizas/con-documentos`: la emisión siempre viaja con sus documentos (D3). */
+export function emitirPoliza(f: FormularioPoliza, archivos: ArchivosDocumentos = {}): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>('/polizas/con-documentos', {
+    metodo: 'POST',
+    cuerpo: formularioConDocumentos(f, archivos),
+  });
 }
 
 export function validarNumero(
@@ -283,7 +304,14 @@ export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza
   };
 }
 
-/** `POST /api/polizas/{id}/renovar` con el mismo cuerpo de la emisión (D6). */
-export function renovarPoliza(id: number, f: FormularioPoliza): Promise<PolizaDetalle> {
-  return pedir<PolizaDetalle>(`/polizas/${id}/renovar`, { metodo: 'POST', cuerpo: cuerpoDeEmision(f) });
+/** `POST /api/polizas/{id}/renovar/con-documentos`: el mismo cuerpo de la emisión (D6, HU-032). */
+export function renovarPoliza(
+  id: number,
+  f: FormularioPoliza,
+  archivos: ArchivosDocumentos = {},
+): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/renovar/con-documentos`, {
+    metodo: 'POST',
+    cuerpo: formularioConDocumentos(f, archivos),
+  });
 }
