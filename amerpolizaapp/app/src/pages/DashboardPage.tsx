@@ -1,9 +1,16 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { policies, productionRaw } from '../data/mockData';
-import { fmt, millones, productionChart, ramosCartera, variacionClase, variacionTexto } from '../data/helpers';
+import { alturaBarra, fmt, millones, pesos, variacionClase, variacionTexto } from '../data/helpers';
 import { usePuede } from '../components/auth/permisos';
-import { destinoDeAccion, obtenerAtencion, obtenerKpis, rutaVerTodo, type Kpis } from '../api/tablero';
+import {
+  destinoDeAccion,
+  obtenerAtencion,
+  obtenerCarteraRamo,
+  obtenerKpis,
+  obtenerProduccion,
+  rutaVerTodo,
+  type Kpis,
+} from '../api/tablero';
 import { useConsulta } from '../api/useConsulta';
 
 type TarjetaKpi = {
@@ -183,10 +190,116 @@ function Bandeja() {
   );
 }
 
+function ErrorBloque({ mensaje, recargar, testid }: { mensaje: string; recargar: () => void; testid: string }) {
+  return (
+    <div className="empty" data-testid={testid}>
+      No se pudo cargar: {mensaje}
+      <div style={{ marginTop: 12 }}>
+        <button className="btn btn-sm" type="button" onClick={recargar}>
+          Reintentar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** HU-023 CA-1/CA-4/CA-5: pólizas nuevas de los últimos seis meses, con el diseño del prototipo. */
+function Produccion() {
+  const { datos, error, recargar } = useConsulta((signal) => obtenerProduccion(6, signal), []);
+  const mayor = Math.max(0, ...(datos?.serie.map((m) => m.nuevas) ?? []));
+  const variacion = datos?.variacion ?? null;
+  const texto = variacionTexto(variacion);
+
+  return (
+    <div className="card" data-testid="produccion">
+      <div className="sec-hd">
+        <div className="sec-t">Producción mensual</div>
+      </div>
+      {error !== null ? (
+        <ErrorBloque mensaje={error.message} recargar={recargar} testid="produccion-error" />
+      ) : (
+        <div className="prod-b">
+          <div className="prod-head">
+            <div className="prod-num" data-testid="produccion-mes-actual">
+              {datos === null ? '…' : datos.mes_actual}
+            </div>
+            <div className="prod-lbl">
+              pólizas nuevas
+              <br />
+              este mes
+            </div>
+            <div style={{ flex: 1 }} />
+            {texto !== null && variacion !== null && (
+              <span className={`kpi-dl ${variacionClase(variacion)}`} data-testid="produccion-variacion">
+                {texto}
+              </span>
+            )}
+          </div>
+          <div className="prodchart">
+            {datos?.serie.map((m) => (
+              <div
+                className={`prodcol ${m.actual ? 'on' : ''}`}
+                key={m.mes}
+                data-testid={`prod-mes-${m.mes}`}
+                data-valor={m.nuevas}
+                role="img"
+                aria-label={`${m.etiqueta} ${m.mes.slice(0, 4)}: ${m.nuevas === 1 ? '1 póliza nueva' : `${m.nuevas} pólizas nuevas`}`}
+              >
+                <div
+                  className="prodbar"
+                  style={{ height: alturaBarra(m.nuevas, mayor), minHeight: m.nuevas > 0 ? undefined : 0 }}
+                />
+                <span className="prodlbl" aria-hidden="true">
+                  {m.etiqueta}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** HU-023 CA-2/CA-3: cartera vigente por ramo, de mayor a menor prima. */
+function CarteraPorRamo() {
+  const { datos, error, recargar } = useConsulta((signal) => obtenerCarteraRamo(signal), []);
+  return (
+    <div className="card" data-testid="cartera-ramo">
+      <div className="sec-hd">
+        <div className="sec-t">Cartera por ramo</div>
+      </div>
+      {error !== null && <ErrorBloque mensaje={error.message} recargar={recargar} testid="cartera-ramo-error" />}
+      {error === null && datos === null && <div className="empty">Cargando cartera…</div>}
+      {datos !== null && datos.length === 0 && (
+        <div className="empty" data-testid="cartera-ramo-vacia">
+          Sin pólizas vigentes
+        </div>
+      )}
+      {datos !== null && datos.length > 0 && (
+        <div style={{ padding: '8px 0 12px' }}>
+          {datos.map((r) => (
+            <div className="ramo-row" key={r.ramo} data-testid="ramo-fila">
+              <div className="ramo-top">
+                <b data-testid="ramo-nombre">{r.ramo}</b>
+                <span data-testid="ramo-valores">
+                  {r.polizas === 1 ? '1 póliza' : `${r.polizas} pólizas`} · {pesos(r.prima)}
+                  {r.comision !== null && ` · comisión ${pesos(r.comision)}`}
+                </span>
+              </div>
+              <div className="bar">
+                <i style={{ width: `${r.porcentaje}%` }} data-testid="ramo-barra" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const puede = usePuede();
-  const production = productionChart(productionRaw);
-  const ramos = ramosCartera(policies);
 
   return (
     <>
@@ -209,48 +322,11 @@ export default function DashboardPage() {
 
       <div className="dash-grid">
         <Bandeja />
-        <div className="card">
-          <div className="sec-hd">
-            <div className="sec-t">Producción mensual</div>
-          </div>
-          <div className="prod-b">
-            <div className="prod-head">
-              <div className="prod-num">18</div>
-              <div className="prod-lbl">pólizas nuevas<br />este mes</div>
-              <div style={{ flex: 1 }} />
-              <span className="kpi-dl up">▲ 12%</span>
-            </div>
-            <div className="prodchart">
-              {production.map((m) => (
-                <div className={`prodcol ${m.cls}`} key={m.m}>
-                  <div className="prodbar" style={{ height: m.pct }} />
-                  <span className="prodlbl">{m.m}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <Produccion />
       </div>
 
       <div className="dash-grid" style={{ marginTop: 16 }}>
-        <div className="card">
-          <div className="sec-hd">
-            <div className="sec-t">Cartera por ramo</div>
-          </div>
-          <div style={{ padding: '8px 0 12px' }}>
-            {ramos.map((r) => (
-              <div className="ramo-row" key={r.name}>
-                <div className="ramo-top">
-                  <b>{r.name}</b>
-                  <span>{r.count} · {r.label}</span>
-                </div>
-                <div className="bar">
-                  <i style={{ width: r.pct }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <CarteraPorRamo />
         <div className="card">
           <div className="sec-hd">
             <div className="sec-t">Actividad reciente</div>

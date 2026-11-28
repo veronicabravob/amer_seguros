@@ -37,6 +37,12 @@ export function variacionClase(variacion: number): string {
   return variacion > 0 ? 'up' : variacion < 0 ? 'dn' : '';
 }
 
+/** HU-023 CA-4: altura de una barra frente al mayor valor de la serie; 0 % si todo es cero. */
+export function alturaBarra(valor: number, mayor: number): string {
+  if (!(mayor > 0) || !(valor > 0)) return '0%';
+  return Math.round((valor / mayor) * 100) + '%';
+}
+
 export function initialsOf(name: string): string {
   const p = name.replace(/[—-].*/, '').trim().split(/\s+/);
   return (((p[0] || '')[0] || '') + ((p[1] || '')[0] || '')).toUpperCase();

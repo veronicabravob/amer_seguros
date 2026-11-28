@@ -1,8 +1,8 @@
 /** HU-021 — módulo del API del tablero y formatos de los indicadores. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { obtenerAtencion, obtenerKpis, rutaVerTodo } from './tablero';
-import { millones, variacionClase, variacionTexto } from '../data/helpers';
+import { obtenerAtencion, obtenerCarteraRamo, obtenerKpis, obtenerProduccion, rutaVerTodo } from './tablero';
+import { alturaBarra, millones, variacionClase, variacionTexto } from '../data/helpers';
 
 function respuesta(estado: number, cuerpo: unknown) {
   return { ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo } as Response;
@@ -73,5 +73,26 @@ describe('HU-021 CA-2/CA-3 · variación', () => {
     expect(variacionClase(3)).toBe('up');
     expect(variacionClase(-3)).toBe('dn');
     expect(variacionClase(0)).toBe('');
+  });
+});
+
+describe('HU-023 · producción y cartera', () => {
+  it('consulta la serie de seis meses y la cartera por ramo', async () => {
+    await obtenerProduccion();
+    await obtenerProduccion(12);
+    await obtenerCarteraRamo();
+    expect(url(0)).toBe('/api/dashboard/produccion?meses=6');
+    expect(url(1)).toBe('/api/dashboard/produccion?meses=12');
+    expect(url(2)).toBe('/api/dashboard/cartera-ramo');
+  });
+
+  it.each([
+    [18, 18, '100%'],
+    [9, 18, '50%'],
+    [0, 18, '0%'],
+    [0, 0, '0%'],
+    [5, 0, '0%'],
+  ])('CA-4 alturaBarra(%s, %s) = %s', (valor, mayor, esperado) => {
+    expect(alturaBarra(valor, mayor)).toBe(esperado);
   });
 });
