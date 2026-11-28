@@ -1,0 +1,162 @@
+/** HU-029 — pestaña "Bitácora de cobro" del detalle de la póliza. */
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import * as api from '../../../api/expediente';
+import CobrosTab from './CobrosTab';
+
+vi.mock('../../../api/expediente', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/expediente')>()),
+  obtenerBitacoraCobro: vi.fn(),
+  registrarGestion: vi.fn(),
+  registrarPago: vi.fn(),
+}));
+
+const gestion = (extra: Partial<api.GestionCobro> = {}): api.GestionCobro => ({
+  id: 1,
+  canal: 'whatsapp',
+  canal_texto: 'WhatsApp',
+  resultado: 'volver_a_llamar',
+  resultado_texto: 'Volver a llamar',
+  observacion: 'Pide que lo llamen el lunes',
+  fecha_compromiso: null,
+  proximo_contacto: '2026-06-20',
+  registrado_por: 'Julián Castro',
+  registrado_en: '2026-06-15T10:00:00Z',
+  ...extra,
+});
+
+const bitacora = (extra: Partial<api.BitacoraCobro> = {}): api.BitacoraCobro => ({
+  estado: 'Pendiente',
+  total_pagar: '1190000.00',
+  pagado: '0',
+  saldo: '1190000.00',
+  fecha_compromiso: null,
+  proximo_contacto: null,
+  pendiente: false,
+  puede_registrar: true,
+  gestiones: [],
+  pagos: [],
+  ...extra,
+});
+
+beforeEach(() => {
+  vi.mocked(api.obtenerBitacoraCobro).mockReset().mockResolvedValue(bitacora());
+  vi.mocked(api.registrarGestion).mockReset().mockResolvedValue(gestion());
+  vi.mocked(api.registrarPago).mockReset();
+});
+
+describe('HU-029 · bitácora de cobro', () => {
+  it('CA-1 · registra la gestión con canal, resultado, observación y próximo contacto', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro)
+      .mockResolvedValueOnce(bitacora())
+      .mockResolvedValueOnce(bitacora({ gestiones: [gestion()] }));
+    render(<CobrosTab polizaId={7} />);
+    await screen.findByTestId('cobros-vacio');
+
+    await usuario.click(screen.getByTestId('btn-registrar-gestion'));
+    await usuario.selectOptions(screen.getByTestId('gestion-canal'), 'whatsapp');
+    await usuario.selectOptions(screen.getByTestId('gestion-resultado'), 'volver_a_llamar');
+    await usuario.type(screen.getByTestId('gestion-observacion'), 'Pide que lo llamen el lunes');
+    await usuario.type(screen.getByTestId('gestion-proximo'), '2026-06-20');
+    await usuario.click(screen.getByTestId('btn-guardar-gestion'));
+
+    await waitFor(() =>
+      expect(api.registrarGestion).toHaveBeenCalledWith(7, {
+        canal: 'whatsapp',
+        resultado: 'volver_a_llamar',
+        observacion: 'Pide que lo llamen el lunes',
+        fecha_compromiso: null,
+        proximo_contacto: '2026-06-20',
+      }),
+    );
+    const entrada = await screen.findByTestId('cobro-entrada');
+    expect(entrada).toHaveTextContent('WhatsApp');
+    expect(within(entrada).getByTestId('cobro-resultado')).toHaveTextContent('Volver a llamar');
+    expect(entrada).toHaveTextContent('Próximo contacto: 20/06/2026');
+    expect(entrada).toHaveTextContent('Julián Castro');
+  });
+
+  it('CA-2 · "Pago comprometido" pide la fecha y la póliza muestra el estado', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro)
+      .mockResolvedValueOnce(bitacora())
+      .mockResolvedValueOnce(bitacora({ estado: 'Pago comprometido', fecha_compromiso: '2026-06-18' }));
+    render(<CobrosTab polizaId={7} />);
+    await usuario.click(await screen.findByTestId('btn-registrar-gestion'));
+    expect(screen.queryByTestId('gestion-compromiso')).not.toBeInTheDocument();
+    await usuario.selectOptions(screen.getByTestId('gestion-resultado'), 'pago_comprometido');
+    await usuario.type(screen.getByTestId('gestion-compromiso'), '2026-06-18');
+    await usuario.type(screen.getByTestId('gestion-observacion'), 'Paga el jueves');
+    await usuario.click(screen.getByTestId('btn-guardar-gestion'));
+
+    await waitFor(() => expect(screen.getByTestId('cobro-estado')).toHaveTextContent('Pago comprometido'));
+    expect(screen.getByTestId('cobro-fecha-compromiso')).toHaveTextContent('18/06/2026');
+    expect(vi.mocked(api.registrarGestion).mock.calls[0][1].fecha_compromiso).toBe('2026-06-18');
+  });
+
+  it('CA-3 · registra el pago y un exceso se muestra en el campo', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.registrarPago).mockRejectedValueOnce(
+      new ApiError(422, { mensaje: 'El pago no puede exceder el saldo pendiente ($ 1.190.000)', campo: 'valor' }),
+    );
+    render(<CobrosTab polizaId={7} />);
+    await usuario.click(await screen.findByTestId('btn-registrar-pago'));
+    await usuario.type(screen.getByTestId('pago-valor'), '2.000.000');
+    await usuario.click(screen.getByTestId('btn-guardar-pago'));
+    expect(await screen.findByTestId('pago-valor-error')).toHaveTextContent('no puede exceder');
+    expect(vi.mocked(api.registrarPago).mock.calls[0][1].valor).toBe('2000000');
+  });
+
+  it('CA-3 · saldo y pagos en la línea de tiempo', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(
+      bitacora({
+        pagado: '300000',
+        saldo: '890000',
+        pagos: [{ id: 2, valor: '300000', fecha: '2026-06-15', referencia: 'TRX-1', registrado_por: 'Julián Castro', registrado_en: '2026-06-15T11:00:00Z' }],
+        gestiones: [gestion()],
+      }),
+    );
+    render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByTestId('cobro-saldo')).toHaveTextContent('$ 890.000');
+    const entradas = screen.getAllByTestId('cobro-entrada');
+    expect(entradas[0]).toHaveTextContent('Pago de $ 300.000');
+    expect(entradas[0]).toHaveTextContent('Ref. TRX-1');
+  });
+
+  it('CA-4 · sin `cobros.registrar` es de sólo lectura', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ puede_registrar: false, gestiones: [gestion()] }));
+    render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByTestId('cobros-solo-lectura')).toBeInTheDocument();
+    expect(screen.queryByTestId('btn-registrar-gestion')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('btn-registrar-pago')).not.toBeInTheDocument();
+  });
+
+  it('CA-5 · marca "Pendiente hoy" cuando llega el próximo contacto', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ pendiente: true, proximo_contacto: '2026-06-15' }));
+    render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByTestId('cobro-pendiente')).toHaveTextContent('Pendiente hoy');
+  });
+
+  it('sin saldo no se registran pagos y un error de carga se muestra', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValueOnce(bitacora({ saldo: '0', estado: 'Pagada' }));
+    const { unmount } = render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByTestId('btn-registrar-pago')).toBeDisabled();
+    unmount();
+    vi.mocked(api.obtenerBitacoraCobro).mockRejectedValueOnce(new ApiError(403, { mensaje: 'Tu rol no tiene permiso' }));
+    render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByText('Tu rol no tiene permiso')).toBeInTheDocument();
+  });
+});
+
+describe('ayudas de cobro', () => {
+  it('claseDeEstadoCobro', () => {
+    expect(api.claseDeEstadoCobro('Pagada')).toBe('st-vigente');
+    expect(api.claseDeEstadoCobro('En mora')).toBe('st-vencida');
+    expect(api.claseDeEstadoCobro('Pago comprometido')).toBe('st-vencer');
+    expect(api.claseDeEstadoCobro('Pendiente')).toBe('st-off');
+  });
+});

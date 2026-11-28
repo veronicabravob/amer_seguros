@@ -264,6 +264,18 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(screen.queryByTestId('poliza-valores')).not.toBeInTheDocument();
   });
 
+  it('HU-029 CA-4 · la bitácora de cobro sólo para quien tiene `cobros.ver`', async () => {
+    montar('/polizas/7', 'Recepción');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('tab-cobros')).not.toBeInTheDocument();
+  });
+
+  it('HU-029 CA-4 · el asesor comercial ve la pestaña de la bitácora', async () => {
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-cobros')).toHaveTextContent('Bitácora de cobro');
+  });
+
   it('CA-5 · actividad vacía y con error', async () => {
     const usuario = userEvent.setup();
     vi.mocked(api.actividadDePoliza).mockResolvedValueOnce([]);

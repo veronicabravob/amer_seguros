@@ -1,6 +1,7 @@
 /** Llamadas del expediente de la póliza (E9): anexos, archivos, cobros, siniestros e historial. */
 
 import { ApiError, pedir, URL_API } from './client';
+import { pesos } from '../data/helpers';
 import type { MotivoPoliza } from './parametros';
 
 /** "2026-06-15" → "15/06/2026" sin pasar por la zona horaria del navegador. */
@@ -144,4 +145,123 @@ export function eliminarArchivo(id: number): Promise<void> {
 /** CA-4: el endpoint autenticado de descarga (la cookie de sesión viaja en el mismo origen). */
 export function urlDescarga(id: number): string {
   return `${URL_API}/archivos/${id}/descarga`;
+}
+
+// --- HU-029: bitácora de cobro -------------------------------------------------------------
+
+export type EstadoCobro = 'Pagada' | 'Pago comprometido' | 'En mora' | 'Pendiente';
+
+export type GestionCobro = {
+  id: number;
+  canal: string;
+  canal_texto: string;
+  resultado: string;
+  resultado_texto: string;
+  observacion: string;
+  fecha_compromiso: string | null;
+  proximo_contacto: string | null;
+  registrado_por: string | null;
+  registrado_en: string;
+};
+
+export type PagoCobro = {
+  id: number;
+  valor: string;
+  fecha: string;
+  referencia: string;
+  registrado_por: string | null;
+  registrado_en: string;
+};
+
+export type BitacoraCobro = {
+  estado: EstadoCobro;
+  total_pagar: string;
+  pagado: string;
+  saldo: string;
+  fecha_compromiso: string | null;
+  proximo_contacto: string | null;
+  /** CA-5: el próximo contacto ya llegó y hay saldo. */
+  pendiente: boolean;
+  puede_registrar: boolean;
+  gestiones: GestionCobro[];
+  pagos: PagoCobro[];
+};
+
+export type EntradaGestion = {
+  canal: string;
+  resultado: string;
+  observacion: string;
+  fecha_compromiso: string | null;
+  proximo_contacto: string | null;
+};
+
+/** RN-1. */
+export const CANALES_COBRO = [
+  { valor: 'llamada', texto: 'Llamada' },
+  { valor: 'whatsapp', texto: 'WhatsApp' },
+  { valor: 'correo', texto: 'Correo' },
+  { valor: 'visita', texto: 'Visita' },
+] as const;
+
+export const RESULTADOS_COBRO = [
+  { valor: 'no_contesta', texto: 'No contesta' },
+  { valor: 'volver_a_llamar', texto: 'Volver a llamar' },
+  { valor: 'pago_comprometido', texto: 'Pago comprometido' },
+  { valor: 'informacion_enviada', texto: 'Información enviada' },
+  { valor: 'se_niega', texto: 'Se niega a pagar' },
+] as const;
+
+export function claseDeEstadoCobro(estado: EstadoCobro): string {
+  return { Pagada: 'st-vigente', 'Pago comprometido': 'st-vencer', 'En mora': 'st-vencida', Pendiente: 'st-off' }[estado];
+}
+
+export type EntradaBitacora = {
+  clave: string;
+  titulo: string;
+  etiqueta: string | null;
+  detalle: string;
+  autor: string | null;
+  fecha: string;
+};
+
+/** CA-1: gestiones y pagos en una sola línea de tiempo, de lo más reciente a lo más antiguo. */
+export function entradasDeBitacora(b: Pick<BitacoraCobro, 'gestiones' | 'pagos'>): EntradaBitacora[] {
+  const gestiones = b.gestiones.map((g) => ({
+    clave: `g${g.id}`,
+    titulo: `${g.canal_texto}`,
+    etiqueta: g.resultado_texto,
+    detalle: [
+      g.observacion,
+      g.fecha_compromiso ? `Compromiso: ${fechaIso(g.fecha_compromiso)}` : '',
+      g.proximo_contacto ? `Próximo contacto: ${fechaIso(g.proximo_contacto)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    autor: g.registrado_por,
+    fecha: g.registrado_en,
+  }));
+  const pagos = b.pagos.map((p) => ({
+    clave: `p${p.id}`,
+    titulo: `Pago de ${pesos(p.valor)}`,
+    etiqueta: null,
+    detalle: [`Fecha del pago: ${fechaIso(p.fecha)}`, p.referencia ? `Ref. ${p.referencia}` : ''].filter(Boolean).join(' · '),
+    autor: p.registrado_por,
+    fecha: p.registrado_en,
+  }));
+  return [...gestiones, ...pagos].sort((a, b2) => b2.fecha.localeCompare(a.fecha));
+}
+
+export function obtenerBitacoraCobro(polizaId: number, signal?: AbortSignal): Promise<BitacoraCobro> {
+  return pedir<BitacoraCobro>(`/polizas/${polizaId}/cobros`, { signal });
+}
+
+export function registrarGestion(polizaId: number, entrada: EntradaGestion): Promise<GestionCobro> {
+  return pedir<GestionCobro>(`/polizas/${polizaId}/cobros`, { metodo: 'POST', cuerpo: entrada });
+}
+
+export function registrarPago(
+  polizaId: number,
+  entrada: { valor: string | null; fecha: string; referencia: string },
+): Promise<PagoCobro> {
+  return pedir<PagoCobro>(`/polizas/${polizaId}/pagos`, { metodo: 'POST', cuerpo: entrada });
 }
