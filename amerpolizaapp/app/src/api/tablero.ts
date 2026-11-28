@@ -84,3 +84,42 @@ export function destinoDeAccion(e: Pick<ElementoAtencion, 'accion' | 'poliza_id'
 export function rutaVerTodo(verTodo: Atencion['ver_todo'] | undefined): string {
   return verTodo ? `/polizas?estado=${verTodo}` : '/polizas';
 }
+
+// --- HU-023: producción mensual y cartera por ramo ------------------------------------------
+
+export type MesProduccion = {
+  /** `AAAA-MM`. */
+  mes: string;
+  /** `Ene` … `Dic`. */
+  etiqueta: string;
+  /** Pólizas expedidas en el mes que no son renovación (la unidad del gráfico). */
+  nuevas: number;
+  renovaciones: number;
+  prima: string;
+  actual: boolean;
+};
+
+export type Produccion = {
+  serie: MesProduccion[];
+  mes_actual: number;
+  /** % frente al mes anterior; `null` si el mes anterior fue cero. */
+  variacion: number | null;
+};
+
+export type RamoCartera = {
+  ramo: string;
+  polizas: number;
+  prima: string;
+  /** `null` sin el permiso `comisiones.ver`. */
+  comision: string | null;
+  /** Barra frente al ramo de mayor prima (0–100). */
+  porcentaje: number;
+};
+
+export function obtenerProduccion(meses = 6, signal?: AbortSignal): Promise<Produccion> {
+  return pedir<Produccion>('/dashboard/produccion', { query: { meses }, signal });
+}
+
+export function obtenerCarteraRamo(signal?: AbortSignal): Promise<RamoCartera[]> {
+  return pedir<RamoCartera[]>('/dashboard/cartera-ramo', { signal });
+}

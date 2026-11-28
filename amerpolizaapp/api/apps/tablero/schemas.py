@@ -68,3 +68,26 @@ class AtencionOut(Schema):
         None, description="Chip del listado para 'Ver todo'"
     )
     elementos: list[ElementoAtencionOut] = Field(..., max_length=10)
+
+
+class MesProduccionOut(Schema):
+    mes: str = Field(..., description="AAAA-MM")
+    etiqueta: str = Field(..., description="Ene … Dic")
+    nuevas: int = Field(..., description="Pólizas expedidas en el mes que no son renovación")
+    renovaciones: int
+    prima: Decimal = Field(..., description="Prima anual de las pólizas nuevas del mes")
+    actual: bool
+
+
+class ProduccionOut(Schema):
+    serie: list[MesProduccionOut]
+    mes_actual: int = Field(..., description="Pólizas nuevas del mes en curso")
+    variacion: float | None = Field(None, description="% frente al mes anterior; null si fue 0")
+
+
+class RamoCarteraOut(Schema):
+    ramo: str = Field(..., description="Ramo principal")
+    polizas: int
+    prima: Decimal = Field(..., description="Prima anual guardada de las pólizas vigentes")
+    comision: Decimal | None = Field(None, description="null sin el permiso comisiones.ver")
+    porcentaje: int = Field(..., ge=0, le=100, description="Barra frente al ramo de mayor prima")

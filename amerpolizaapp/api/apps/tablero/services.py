@@ -1,4 +1,5 @@
-"""Indicadores (HU-021) y bandeja "Requiere tu atención" (HU-022) del tablero.
+"""Tablero: indicadores (HU-021), bandeja "Requiere tu atención" (HU-022), producción mensual y
+cartera por ramo (HU-023).
 
 Todo parte de `cartera(usuario)`, que a su vez parte de `polizas.services.polizas_visibles`: el
 tablero no decide por su cuenta qué pólizas ve cada perfil ni cada sede. Encima de eso sólo
@@ -10,16 +11,18 @@ recalculan. El estado de vigencia se traduce a rangos de `fecha_fin` contra `hoy
 Colombia, con las mismas constantes de `apps.polizas.vigencia`.
 """
 
+import calendar
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Count, DecimalField, Exists, OuterRef, Q, QuerySet, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, TruncMonth
 
+from apps.core.busqueda import normalizar
 from apps.polizas import services as polizas_services
 from apps.polizas import vigencia
 from apps.polizas.models import Poliza
-from apps.usuarios.permisos import Alcance, alcance
+from apps.usuarios.permisos import Alcance, alcance, puede
 
 # D3: una renovación sigue "abierta" hasta 30 días después del vencimiento sin renovar.
 DIAS_RENOVACION_VENCIDA = 30
@@ -292,3 +295,110 @@ def ver_todo(por_tipo: dict, limite: int) -> str | None:
         if acumulado > limite and tipo in (VENCIDA, POR_VENCER):
             return tipo
     return presentes[0] if presentes else None
+
+
+# --- producción mensual y cartera por ramo (HU-023) -----------------------------------------
+
+MESES_PRODUCCION = 6
+MESES_MAXIMO = 24
+NOMBRES_MES = ("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+
+
+def inicio_de_mes(dia: date, meses_atras: int = 0) -> date:
+    """Primer día del mes que está `meses_atras` meses antes del de `dia`."""
+    indice = dia.year * 12 + (dia.month - 1) - meses_atras
+    return date(indice // 12, indice % 12 + 1, 1)
+
+
+def fin_de_mes(dia: date) -> date:
+    return dia.replace(day=calendar.monthrange(dia.year, dia.month)[1])
+
+
+def produccion(usuario, meses: int = MESES_PRODUCCION) -> dict:
+    """`GET /api/dashboard/produccion?meses=6`: pólizas expedidas por mes (RN-1), en una consulta.
+
+    Los `meses` incluyen el actual y aparecen todos, también los que no tuvieron pólizas (CA-4).
+    `nuevas` cuenta las que no son renovación (el gráfico); `renovaciones` y `prima` van aparte.
+    """
+    dia = hoy()
+    meses = max(1, min(meses, MESES_MAXIMO))
+    desde = inicio_de_mes(dia, meses - 1)
+    filas = (
+        cartera(usuario)
+        .filter(fecha_expedicion__gte=desde, fecha_expedicion__lte=fin_de_mes(dia))
+        .annotate(mes=TruncMonth("fecha_expedicion"))
+        .order_by()
+        .values("mes")
+        .annotate(
+            nuevas=Count("pk", filter=Q(es_renovacion=False)),
+            renovaciones=Count("pk", filter=Q(es_renovacion=True)),
+            prima=_suma("prima_total", Q(es_renovacion=False)),
+        )
+    )
+    por_mes = {_como_fecha(f["mes"]): f for f in filas}
+    serie = []
+    for atras in range(meses - 1, -1, -1):
+        inicio = inicio_de_mes(dia, atras)
+        fila = por_mes.get(inicio, {})
+        serie.append(
+            {
+                "mes": inicio.strftime("%Y-%m"),
+                "etiqueta": NOMBRES_MES[inicio.month - 1],
+                "nuevas": fila.get("nuevas", 0),
+                "renovaciones": fila.get("renovaciones", 0),
+                "prima": pesos(fila.get("prima")),
+                "actual": atras == 0,
+            }
+        )
+    anterior = serie[-2]["nuevas"] if len(serie) > 1 else 0
+    return {
+        "serie": serie,
+        "mes_actual": serie[-1]["nuevas"],
+        "variacion": variacion(serie[-1]["nuevas"], anterior),
+    }
+
+
+def _como_fecha(valor) -> date:
+    """`TruncMonth` devuelve `date` o `datetime` según el motor."""
+    return valor.date() if hasattr(valor, "date") and callable(valor.date) else valor
+
+
+def cartera_por_ramo(usuario) -> list[dict]:
+    """`GET /api/dashboard/cartera-ramo`: pólizas en vigor por ramo principal (RN-2).
+
+    Ordenado de mayor a menor prima (empates por nombre); `porcentaje` es la barra frente al ramo
+    de mayor prima (CA-3). La comisión sólo sale con `comisiones.ver` (HU-020 RN-2).
+    """
+    ve_comision = puede(usuario, "comisiones.ver")
+    filas = (
+        cartera(usuario)
+        .filter(_vigentes_hoy(), fecha_fin__gte=hoy())
+        .order_by()
+        .values("ramo__ramo_principal")
+        .annotate(
+            polizas=Count("pk"),
+            prima=_suma("prima_total", Q()),
+            comision=_suma("valor_comision", Q()),
+        )
+    )
+    ramos = [
+        {
+            "ramo": f["ramo__ramo_principal"],
+            "polizas": f["polizas"],
+            "prima": pesos(f["prima"]),
+            "comision": pesos(f["comision"]) if ve_comision else None,
+        }
+        for f in filas
+    ]
+    ramos.sort(key=lambda r: (-r["prima"], normalizar(r["ramo"])))
+    mayor = ramos[0]["prima"] if ramos else CERO
+    for r in ramos:
+        r["porcentaje"] = _proporcion(r["prima"], mayor)
+    return ramos
+
+
+def _proporcion(valor: Decimal, mayor: Decimal) -> int:
+    """% de `valor` frente a `mayor`, redondeado (CA-3); 0 si no hay mayor."""
+    if not mayor:
+        return 0
+    return int((valor * 100 / mayor).quantize(Decimal("1"), rounding=ROUND_HALF_UP))

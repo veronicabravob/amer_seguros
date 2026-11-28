@@ -1,4 +1,4 @@
-/** HU-021 y HU-022 — indicadores y bandeja del tablero conectados al API. */
+/** HU-021, HU-022 y HU-023 — el tablero conectado al API. */
 
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -14,6 +14,8 @@ vi.mock('../api/tablero', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/tablero')>()),
   obtenerKpis: vi.fn(),
   obtenerAtencion: vi.fn(),
+  obtenerProduccion: vi.fn(),
+  obtenerCarteraRamo: vi.fn(),
 }));
 
 function kpis(extra: Partial<api.Kpis> = {}): api.Kpis {
@@ -54,6 +56,10 @@ beforeEach(() => {
   vi.mocked(api.obtenerAtencion).mockReset();
   vi.mocked(api.obtenerKpis).mockResolvedValue(kpis());
   vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([]));
+  vi.mocked(api.obtenerProduccion).mockReset();
+  vi.mocked(api.obtenerCarteraRamo).mockReset();
+  vi.mocked(api.obtenerProduccion).mockResolvedValue(produccion());
+  vi.mocked(api.obtenerCarteraRamo).mockResolvedValue(CARTERA);
 });
 
 describe('HU-021 · indicadores del tablero', () => {
@@ -260,5 +266,129 @@ describe('HU-022 · bandeja "Requiere tu atención"', () => {
     expect(aviso).toHaveTextContent('Falló la bandeja');
     await userEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findAllByTestId('atencion-fila')).toHaveLength(1);
+  });
+});
+
+function mes(m: string, etiqueta: string, nuevas: number, actual = false): api.MesProduccion {
+  return { mes: m, etiqueta, nuevas, renovaciones: 0, prima: '0.00', actual };
+}
+
+function produccion(extra: Partial<api.Produccion> = {}): api.Produccion {
+  return {
+    serie: [
+      mes('2026-06', 'Jun', 9),
+      mes('2026-07', 'Jul', 12),
+      mes('2026-08', 'Ago', 0),
+      mes('2026-09', 'Sep', 14),
+      mes('2026-10', 'Oct', 16),
+      mes('2026-11', 'Nov', 4, true),
+    ],
+    mes_actual: 4,
+    variacion: -75,
+    ...extra,
+  };
+}
+
+const CARTERA: api.RamoCartera[] = [
+  { ramo: 'Cumplimiento', polizas: 4, prima: '77100000.00', comision: '11565000.00', porcentaje: 100 },
+  { ramo: 'Autos/Vehículos', polizas: 1, prima: '42800000.00', comision: '6420000.00', porcentaje: 56 },
+];
+
+describe('HU-023 · producción mensual', () => {
+  it('CA-1 seis columnas con el mes en curso resaltado y su total arriba', async () => {
+    montar();
+    const columnas = await screen.findAllByRole('img', { name: /pólizas? nuevas?/ });
+    expect(columnas).toHaveLength(6);
+    expect(screen.getByTestId('prod-mes-2026-11')).toHaveClass('on');
+    expect(screen.getByTestId('prod-mes-2026-10')).not.toHaveClass('on');
+    expect(screen.getByTestId('produccion-mes-actual')).toHaveTextContent('4');
+    expect(screen.getByTestId('produccion-variacion')).toHaveTextContent('▼ 75%');
+  });
+
+  it('CA-4 un mes sin producción queda en cero sin romper la escala', async () => {
+    montar();
+    const agosto = await screen.findByTestId('prod-mes-2026-08');
+    const barra = (testid: string) => screen.getByTestId(testid).querySelector('.prodbar') as HTMLElement;
+    expect(barra('prod-mes-2026-08').style.height).toBe('0%');
+    expect(agosto).toHaveAttribute('data-valor', '0');
+    expect(barra('prod-mes-2026-10').style.height).toBe('100%');
+    expect(barra('prod-mes-2026-06').style.height).toBe('56%');
+  });
+
+  it('CA-4 sin producción en ningún mes todas las columnas quedan en cero', async () => {
+    vi.mocked(api.obtenerProduccion).mockResolvedValue(
+      produccion({
+        serie: produccion().serie.map((m) => ({ ...m, nuevas: 0 })),
+        mes_actual: 0,
+        variacion: null,
+      }),
+    );
+    montar();
+    await screen.findByTestId('prod-mes-2026-08');
+    for (const col of screen.getAllByRole('img', { name: /pólizas nuevas/ })) {
+      expect((col.querySelector('.prodbar') as HTMLElement).style.height).toBe('0%');
+    }
+    expect(screen.queryByTestId('produccion-variacion')).not.toBeInTheDocument();
+  });
+
+  it('CA-5 cada barra expone su valor como texto accesible', async () => {
+    montar();
+    expect(await screen.findByRole('img', { name: 'Nov 2026: 4 pólizas nuevas' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Ago 2026: 0 pólizas nuevas' })).toBeInTheDocument();
+  });
+
+  it('el gráfico consulta seis meses', async () => {
+    montar();
+    await screen.findByTestId('prod-mes-2026-11');
+    expect(api.obtenerProduccion).toHaveBeenCalledWith(6, expect.anything());
+  });
+});
+
+describe('HU-023 · cartera por ramo', () => {
+  it('CA-2 ramos en el orden del API con pólizas, prima y comisión', async () => {
+    montar();
+    const filas = await screen.findAllByTestId('ramo-fila');
+    expect(filas).toHaveLength(2);
+    expect(within(filas[0]).getByTestId('ramo-nombre')).toHaveTextContent('Cumplimiento');
+    expect(within(filas[0]).getByTestId('ramo-valores')).toHaveTextContent(
+      '4 pólizas · $ 77.100.000 · comisión $ 11.565.000',
+    );
+    expect(within(filas[1]).getByTestId('ramo-valores')).toHaveTextContent('1 póliza · $ 42.800.000');
+  });
+
+  it('CA-3 la barra usa el porcentaje frente al ramo de mayor prima', async () => {
+    montar();
+    const barras = await screen.findAllByTestId('ramo-barra');
+    expect(barras.map((b) => b.style.width)).toEqual(['100%', '56%']);
+  });
+
+  it('sin comisión (perfil sin permiso) no muestra el texto de comisión', async () => {
+    vi.mocked(api.obtenerCarteraRamo).mockResolvedValue(CARTERA.map((r) => ({ ...r, comision: null })));
+    montar();
+    await screen.findAllByTestId('ramo-fila');
+    expect(screen.getByTestId('cartera-ramo')).not.toHaveTextContent('comisión');
+  });
+
+  it('sin pólizas vigentes muestra el estado vacío', async () => {
+    vi.mocked(api.obtenerCarteraRamo).mockResolvedValue([]);
+    montar();
+    expect(await screen.findByTestId('cartera-ramo-vacia')).toHaveTextContent('Sin pólizas vigentes');
+  });
+});
+
+describe('HU-023 · errores', () => {
+  it('un fallo de la producción o de la cartera muestra el aviso con "Reintentar"', async () => {
+    vi.mocked(api.obtenerProduccion).mockRejectedValueOnce(
+      new ApiError(500, { codigo: 'error_interno', mensaje: 'Sin serie' }),
+    );
+    vi.mocked(api.obtenerCarteraRamo)
+      .mockRejectedValueOnce(new ApiError(500, { codigo: 'error_interno', mensaje: 'Sin cartera' }))
+      .mockResolvedValueOnce(CARTERA);
+    montar();
+    expect(await screen.findByTestId('produccion-error')).toHaveTextContent('Sin serie');
+    const aviso = await screen.findByTestId('cartera-ramo-error');
+    expect(aviso).toHaveTextContent('Sin cartera');
+    await userEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findAllByTestId('ramo-fila')).toHaveLength(2);
   });
 });
