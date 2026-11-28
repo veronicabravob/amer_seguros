@@ -8,6 +8,7 @@ from django.core.management import call_command
 
 from apps.comisiones import seed, vendedores
 from apps.comisiones.models import Vendedor
+from apps.polizas import seed as polizas_seed
 from apps.polizas.models import Poliza
 from apps.usuarios.models import Usuario
 
@@ -46,15 +47,20 @@ def test_hu017_las_polizas_de_la_semilla_tienen_el_vendedor_de_su_asesor(db):
         assert poliza.vendedor.usuario == poliza.asesor
 
 
-def test_hu017_es_idempotente_y_limpiar_vuelve_a_sembrar(db):
+def test_hu017_es_idempotente_y_limpiar_borra_los_vendedores(db):
     _seed()
     salida = _seed()
     assert "comisiones: vendedores creados 0" in salida
     assert Vendedor.objects.count() == len(seed.VENDEDORES)
 
-    salida = _seed("--limpiar")
-    assert f"comisiones: registros borrados {len(seed.VENDEDORES)}" in salida
-    assert Vendedor.objects.count() == len(seed.VENDEDORES)
+    # `limpiar` de las pólizas y de los vendedores, en el orden del comando (pólizas primero).
+    # No se usa `seed --limpiar` completo: borra usuarios y, en esta app (que corre antes que
+    # `apps/core`), toparía con la tabla del modelo de prueba `CosaAuditada` aún sin crear.
+    salida = StringIO()
+    polizas_seed.limpiar(salida)
+    seed.limpiar(salida)
+    assert f"comisiones: registros borrados {len(seed.VENDEDORES)}" in salida.getvalue()
+    assert not Vendedor.objects.exists()
 
 
 def test_hu017_la_cuenta_se_suelta_de_otro_vendedor(db, crear_vendedor):
