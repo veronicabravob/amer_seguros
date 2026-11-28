@@ -1,0 +1,146 @@
+"""`manage.py importar_archivos` con un lote sintético (nunca los documentos reales)."""
+
+import zipfile
+from io import StringIO
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from apps.clientes.models import ArchivoCliente
+from apps.core.models import Bitacora
+from apps.importacion.archivos import ResultadoArchivo, importar, tipo_documento_cliente
+from apps.importacion.models import RegistroImportado
+from apps.polizas.models import ArchivoPoliza
+from apps.polizas.tests.conftest import (  # noqa: F401 — fixtures reutilizadas
+    crear_aseguradora,
+    crear_cliente_poliza,
+    crear_poliza,
+    crear_ramo,
+)
+
+PDF = b"%PDF-1.4 contenido de prueba"
+PDF_2 = b"%PDF-1.4 otro contenido"
+
+
+def _registro(fuente, identificador, objeto):
+    return RegistroImportado.objects.create(
+        fuente=fuente,
+        identificador=identificador,
+        entidad=objeto._meta.label,
+        objeto_id=objeto.pk,
+        archivo="origen.xlsx",
+        hoja="Hoja1",
+        fila=2,
+    )
+
+
+@pytest.fixture
+def destinos(request):
+    poliza = request.getfixturevalue("crear_poliza")()
+    cliente = poliza.cliente
+    _registro(RegistroImportado.Fuente.POLIZAS, "700", poliza)
+    _registro(RegistroImportado.Fuente.CLIENTES, "400", cliente)
+    return cliente, poliza
+
+
+def _zip(tmp_path, archivos: dict[str, bytes]):
+    ruta = tmp_path / "lote.zip"
+    with zipfile.ZipFile(ruta, "w") as zf:
+        for nombre, contenido in archivos.items():
+            zf.writestr(nombre, contenido)
+    return ruta
+
+
+LOTE = {
+    "marca_1/clientes/id_400/bRUT_1.pdf": PDF,
+    "marca_1/clientes/id_400/bcedula_representante.pdf": PDF_2,
+    "marca_1/polizas/id_700/bcaratula.pdf": PDF,
+    "marca_1/polizas/id_999/bhuerfano.pdf": PDF,
+    "marca_1/polizas/id_700/bnota.txt": b"texto",
+    "marca_1/leeme.txt": b"no sigue la forma",
+}
+
+
+def test_adjunta_al_cliente_y_a_la_poliza(tmp_path, destinos, usuario_admin):
+    cliente, poliza = destinos
+    resumen = importar(_zip(tmp_path, LOTE), usuario_admin, aplicar=True)
+
+    assert resumen.prefijo_quitado is True
+    assert resumen.contar() == {
+        ResultadoArchivo.ADJUNTADO: 3,
+        ResultadoArchivo.SIN_DESTINO: 1,
+        ResultadoArchivo.INVALIDO: 1,
+    }
+    del_cliente = {
+        a.nombre: a.tipo_documento for a in ArchivoCliente.objects.filter(cliente=cliente)
+    }
+    assert del_cliente == {"RUT_1.pdf": "rut", "cedula_representante.pdf": "cedula"}
+    archivo = ArchivoPoliza.objects.get(poliza=poliza)
+    assert archivo.nombre == "caratula.pdf"
+    assert archivo.creado_por == usuario_admin
+    assert archivo.archivo.read() == PDF
+    eventos = Bitacora.objects.filter(entidad__in=["clientes.Cliente", "polizas.Poliza"])
+    assert eventos.count() == 3
+    assert all("sistema anterior" in e.resumen for e in eventos)
+
+
+def test_es_idempotente(tmp_path, destinos, usuario_admin):
+    origen = _zip(tmp_path, LOTE)
+    importar(origen, usuario_admin, aplicar=True)
+    segunda = importar(origen, usuario_admin, aplicar=True)
+    assert segunda.contar()[ResultadoArchivo.YA_EXISTE] == 3
+    assert ArchivoCliente.objects.count() + ArchivoPoliza.objects.count() == 3
+
+
+def test_simulacion_no_guarda(tmp_path, destinos, usuario_admin):
+    resumen = importar(_zip(tmp_path, LOTE), usuario_admin)
+    assert resumen.contar()[ResultadoArchivo.VALIDO] == 3
+    assert not ArchivoCliente.objects.exists()
+    assert not ArchivoPoliza.objects.exists()
+
+
+def test_desde_carpeta_y_sin_prefijo_comun(tmp_path, destinos, usuario_admin):
+    carpeta = tmp_path / "lote" / "polizas" / "id_700"
+    carpeta.mkdir(parents=True)
+    (carpeta / "bcaratula.pdf").write_bytes(PDF)
+    (carpeta / "anexo.pdf").write_bytes(PDF_2)
+    resumen = importar(tmp_path / "lote", usuario_admin, aplicar=True)
+    assert resumen.prefijo_quitado is False
+    assert sorted(ArchivoPoliza.objects.values_list("nombre", flat=True)) == [
+        "anexo.pdf",
+        "bcaratula.pdf",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nombre", "tipo"),
+    [
+        ("Cámara_y_Comercio_1.pdf", "camara_comercio"),
+        ("RUT_1.pdf", "rut"),
+        ("rut_juan.pdf", "rut"),
+        ("cedula_representante_legal.pdf", "cedula"),
+        ("Autorización datos.pdf", "autorizacion_datos"),
+        ("RENTA_2025_1.pdf", "otro"),
+        ("instrumento.pdf", "otro"),
+    ],
+)
+def test_tipo_documento_por_nombre(nombre, tipo):
+    assert tipo_documento_cliente(nombre) == tipo
+
+
+def test_comando(tmp_path, destinos, usuario_admin):
+    salida = StringIO()
+    call_command(
+        "importar_archivos", "--origen", str(_zip(tmp_path, LOTE)), "--aplicar", stdout=salida
+    )
+    texto = salida.getvalue()
+    assert "APLICADA" in texto
+    assert "Se quitó la «b» inicial" in texto
+    assert "Total 5" in texto
+    assert ArchivoPoliza.objects.count() == 1
+
+
+def test_comando_origen_inexistente(tmp_path, usuario_admin):
+    with pytest.raises(CommandError, match="No existe"):
+        call_command("importar_archivos", "--origen", str(tmp_path / "no.zip"), stdout=StringIO())
