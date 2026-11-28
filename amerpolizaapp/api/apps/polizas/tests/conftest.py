@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from apps.catalogos.models import Aseguradora, Ramo
+from apps.catalogos.tests.lineas import Linea, linea
 from apps.clientes.models import Cliente
 from apps.polizas.models import Poliza
 
@@ -36,8 +37,9 @@ def crear_aseguradora(db):
 
 @pytest.fixture
 def crear_ramo(db):
-    def _crear(principal=Ramo.Principal.AUTOS, subramo="Livianos", **extra) -> Ramo:
-        return Ramo.objects.create(ramo_principal=principal, subramo=subramo, **extra)
+    def _crear(principal=Linea.AUTOS, subramo="Livianos", **extra) -> Ramo:
+        """`principal` es el nombre de la línea (o un `RamoPrincipal`): ver `lineas.linea`."""
+        return Ramo.objects.create(ramo_principal=linea(principal), subramo=subramo, **extra)
 
     return _crear
 

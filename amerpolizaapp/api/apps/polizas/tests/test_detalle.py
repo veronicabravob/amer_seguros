@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.catalogos.models import Ramo
+from apps.catalogos.tests.lineas import Linea, linea
 from apps.clientes.models import Cliente
 from apps.core.excepciones import AccesoNegado
 from apps.core.models import Bitacora
@@ -124,7 +124,7 @@ def test_hu013_ca3_sin_asegurado_es_el_mismo_tomador(admin, crear_poliza):
 
 def test_hu013_ca3_beneficiario_oneroso_cuando_el_ramo_lo_exige(admin, crear_poliza, crear_ramo):
     poliza = crear_poliza(
-        ramo=crear_ramo(Ramo.Principal.AUTOS, "Pesados"),
+        ramo=crear_ramo(Linea.AUTOS, "Pesados"),
         beneficiario_oneroso_nombre="Banco de los Andes S.A.",
         beneficiario_oneroso_documento="890.900.150-4",
         beneficiario_en_remision=True,
@@ -140,15 +140,33 @@ def test_hu013_ca3_beneficiario_oneroso_cuando_el_ramo_lo_exige(admin, crear_pol
 @pytest.mark.parametrize(
     ("principal", "aplica"),
     [
-        (Ramo.Principal.AUTOS, True),
-        (Ramo.Principal.CUMPLIMIENTO, True),
-        (Ramo.Principal.VIDA, False),
-        (Ramo.Principal.RESPONSABILIDAD_CIVIL, False),
-        (Ramo.Principal.TODO_RIESGO, False),
+        (Linea.AUTOS, True),
+        (Linea.CUMPLIMIENTO, True),
+        (Linea.VIDA, False),
+        (Linea.RESPONSABILIDAD_CIVIL, False),
+        (Linea.TODO_RIESGO, False),
     ],
 )
 def test_hu013_ca4_beneficiario_aplica_segun_el_ramo(crear_ramo, principal, aplica):
     assert services.beneficiario_aplica(crear_ramo(principal, "Sub")) is aplica
+
+
+def test_hu005_d13_la_marca_del_ramo_principal_decide_el_beneficiario_oneroso(
+    admin, crear_poliza, crear_ramo
+):
+    """La regla dejó de ser una lista fija: el administrador la configura por línea."""
+    hogar = linea("Hogar")
+    poliza = crear_poliza(ramo=crear_ramo(hogar, "Vivienda"))
+    assert services.detalle(admin, poliza.pk)["beneficiario"]["aplica"] is False
+
+    hogar.admite_beneficiario_oneroso = True
+    hogar.save()
+    autos = linea(Linea.AUTOS)
+    autos.admite_beneficiario_oneroso = False
+    autos.save()
+
+    assert services.detalle(admin, poliza.pk)["beneficiario"]["aplica"] is True
+    assert services.beneficiario_aplica(crear_ramo(Linea.AUTOS, "Motos")) is False
 
 
 def test_hu013_rn3_contadores_reales(admin, crear_poliza):

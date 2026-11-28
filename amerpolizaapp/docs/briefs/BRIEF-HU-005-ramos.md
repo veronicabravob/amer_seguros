@@ -71,7 +71,8 @@ dos marcas que afectan el cálculo (IVA sobre gastos de expedición y mapa de op
 ## Decisiones abiertas
 
 1. **Ramo principal**: ¿catálogo en base de datos o lista fija en código? Si es catálogo, ¿entra en
-   HU-006 o se crea aquí?
+   HU-006 o se crea aquí? — **Resuelta (2026-11-28)**: catálogo configurable con el patrón de
+   HU-006, administrado con los permisos de los ramos (cambio `hu-005-ramo-principal-catalogo`).
 2. **Comisión sin aseguradora asociada**: ¿se permite guardar un ramo sin ninguna aseguradora, o al
    menos una es obligatoria? Afecta a lo que ofrece el asistente de póliza.
 3. **Base de la comisión**: la HU dice porcentaje, pero HU-015 menciona base "prima neta o agencia".

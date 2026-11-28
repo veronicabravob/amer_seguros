@@ -5,7 +5,6 @@ from decimal import Decimal
 
 import pytest
 
-from apps.catalogos.models import Ramo
 from apps.clientes.models import Cliente
 from apps.importacion import anexos, aseguradoras, clientes, polizas, ramos, vendedores
 from apps.importacion import valores as v
@@ -126,25 +125,61 @@ def test_aseguradora_mapea_porcentajes_en_fraccion():
 
 
 @pytest.mark.parametrize(
-    ("principal", "subramo", "esperado"),
+    ("origen", "esperado"),
     [
-        ("AUTOS/VEHÍCULOS", "LIVIANOS", Ramo.Principal.AUTOS),
-        ("CUMPLIMIENTO DE CONTRATO", "CUMPLIMIENTO", Ramo.Principal.CUMPLIMIENTO),
-        ("PYME", "PYME", Ramo.Principal.TODO_RIESGO),
-        ("VIDA GRUPO", "VIDA GRUPO", Ramo.Principal.VIDA),
-        ("ARL", "ARL", Ramo.Principal.SALUD),
-        ("JURÍDICA", "JUDICIAL", Ramo.Principal.CUMPLIMIENTO),
-        ("GENERALES", "RC MEDICA", Ramo.Principal.RESPONSABILIDAD_CIVIL),
-        ("SEGUROS DE ACCIDENTES", "MANEJO SECTOR OFICIAL", Ramo.Principal.MANEJO),
-        ("Transporte", "Transporte de mercancía", Ramo.Principal.TRANSPORTE),
+        ("AUTOS/VEHÍCULOS", "Autos/Vehículos"),
+        ("CUMPLIMIENTO DE CONTRATO", "Cumplimiento de Contrato"),
+        ("RESPONSABILIDAD CIVIL CONTRA Y EXTRA", "Responsabilidad Civil Contra y Extra"),
+        ("VIAJES/TURISMO", "Viajes/Turismo"),
+        ("ARL", "ARL"),
+        ("PYME", "PYME"),
+        ("DAÑOS  MATERIALES ", "Daños Materiales"),
+        ("seguros de accidentes", "Seguros de Accidentes"),
+        ("Transporte", "Transporte"),
+        ("De Lujo", "De Lujo"),
     ],
 )
-def test_ramo_principal_del_origen_se_lleva_a_la_linea_de_la_app(principal, subramo, esperado):
-    assert ramos.ramo_principal_app(principal, subramo) == esperado
+def test_hu005_d13_el_ramo_principal_del_origen_queda_con_nombre_legible(origen, esperado):
+    assert ramos.nombre_legible(origen) == esperado
 
 
-def test_ramo_principal_desconocido_no_tiene_equivalente():
-    assert ramos.ramo_principal_app("MASCOTAS", "PERROS") is None
+@pytest.mark.parametrize(
+    ("nombre", "esperado"),
+    [
+        ("Autos/Vehículos", True),
+        ("AUTOS", True),
+        ("Vehículos Pesados", True),
+        ("Cumplimiento", True),
+        ("Cumplimiento de Contrato", True),
+        ("Hogar", False),
+        ("ARL", False),
+        ("Responsabilidad Civil", False),
+    ],
+)
+def test_hu005_d13_linea_nueva_admite_oneroso_si_habla_de_autos_o_cumplimiento(nombre, esperado):
+    assert ramos.admite_oneroso(nombre) is esperado
+
+
+def test_hu005_d13_el_ramo_principal_se_lleva_uno_a_uno_y_el_subramo_se_conserva():
+    fila = Fila(
+        "r.xlsx",
+        "Listado Ramos",
+        2,
+        {"ramo principal": "SEGUROS DE ACCIDENTES", "subramo": "MANEJO SECTOR OFICIAL"},
+    )
+
+    mapeo = ramos.mapear(fila)
+
+    assert mapeo.valido
+    assert mapeo.valores["ramo_principal"] == "Seguros de Accidentes"
+    assert mapeo.valores["subramo"] == "MANEJO SECTOR OFICIAL"
+
+
+def test_ramo_sin_ramo_principal_es_un_error():
+    mapeo = ramos.mapear(Fila("r.xlsx", "Listado Ramos", 2, {"subramo": "PERROS"}))
+
+    assert not mapeo.valido
+    assert ramos.llave_ramo("", "PERROS") is None
 
 
 def test_llave_de_ramo_ignora_mayusculas_y_acentos():

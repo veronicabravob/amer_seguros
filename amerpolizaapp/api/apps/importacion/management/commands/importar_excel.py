@@ -82,12 +82,12 @@ class Command(BaseCommand):
             borrados = ", ".join(f"{k} {n}" for k, n in resultado.limpieza.items())
             self.stdout.write(f"Limpieza previa: {borrados}")
         self.stdout.write(
-            f"{'entidad':<14}{'creados':>9}{'actualiz.':>11}{'sin camb.':>11}"
+            f"{'entidad':<18}{'creados':>9}{'actualiz.':>11}{'sin camb.':>11}"
             f"{'omitidos':>10}{'errores':>9}"
         )
         for entidad, c in ctx.contadores.items():
             self.stdout.write(
-                f"{entidad:<14}{c.creados:>9}{c.actualizados:>11}{c.sin_cambios:>11}"
+                f"{entidad:<18}{c.creados:>9}{c.actualizados:>11}{c.sin_cambios:>11}"
                 f"{c.omitidos:>10}{c.errores:>9}"
             )
         self.stdout.write("Cruce con producción total (importado − producción):")

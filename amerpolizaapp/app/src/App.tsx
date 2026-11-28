@@ -23,6 +23,7 @@ import AseguradoraFormPage from './pages/config/AseguradoraFormPage';
 import RamosListPage from './pages/config/RamosListPage';
 import RamoFormPage from './pages/config/RamoFormPage';
 import CoberturasPage from './pages/config/CoberturasPage';
+import RamosPrincipalesPage from './pages/config/RamosPrincipalesPage';
 import MotivosPage from './pages/config/MotivosPage';
 import SiniestrosPage from './pages/config/SiniestrosPage';
 
@@ -88,6 +89,7 @@ function App() {
               <Route index element={<RamosListPage />} />
               <Route path="nuevo" element={<RamoFormPage />} />
             </Route>
+            <Route path="ramos-principales" element={<RamosPrincipalesPage />} />
             <Route path="coberturas" element={<CoberturasPage />} />
             <Route path="motivos" element={<MotivosPage />} />
             <Route path="siniestros" element={<SiniestrosPage />} />

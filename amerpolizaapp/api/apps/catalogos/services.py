@@ -12,11 +12,12 @@ from django.db import transaction
 from django.db.models import Count, Prefetch, Q, QuerySet, Value
 from django.db.models.functions import Replace
 
+from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 
-from .models import Aseguradora, ComisionRamo, Ramo
+from .models import Aseguradora, ComisionRamo, Ramo, RamoPrincipal
 from .nit import normalizar_nit, solo_digitos
 
 MENSAJE_NIT_DUPLICADO = "Ya existe una aseguradora con este NIT"
@@ -170,7 +171,9 @@ def contar_polizas_del_ramo(ramo: Ramo) -> int:
 def _ramos_de(usuario) -> QuerySet:
     """Ramos visibles para el usuario (una sola agencia, ver HU-004 D7), con sus comisiones."""
     comisiones = ComisionRamo.objects.select_related("aseguradora")
-    return Ramo.objects.prefetch_related(Prefetch("comisiones", queryset=comisiones))
+    return Ramo.objects.select_related("ramo_principal").prefetch_related(
+        Prefetch("comisiones", queryset=comisiones)
+    )
 
 
 def listar_ramos(usuario, q: str | None = None, activo: bool | None = None) -> QuerySet:
@@ -182,7 +185,8 @@ def listar_ramos(usuario, q: str | None = None, activo: bool | None = None) -> Q
     if texto:
         coincide = Ramo.objects.filter(
             Q(subramo__icontains=texto)
-            | Q(ramo_principal__icontains=texto)
+            | Q(ramo_principal__nombre__icontains=texto)
+            | Q(ramo_principal__nombre_normalizado__contains=normalizar(texto))
             | Q(comisiones__aseguradora__nombre__icontains=texto)
         ).values("pk")
         # Por subconsulta y no con `distinct()`: un ramo con dos aseguradoras que coinciden
@@ -208,9 +212,33 @@ def comision_aplicable(ramo: Ramo, aseguradora: Aseguradora) -> Decimal | None:
     )
 
 
+def _ramo_principal(datos: dict, actual: RamoPrincipal | None = None) -> RamoPrincipal:
+    """El ramo principal elegido, por `ramo_principal_id` o por su nombre (`ramo_principal`).
+
+    D13: tiene que existir y estar activo; el que el ramo ya tenía se conserva aunque después se
+    haya inactivado (igual que las aseguradoras de sus comisiones). Errores → 422 en el campo
+    `ramo_principal`, el que pinta el formulario.
+    """
+    linea_id = datos.pop("ramo_principal_id", None)
+    nombre = (datos.pop("ramo_principal", None) or "").strip()
+    if linea_id is not None:
+        linea = RamoPrincipal.objects.filter(pk=linea_id).first()
+    elif nombre:
+        linea = RamoPrincipal.objects.filter(nombre_normalizado=normalizar(nombre)).first()
+    else:
+        raise ValidationError({"ramo_principal": [MENSAJE_OBLIGATORIO]})
+    if linea is None:
+        raise ValidationError({"ramo_principal": ["El ramo principal seleccionado no existe"]})
+    if not linea.activo and (actual is None or actual.pk != linea.pk):
+        raise ValidationError(
+            {"ramo_principal": [f"El ramo principal {linea.nombre} está inactivo"]}
+        )
+    return linea
+
+
 def _ramo_unico(ramo: Ramo) -> None:
     repetidos = Ramo.objects.filter(
-        ramo_principal=ramo.ramo_principal, subramo__iexact=ramo.subramo
+        ramo_principal_id=ramo.ramo_principal_id, subramo__iexact=ramo.subramo
     )
     if ramo.pk is not None:
         repetidos = repetidos.exclude(pk=ramo.pk)
@@ -263,7 +291,7 @@ def crear_ramo(usuario, datos: dict) -> Ramo:
     """Alta (CA-1) con sus comisiones (CA-2); combinación única (CA-3)."""
     datos = dict(datos)
     comisiones = datos.pop("comisiones", [])
-    ramo = Ramo(activo=True)
+    ramo = Ramo(activo=True, ramo_principal=_ramo_principal(datos))
     _aplicar(ramo, datos)
     _ramo_unico(ramo)
     guardar(ramo, usuario)
@@ -286,6 +314,7 @@ def actualizar_ramo(usuario, ramo_id: int, datos: dict) -> Ramo:
     datos = dict(datos)
     comisiones = datos.pop("comisiones", [])
     datos.pop("activo", None)
+    ramo.ramo_principal = _ramo_principal(datos, actual=ramo.ramo_principal)
     _aplicar(ramo, datos)
     _ramo_unico(ramo)
     guardar(ramo, usuario)

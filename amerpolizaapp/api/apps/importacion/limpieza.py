@@ -1,15 +1,16 @@
 """`importar_excel --limpiar`: borra los datos de negocio antes de importar.
 
 Borra clientes, pólizas y todo lo que cuelga de ellas (anexos, archivos, cobros, pagos,
-siniestros, avisos al cliente, borradores de emisión), vendedores, ramos con sus comisiones y
-aseguradoras, y la procedencia de importaciones anteriores. **Conserva** las cuentas de usuario,
+siniestros, avisos al cliente, borradores de emisión), vendedores, ramos con sus comisiones, ramos
+principales (la importación los vuelve a crear desde el origen, HU-005 D13) y aseguradoras, y la
+procedencia de importaciones anteriores. **Conserva** las cuentas de usuario,
 las sedes (las cuentas dependen de ellas), los catálogos de parámetros (motivos, coberturas,
 estados de siniestro) y la bitácora, que es de sólo escritura (HU-030 RN-2).
 """
 
 from django.db import transaction
 
-from apps.catalogos.models import Aseguradora, Ramo
+from apps.catalogos.models import Aseguradora, Ramo, RamoPrincipal
 from apps.clientes.models import ArchivoCliente, Cliente
 from apps.comisiones.models import Vendedor
 from apps.notificaciones.models import Notificacion
@@ -48,6 +49,7 @@ def limpiar() -> dict[str, int]:
     resultado["clientes"] = _borrar(Cliente.objects.all())
     resultado["vendedores"] = _borrar(Vendedor.objects.all())
     resultado["ramos"] = _borrar(Ramo.objects.all())
+    resultado["ramos principales"] = _borrar(RamoPrincipal.objects.all())
     resultado["aseguradoras"] = _borrar(Aseguradora.objects.all())
     resultado["procedencia"] = _borrar(RegistroImportado.objects.all())
     return resultado

@@ -105,13 +105,15 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",
     ("GET", "/polizas/{poliza_id}/historial"): "polizas.ver",
 }
-for _c in CATALOGOS:
+# HU-005 D13: los ramos principales usan el contrato de los catálogos simples con los permisos
+# de los ramos.
+for _c, _permiso in (*((c, "parametros") for c in CATALOGOS), ("ramos-principales", "ramos")):
     ESPERADA |= {
-        ("GET", f"/parametros/{_c}"): "parametros.ver",
-        ("POST", f"/parametros/{_c}"): "parametros.gestionar",
-        ("PUT", f"/parametros/{_c}/{{elemento_id}}"): "parametros.gestionar",
-        ("PATCH", f"/parametros/{_c}/{{elemento_id}}/estado"): "parametros.gestionar",
-        ("DELETE", f"/parametros/{_c}/{{elemento_id}}"): "parametros.gestionar",
+        ("GET", f"/parametros/{_c}"): f"{_permiso}.ver",
+        ("POST", f"/parametros/{_c}"): f"{_permiso}.gestionar",
+        ("PUT", f"/parametros/{_c}/{{elemento_id}}"): f"{_permiso}.gestionar",
+        ("PATCH", f"/parametros/{_c}/{{elemento_id}}/estado"): f"{_permiso}.gestionar",
+        ("DELETE", f"/parametros/{_c}/{{elemento_id}}"): f"{_permiso}.gestionar",
     }
 
 

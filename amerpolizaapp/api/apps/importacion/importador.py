@@ -1,8 +1,9 @@
 """Orquestación de `manage.py importar_excel`.
 
-Orden: aseguradoras → ramos (con su comisión por aseguradora) → sedes → vendedores → clientes →
-pólizas → anexos. Todo corre en **una** transacción: sin `aplicar` es una simulación y la
-transacción se revierte al final (los conteos y el reporte son los de una corrida real).
+Orden: aseguradoras → ramos principales y ramos (con su comisión por aseguradora) → sedes →
+vendedores → clientes → pólizas → anexos. Todo corre en **una** transacción: sin `aplicar` es
+una simulación y la transacción se revierte al final (los conteos y el reporte son los de una
+corrida real).
 
 No se envían avisos ni se escribe un evento de bitácora por fila: la importación deja un único
 evento de resumen (acción masiva) por corrida.
@@ -141,7 +142,7 @@ def ejecutar(
 def _resumen(ctx: Contexto, hoy: date, filas: dict) -> dict:
     """Conteos de interés más allá de creados/actualizados (van al reporte y a la consola)."""
     resumen: dict = {"Fecha de referencia (vigencias)": hoy.isoformat()}
-    for entidad in ("clientes", "polizas", "anexos"):
+    for entidad in ("ramos principales", "clientes", "polizas", "anexos"):
         for clave, valor in sorted(ctx.resumen_extra.get(entidad, {}).items()):
             resumen[f"{entidad}: {clave}"] = valor
     niveles = Counter(i.nivel for i in ctx.incidencias)

@@ -24,7 +24,16 @@ ERROR = "error"
 ADVERTENCIA = "advertencia"
 INFO = "info"
 
-ENTIDADES = ("aseguradoras", "ramos", "sedes", "vendedores", "clientes", "polizas", "anexos")
+ENTIDADES = (
+    "aseguradoras",
+    "ramos principales",
+    "ramos",
+    "sedes",
+    "vendedores",
+    "clientes",
+    "polizas",
+    "anexos",
+)
 
 
 @dataclass(frozen=True)
@@ -81,7 +90,7 @@ class Contexto:
     resumen_extra: dict = field(default_factory=dict)
 
     aseguradoras: dict = field(default_factory=dict)  # nombre normalizado → Aseguradora
-    ramos: dict = field(default_factory=dict)  # (principal, subramo normalizado) → Ramo
+    ramos: dict = field(default_factory=dict)  # (principal, subramo) normalizados → Ramo
     sede_principal: object = None
     sedes: dict = field(default_factory=dict)  # nombre normalizado → Sede
     vendedores: dict = field(default_factory=dict)  # nombre normalizado → Vendedor

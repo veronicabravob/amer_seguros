@@ -1,23 +1,27 @@
-"""Ramos (HU-005) y su comisión por aseguradora desde la hoja «Listado Ramos».
+"""Ramos principales y ramos (HU-005) con su comisión por aseguradora desde la hoja «Listado Ramos».
 
-Cada fila es una pareja ramo × aseguradora: el IDENTIFICADOR se repite por aseguradora. La
-aplicación tiene ocho ramos principales fijos (`Ramo.Principal`, design D1 de HU-005) y el
-sistema anterior usa más líneas («PYME», «HOGAR», «VIDA GRUPO»…): `ramo_principal_app` las
-lleva a la línea de la aplicación y el subramo conserva el texto del origen. Llave natural:
-(ramo principal de la app, subramo sin distinguir mayúsculas).
+Cada fila es una pareja ramo × aseguradora: el IDENTIFICADOR se repite por aseguradora.
+
+El RAMO PRINCIPAL del origen se lleva 1:1 a un `RamoPrincipal` (HU-005 design D13): se reutiliza
+el que tenga el mismo nombre sin distinguir mayúsculas ni acentos o se crea con el nombre en
+mayúsculas iniciales («AUTOS/VEHÍCULOS» → «Autos/Vehículos»). Una línea nueva admite beneficiario
+oneroso si su nombre habla de autos, vehículos o cumplimiento (la regla que antes era fija). El
+subramo conserva el texto del origen. Llave natural del ramo: (ramo principal, subramo), ambos
+sin mayúsculas ni acentos.
 """
 
+import re
 from collections import defaultdict
 
-from apps.catalogos.models import ComisionRamo, Ramo
+from apps.catalogos.models import ComisionRamo, Ramo, RamoPrincipal
 from apps.core.busqueda import normalizar
 
 from . import valores as v
-from .contexto import ERROR, Aviso, Contexto, Mapeo, asignar, persistir, registrar_origen
+from .contexto import ERROR, INFO, Aviso, Contexto, Mapeo, asignar, persistir, registrar_origen
 from .lector import Fila
 
 ENTIDAD = "ramos"
-P = Ramo.Principal
+ENTIDAD_LINEAS = "ramos principales"
 
 C_ID = ("identificador",)
 C_PRINCIPAL = ("ramo principal",)
@@ -27,65 +31,47 @@ C_COMISION = ("% comision", "porcentaje de comision", "porcentaje comision")
 C_IVA = ("% iva", "porcentaje de iva", "porcentaje iva")
 USADAS = {c for g in (C_ID, C_PRINCIPAL, C_SUBRAMO, C_ASEGURADORA, C_COMISION, C_IVA) for c in g}
 
-# Línea del sistema anterior → ramo principal de la aplicación.
-PRINCIPALES = {
-    "autos/vehiculos": P.AUTOS,
-    "autos": P.AUTOS,
-    "vehiculos": P.AUTOS,
-    "cumplimiento": P.CUMPLIMIENTO,
-    "cumplimiento de contrato": P.CUMPLIMIENTO,
-    "arrendamiento": P.CUMPLIMIENTO,
-    "juridica": P.CUMPLIMIENTO,  # cauciones judiciales
-    "responsabilidad civil": P.RESPONSABILIDAD_CIVIL,
-    "responsabilidad civil contra y extra": P.RESPONSABILIDAD_CIVIL,
-    "generales": P.RESPONSABILIDAD_CIVIL,  # su único subramo es RC médica
-    "vida": P.VIDA,
-    "vida grupo": P.VIDA,
-    "vida deudores": P.VIDA,
-    "accidentes personales": P.VIDA,
-    "seguros de accidentes": P.VIDA,
-    "salud": P.SALUD,
-    "arl": P.SALUD,
-    "viajes/turismo": P.SALUD,  # asistencia en viaje
-    "transporte": P.TRANSPORTE,
-    "todo riesgo": P.TODO_RIESGO,
-    "todo riesgo contratista": P.TODO_RIESGO,
-    "pyme": P.TODO_RIESGO,
-    "hogar": P.TODO_RIESGO,
-    "copropiedades": P.TODO_RIESGO,
-    "danos materiales": P.TODO_RIESGO,
-    "manejo": P.MANEJO,
-}
-# El subramo manda cuando contradice la línea (p. ej. «SEGUROS DE ACCIDENTES · MANEJO SECTOR
-# OFICIAL» es un manejo).
-PREFIJOS_SUBRAMO = (
-    ("manejo", P.MANEJO),
-    ("responsabilidad civil", P.RESPONSABILIDAD_CIVIL),
-    ("rc ", P.RESPONSABILIDAD_CIVIL),
-)
+# Siglas que se dejan en mayúsculas y conectores que van en minúscula (salvo al inicio).
+SIGLAS = {"arl", "eps", "ips", "pyme", "pymes", "rc", "sas", "soat"}
+CONECTORES = {"a", "al", "con", "de", "del", "e", "el", "en", "la", "las", "los", "o", "para",
+              "por", "sin", "u", "y"}  # fmt: skip
+SEPARADORES = re.compile(r"([\s/\-]+)")
+# HU-013 CA-4: una línea nueva admite beneficiario oneroso si su nombre contiene alguna de estas.
+PALABRAS_ONEROSO = ("auto", "vehiculo", "cumplimiento")
 
 
-def ramo_principal_app(principal: str, subramo: str) -> str | None:
-    """La línea de la aplicación para (ramo principal, subramo) del origen, o None."""
-    sub = normalizar(subramo)
-    for prefijo, linea in PREFIJOS_SUBRAMO:
-        if sub.startswith(prefijo):
-            return linea
-    clave = normalizar(principal)
-    if clave in PRINCIPALES:
-        return PRINCIPALES[clave]
-    for linea in P.values:
-        if normalizar(linea) == clave:
-            return linea
-    return None
+def nombre_legible(texto: str) -> str:
+    """«AUTOS/VEHÍCULOS» → «Autos/Vehículos»; «CUMPLIMIENTO DE CONTRATO» → «Cumplimiento de
+    Contrato»; «ARL» sigue «ARL». Un texto que ya mezcla mayúsculas y minúsculas se respeta."""
+    limpio = " ".join((texto or "").split())
+    if limpio not in (limpio.upper(), limpio.lower()):
+        return limpio
+    partes = []
+    for i, parte in enumerate(SEPARADORES.split(limpio.lower())):
+        clave = normalizar(parte)
+        if not clave or SEPARADORES.fullmatch(parte):
+            partes.append(parte)
+        elif clave in SIGLAS:
+            partes.append(parte.upper())
+        elif i > 0 and clave in CONECTORES:
+            partes.append(parte)
+        else:
+            partes.append(parte[:1].upper() + parte[1:])
+    return "".join(partes)
+
+
+def admite_oneroso(nombre: str) -> bool:
+    """¿La línea nueva pide beneficiario oneroso? Autos, vehículos o cumplimiento (D13)."""
+    clave = normalizar(nombre)
+    return any(palabra in clave for palabra in PALABRAS_ONEROSO)
 
 
 def llave_ramo(principal: str, subramo: str) -> tuple[str, str] | None:
-    """(principal de la app, subramo normalizado): la llave natural del ramo."""
-    linea = ramo_principal_app(principal, subramo)
-    if linea is None:
+    """(ramo principal normalizado, subramo normalizado): la llave natural del ramo."""
+    clave = normalizar(principal)
+    if not clave:
         return None
-    return linea, normalizar(subramo or principal)
+    return clave, normalizar(subramo or principal)
 
 
 def mapear(fila: Fila) -> Mapeo:
@@ -95,10 +81,6 @@ def mapear(fila: Fila) -> Mapeo:
         return Mapeo(
             {}, [Aviso(fila.columna(*C_PRINCIPAL), "", "Falta el ramo principal", ERROR)], False
         )
-    linea = ramo_principal_app(principal, subramo)
-    if linea is None:
-        motivo = "Ramo principal sin equivalente en la aplicación"
-        return Mapeo({}, [Aviso(fila.columna(*C_PRINCIPAL), principal, motivo, ERROR)], False)
     avisos = []
     try:
         pct_comision = v.porcentaje(fila.get(*C_COMISION))
@@ -112,7 +94,7 @@ def mapear(fila: Fila) -> Mapeo:
         pct_iva = None
     return Mapeo(
         {
-            "ramo_principal": linea,
+            "ramo_principal": nombre_legible(principal)[:120],
             "subramo": subramo[:120],
             "aseguradora": normalizar(v.texto(fila.get(*C_ASEGURADORA))),
             "pct_comision": pct_comision if pct_comision is not None else v.CERO,
@@ -132,33 +114,79 @@ def importar(ctx: Contexto, filas: list[Fila]) -> None:
         if not mapeo.valido:
             ctx.contadores[ENTIDAD].errores += 1
             continue
-        llave = (mapeo.valores["ramo_principal"], normalizar(mapeo.valores["subramo"]))
+        llave = llave_ramo(mapeo.valores["principal_origen"], mapeo.valores["subramo"])
         grupos[llave].append((fila, mapeo.valores))
 
+    lineas: dict[str, RamoPrincipal | None] = {}
     for llave, miembros in grupos.items():
         primera, datos = miembros[0]
+        linea = _linea(ctx, lineas, llave[0], primera, datos["ramo_principal"])
+        if linea is None:
+            ctx.contadores[ENTIDAD].errores += 1
+            continue
         # IVA del ramo (HU-015 CA-2): exento sólo si ninguna aseguradora lo cobra.
         ivas = [d["pct_iva"] for _, d in miembros if d["pct_iva"] is not None]
         valores = {
-            "ramo_principal": datos["ramo_principal"],
+            "ramo_principal": linea,
             "subramo": datos["subramo"],
             "aplica_iva": not ivas or any(i > 0 for i in ivas),
             # El sistema anterior liquida el IVA sobre prima + gastos (ver el reporte).
             "calcular_iva_gastos": True,
             "activo": True,
         }
-        ramo = _ramo_existente(*llave) or Ramo()
+        ramo = _ramo_existente(linea, llave[1]) or Ramo()
         cambios = asignar(ramo, valores)
         if not persistir(ctx, ENTIDAD, primera, ramo, cambios):
             continue
         ctx.ramos[llave] = ramo
         _comisiones(ctx, ramo, miembros)
-    for ramo in Ramo.objects.all():
-        ctx.ramos.setdefault((ramo.ramo_principal, normalizar(ramo.subramo)), ramo)
+    for ramo in Ramo.objects.select_related("ramo_principal"):
+        ctx.ramos.setdefault(
+            (ramo.ramo_principal.nombre_normalizado, normalizar(ramo.subramo)), ramo
+        )
+    _resumir_lineas(ctx, lineas)
 
 
-def _ramo_existente(principal: str, subramo_normalizado: str) -> Ramo | None:
-    for ramo in Ramo.objects.filter(ramo_principal=principal):
+def _linea(
+    ctx: Contexto, lineas: dict, clave: str, fila: Fila, nombre: str
+) -> RamoPrincipal | None:
+    """El ramo principal de la clave: el ya resuelto, el existente o uno nuevo (activo)."""
+    if clave in lineas:
+        return lineas[clave]
+    linea = RamoPrincipal.objects.filter(nombre_normalizado=clave).first()
+    if linea is not None:
+        ctx.contadores[ENTIDAD_LINEAS].sin_cambios += 1
+        if not linea.activo:
+            motivo = "El ramo principal está inactivo en la aplicación: el ramo queda asociado"
+            ctx.anotar(ENTIDAD_LINEAS, fila, Aviso(fila.columna(*C_PRINCIPAL), nombre, motivo))
+    else:
+        linea = RamoPrincipal(nombre=nombre, admite_beneficiario_oneroso=admite_oneroso(nombre))
+        if persistir(ctx, ENTIDAD_LINEAS, fila, linea, []):
+            oneroso = "sí" if linea.admite_beneficiario_oneroso else "no"
+            motivo = f"Ramo principal creado (admite beneficiario oneroso: {oneroso})"
+            ctx.anotar(
+                ENTIDAD_LINEAS, fila, Aviso(fila.columna(*C_PRINCIPAL), nombre, motivo, INFO)
+            )
+        else:
+            linea = None
+    lineas[clave] = linea
+    return linea
+
+
+def _resumir_lineas(ctx: Contexto, lineas: dict) -> None:
+    """Para el reporte: las líneas usadas y cuáles admiten beneficiario oneroso."""
+    usadas = sorted((linea for linea in lineas.values() if linea is not None), key=str)
+    ctx.resumen_extra[ENTIDAD_LINEAS] = {
+        "usados": len(usadas),
+        "con beneficiario oneroso": ", ".join(
+            linea.nombre for linea in usadas if linea.admite_beneficiario_oneroso
+        )
+        or "ninguno",
+    }
+
+
+def _ramo_existente(linea: RamoPrincipal, subramo_normalizado: str) -> Ramo | None:
+    for ramo in Ramo.objects.filter(ramo_principal=linea):
         if normalizar(ramo.subramo) == subramo_normalizado:
             return ramo
     return None

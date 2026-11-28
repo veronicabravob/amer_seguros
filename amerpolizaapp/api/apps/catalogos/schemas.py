@@ -6,6 +6,7 @@ from decimal import Decimal
 from ninja import Schema
 from pydantic import Field
 
+from apps.parametros.schemas import CatalogoIn, CatalogoOut
 from apps.usuarios.permisos import puede
 
 
@@ -49,6 +50,26 @@ class EstadoAseguradoraIn(Schema):
     activa: bool
 
 
+# --- ramos principales (HU-005 D13) -------------------------------------------------------
+
+
+class RamoPrincipalIn(CatalogoIn):
+    nombre: str = Field(..., max_length=120, examples=["Hogar"])
+    admite_beneficiario_oneroso: bool = Field(
+        False, description="Los ramos de esta línea piden beneficiario oneroso (HU-013 CA-4)"
+    )
+
+
+class RamoPrincipalOut(CatalogoOut):
+    admite_beneficiario_oneroso: bool
+    ramos: int = Field(0, description="Ramos que usan la línea (con alguno no se elimina)")
+
+    @staticmethod
+    def resolve_ramos(obj):
+        anotado = getattr(obj, "ramos_asociados", None)
+        return anotado if anotado is not None else obj.ramos.count()
+
+
 # --- ramos (HU-005) -----------------------------------------------------------------------
 
 
@@ -59,9 +80,14 @@ class ComisionIn(Schema):
 
 
 class RamoIn(Schema):
-    """`comisiones` reemplaza por completo las del ramo; el orden define la principal."""
+    """`comisiones` reemplaza por completo las del ramo; el orden define la principal.
 
-    ramo_principal: str = Field(max_length=40)
+    El ramo principal se elige por `ramo_principal_id` (lo que envía el formulario) o, por
+    compatibilidad, por su nombre en `ramo_principal`; si llegan los dos manda el id (D13).
+    """
+
+    ramo_principal_id: int | None = Field(None, examples=[1])
+    ramo_principal: str | None = Field(None, max_length=120, examples=["Autos/Vehículos"])
     subramo: str = Field(max_length=120)
     calcular_iva_gastos: bool = False
     aplica_iva: bool = True
@@ -112,6 +138,8 @@ class ComisionOut(Schema):
 
 class RamoOut(Schema):
     id: int
+    ramo_principal_id: int
+    # El nombre de la línea, como texto: la forma que ya consumían el listado y las pólizas.
     ramo_principal: str
     subramo: str
     calcular_iva_gastos: bool
@@ -122,6 +150,10 @@ class RamoOut(Schema):
     comisiones: list[ComisionOut]
     aseguradora_principal: str | None
     adicionales: int
+
+    @staticmethod
+    def resolve_ramo_principal(obj):
+        return obj.ramo_principal.nombre
 
     @staticmethod
     def resolve_comisiones(obj):

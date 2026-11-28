@@ -1,4 +1,5 @@
-"""Semilla de los catálogos: aseguradoras (HU-004 D10) y ramos (HU-005 D12) del prototipo.
+"""Semilla de los catálogos: aseguradoras (HU-004 D10), ramos principales y ramos (HU-005 D12 y
+D13) del prototipo.
 
 Vienen de `app/src/data/mockData.ts`. Los nombres y NIT de las aseguradoras se conservaron a
 propósito al anonimizar (son personas jurídicas públicas, ver `docs/DATOS.md`); los correos y
@@ -7,7 +8,9 @@ teléfonos son los de contacto que ya mostraba el prototipo.
 
 from decimal import Decimal
 
-from .models import Aseguradora, ComisionRamo, Ramo
+from apps.core.busqueda import normalizar
+
+from .models import Aseguradora, ComisionRamo, Ramo, RamoPrincipal
 
 ASEGURADORAS = [
     ("Allianz Seguros", "860.026.182-5", "contacto@allianz.co", "+57 601 743 7700"),
@@ -44,7 +47,33 @@ NITS = [nit for _, nit, _, _ in ASEGURADORAS]
 RETENCIONES = {"900.814.916-1": ("11.00", "15.00", "0.97")}  # Berkley (ReteIVA sobre el IVA)
 SIN_RETENCIONES = ("0.00", "0.00", "0.00")
 
-P = Ramo.Principal
+
+class Linea:
+    """Nombres de las ocho líneas de negocio del prototipo (las siembra la migración 0005)."""
+
+    AUTOS = "Autos/Vehículos"
+    CUMPLIMIENTO = "Cumplimiento"
+    RESPONSABILIDAD_CIVIL = "Responsabilidad Civil"
+    VIDA = "Vida"
+    SALUD = "Salud"
+    TRANSPORTE = "Transporte"
+    TODO_RIESGO = "Todo Riesgo"
+    MANEJO = "Manejo"
+
+
+# (nombre, admite beneficiario oneroso): igual que la migración 0005 (HU-013 CA-4).
+LINEAS = [
+    (Linea.AUTOS, True),
+    (Linea.CUMPLIMIENTO, True),
+    (Linea.RESPONSABILIDAD_CIVIL, False),
+    (Linea.VIDA, False),
+    (Linea.SALUD, False),
+    (Linea.TRANSPORTE, False),
+    (Linea.TODO_RIESGO, False),
+    (Linea.MANEJO, False),
+]
+
+P = Linea
 AXA, BERKLEY, HDI, PREVISORA = "860.002.184-6", "900.814.916-1", "860.004.875-6", "860.002.400-2"
 
 # (ramo principal, subramo, NIT de la aseguradora principal, "+N" del prototipo, IVA en gastos)
@@ -92,13 +121,35 @@ def sembrar(stdout) -> None:
     _sembrar_ramos(stdout)
 
 
+def sembrar_lineas(stdout=None) -> dict[str, RamoPrincipal]:
+    """Crea o repone (y reactiva) las ocho líneas del prototipo. Idempotente.
+
+    Devuelve las líneas por nombre normalizado. La migración 0005 ya las crea en toda base; esto
+    las repone si alguien las editó o las inactivó en la demostración.
+    """
+    lineas, creadas = {}, 0
+    for nombre, oneroso in LINEAS:
+        elemento, creada = RamoPrincipal.objects.update_or_create(
+            nombre_normalizado=normalizar(nombre),
+            defaults={"nombre": nombre, "admite_beneficiario_oneroso": oneroso, "activo": True},
+        )
+        lineas[elemento.nombre_normalizado] = elemento
+        creadas += int(creada)
+    if stdout is not None:
+        stdout.write(
+            f"catalogos: ramos principales creados {creadas} · actualizados {len(LINEAS) - creadas}"
+        )
+    return lineas
+
+
 def _sembrar_ramos(stdout) -> None:
     """Ramos del prototipo con su aseguradora principal y tantas adicionales como su "+N"."""
     por_nit = {a.nit: a for a in Aseguradora.objects.filter(nit__in=NITS)}
+    lineas = sembrar_lineas(stdout)
     creados = 0
     for principal, subramo, nit_principal, adicionales, iva in RAMOS:
         ramo, creado = Ramo.objects.update_or_create(
-            ramo_principal=principal,
+            ramo_principal=lineas[normalizar(principal)],
             subramo=subramo,
             defaults={
                 "calcular_iva_gastos": iva,
@@ -127,7 +178,9 @@ def _sembrar_ramos(stdout) -> None:
 def limpiar(stdout) -> None:
     """Borra los ramos y las aseguradoras de demostración (sólo los del prototipo)."""
     for principal, subramo, *_ in RAMOS:
-        Ramo.objects.filter(ramo_principal=principal, subramo=subramo).delete()
+        Ramo.objects.filter(
+            ramo_principal__nombre_normalizado=normalizar(principal), subramo=subramo
+        ).delete()
     # Una aseguradora con ramos creados a mano no se borra (`PROTECT`): se deja.
     borradas, _ = (
         Aseguradora.objects.filter(nit__in=NITS).exclude(comisiones_ramo__isnull=False).delete()

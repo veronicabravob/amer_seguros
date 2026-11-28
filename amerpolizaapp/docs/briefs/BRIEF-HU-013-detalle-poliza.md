@@ -78,7 +78,9 @@ navegación, y deja las demás pestañas declaradas para la épica del expedient
 1. **Conservación de los filtros al volver (CA-6)**: ¿los filtros viajan en la URL del listado o se
    guardan en el contexto del cliente? La URL es más simple de probar y permite compartir enlaces.
 2. **Beneficiario oneroso**: ¿qué configuración decide que "el ramo lo exige"? Si es un atributo del
-   ramo, hay que agregarlo a HU-005 antes de especificar CA-4.
+   ramo, hay que agregarlo a HU-005 antes de especificar CA-4. — **Resuelta (2026-11-28)**: la
+   marca "Admite beneficiario oneroso" del ramo principal (HU-005, cambio
+   `hu-005-ramo-principal-catalogo`), configurable en Configuración → Ramos principales.
 3. **Relación tomador/asegurado**: ¿catálogo de relaciones o texto libre? Y si el asegurado puede
    ser un cliente distinto del tomador, confirmar que ambos son clientes registrados.
 4. **Forma de pago**: no aparece en ninguna otra HU ni catálogo. Definir su origen (lista fija o

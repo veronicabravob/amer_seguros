@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from apps.catalogos.models import Ramo
+from apps.catalogos.tests.lineas import Linea
 from apps.clientes.models import Cliente
 from apps.core.models import Bitacora
 from apps.polizas import services
@@ -99,7 +99,7 @@ def test_hu012_ca3_aseguradora_y_ramo_con_chip_activo(
     admin, crear_poliza, crear_aseguradora, crear_ramo
 ):
     otra = crear_aseguradora(nombre="Otra Aseguradora", nit="860.004.875-6")
-    vida = crear_ramo(principal=Ramo.Principal.VIDA, subramo="Vida Grupo")
+    vida = crear_ramo(principal=Linea.VIDA, subramo="Vida Grupo")
     objetivo = crear_poliza(numero="OBJ-1", aseguradora=otra, ramo=vida, fin=10)
     crear_poliza(numero="X-1", aseguradora=otra, ramo=vida, fin=200)  # otro estado
     crear_poliza(numero="X-2", aseguradora=otra, fin=10)  # otro ramo
@@ -112,7 +112,7 @@ def test_hu012_ca3_aseguradora_y_ramo_con_chip_activo(
 
 def test_hu012_ca3_opciones_de_los_selectores(admin, crear_poliza, crear_aseguradora, crear_ramo):
     zeta = crear_aseguradora(nombre="Zeta Seguros", nit="860.004.875-6")
-    crear_poliza(aseguradora=zeta, ramo=crear_ramo(principal=Ramo.Principal.VIDA, subramo="Vida"))
+    crear_poliza(aseguradora=zeta, ramo=crear_ramo(principal=Linea.VIDA, subramo="Vida"))
     crear_poliza()
     pagina = services.listar_polizas(admin, services.Filtros())
     assert [a["nombre"] for a in pagina.aseguradoras] == ["Aseguradora Uno", "Zeta Seguros"]
@@ -201,10 +201,8 @@ def test_hu012_d4_cuenta_sin_sede_ve_todas(crear_usuario, crear_poliza, crear_se
 
 
 def test_nombre_del_ramo_sin_repetir_el_principal(crear_ramo):
-    assert services.nombre_ramo(crear_ramo(Ramo.Principal.CUMPLIMIENTO, "Cumplimiento")) == (
-        "Cumplimiento"
-    )
-    assert services.nombre_ramo(crear_ramo(Ramo.Principal.CUMPLIMIENTO, "Seriedad")) == (
+    assert services.nombre_ramo(crear_ramo(Linea.CUMPLIMIENTO, "Cumplimiento")) == ("Cumplimiento")
+    assert services.nombre_ramo(crear_ramo(Linea.CUMPLIMIENTO, "Seriedad")) == (
         "Cumplimiento · Seriedad"
     )
 

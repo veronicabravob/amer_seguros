@@ -1,18 +1,21 @@
 /** Llamadas de ramos y subramos (HU-005). */
 
 import { pedir } from './client';
+import type { RamoPrincipal } from './parametros';
 
-/** Líneas de negocio (lista fija, igual que `Ramo.Principal` en el backend). */
-export const RAMOS_PRINCIPALES = [
-  'Autos/Vehículos',
-  'Cumplimiento',
-  'Responsabilidad Civil',
-  'Vida',
-  'Salud',
-  'Transporte',
-  'Todo Riesgo',
-  'Manejo',
-] as const;
+/**
+ * Ramos principales (líneas de negocio): catálogo configurable desde HU-005 D13. El formulario
+ * de ramo sólo ofrece los activos (`activo: true`).
+ */
+export function listarRamosPrincipales(
+  filtros: { activo?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<RamoPrincipal[]> {
+  return pedir<RamoPrincipal[]>('/parametros/ramos-principales', {
+    query: { activo: filtros.activo },
+    signal,
+  });
+}
 
 /** Porcentajes y dinero viajan como texto decimal (`"15.00"`), nunca como `float`. */
 export type Comision = {
@@ -27,6 +30,8 @@ export type Comision = {
 
 export type Ramo = {
   id: number;
+  ramo_principal_id: number;
+  /** Nombre del ramo principal (la forma de texto que ya mostraban listado y pólizas). */
   ramo_principal: string;
   subramo: string;
   calcular_iva_gastos: boolean;
@@ -43,7 +48,7 @@ export type Ramo = {
 export type ComisionEntrada = { aseguradora_id: number; pct: string; gastos_defecto: string };
 
 export type RamoEntrada = {
-  ramo_principal: string;
+  ramo_principal_id: number;
   subramo: string;
   calcular_iva_gastos: boolean;
   aplica_iva: boolean;

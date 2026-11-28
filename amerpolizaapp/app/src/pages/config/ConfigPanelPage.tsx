@@ -90,6 +90,16 @@ const catalogCards: CardDef[] = [
     ),
   },
   {
+    to: '/configuracion/ramos-principales',
+    title: 'Ramos principales',
+    desc: 'Líneas de negocio y beneficiario oneroso',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M4 6h16M4 12h10M4 18h6" />
+      </svg>
+    ),
+  },
+  {
     to: '/configuracion/coberturas',
     title: 'Coberturas',
     desc: 'Amparos disponibles por ramo',

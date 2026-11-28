@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.catalogos.models import Ramo
+from apps.catalogos.tests.lineas import Linea
 from apps.polizas.models import Poliza
 from apps.tablero import services
 from apps.usuarios.models import Usuario
@@ -138,11 +138,11 @@ def test_hu023_produccion_del_asesor_es_su_cartera(admin, asesor, sede, crear_po
 @pytest.fixture
 def ramos(crear_ramo):
     return {
-        "autos": crear_ramo(Ramo.Principal.AUTOS, "Livianos"),
-        "autos2": crear_ramo(Ramo.Principal.AUTOS, "Pesados"),
-        "cumplimiento": crear_ramo(Ramo.Principal.CUMPLIMIENTO, "Seriedad"),
-        "vida": crear_ramo(Ramo.Principal.VIDA, "Vida Grupo"),
-        "salud": crear_ramo(Ramo.Principal.SALUD, "Familiar"),
+        "autos": crear_ramo(Linea.AUTOS, "Livianos"),
+        "autos2": crear_ramo(Linea.AUTOS, "Pesados"),
+        "cumplimiento": crear_ramo(Linea.CUMPLIMIENTO, "Seriedad"),
+        "vida": crear_ramo(Linea.VIDA, "Vida Grupo"),
+        "salud": crear_ramo(Linea.SALUD, "Familiar"),
     }
 
 

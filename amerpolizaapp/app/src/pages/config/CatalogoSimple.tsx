@@ -57,6 +57,11 @@ export type CatalogoSimpleProps<T extends ElementoCatalogo, E extends EntradaCat
   celdaNombre?: (elemento: T) => ReactNode;
   columnasExtra?: ColumnaExtra<T>[];
   CamposExtra?: (props: CamposExtraProps<E>) => ReactNode;
+  /**
+   * Advertencia al apagar "Activo" en la edición (p. ej. un ramo principal que usan ramos,
+   * HU-005 D13). `null` si no hay nada que advertir: inactivar siempre está permitido.
+   */
+  avisoInactivar?: (elemento: T) => string | null;
 };
 
 type Errores = { campos: Partial<Record<string, string>>; general: string | null };
@@ -102,6 +107,7 @@ export default function CatalogoSimple<T extends ElementoCatalogo, E extends Ent
     celdaNombre,
     columnasExtra = [],
     CamposExtra,
+    avisoInactivar,
   } = props;
   const navigate = useNavigate();
 
@@ -180,6 +186,10 @@ export default function CatalogoSimple<T extends ElementoCatalogo, E extends Ent
   }
 
   const errorNombre = errores.campos.nombre;
+  const aviso =
+    editando !== null && editando !== 'nuevo' && editando.activo && !activo && avisoInactivar
+      ? avisoInactivar(editando)
+      : null;
   const columnas = 3 + columnasExtra.length;
 
   return (
@@ -333,6 +343,11 @@ export default function CatalogoSimple<T extends ElementoCatalogo, E extends Ent
               <span className="trow-l">Activo</span>
               <Switch on={activo} onToggle={() => setActivo((v) => !v)} />
             </div>
+          )}
+          {aviso !== null && (
+            <span className="hint wn" role="status" data-testid={`${p}-aviso-inactivar`}>
+              {aviso}
+            </span>
           )}
           <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
             <button className="btn" style={{ flex: 1 }} onClick={cerrarModal} type="button">Cancelar</button>

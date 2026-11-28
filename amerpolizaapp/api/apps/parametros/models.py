@@ -7,6 +7,7 @@ Cuatro tablas sobre una base abstracta común: cada una tiene su propio `unique`
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models import QuerySet
 
 from apps.core.busqueda import normalizar
 from apps.core.models import ModeloAuditable
@@ -34,6 +35,11 @@ class CatalogoSimple(ModeloAuditable):
 
     def __str__(self):
         return self.nombre
+
+    @classmethod
+    def anotar_listado(cls, consulta: QuerySet) -> QuerySet:
+        """Columnas calculadas del listado; cada catálogo agrega las suyas (p. ej. conteos)."""
+        return consulta
 
     def _normalizar(self):
         self.nombre = " ".join((self.nombre or "").split())

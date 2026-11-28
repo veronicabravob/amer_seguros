@@ -8,8 +8,8 @@ import {
   eliminarRamo,
   fechaCorta,
   listarRamos,
+  listarRamosPrincipales,
   obtenerRamo,
-  RAMOS_PRINCIPALES,
 } from './ramos';
 
 function respuesta(estado: number, cuerpo: unknown) {
@@ -37,7 +37,7 @@ describe('rutas', () => {
 
   it('detalle, alta, edición, estado y eliminación', async () => {
     const datos = {
-      ramo_principal: RAMOS_PRINCIPALES[0],
+      ramo_principal_id: 1,
       subramo: 'Livianos',
       calcular_iva_gastos: true,
       aplica_iva: true,
@@ -60,6 +60,16 @@ describe('rutas', () => {
       expect.objectContaining({ method: 'PATCH', body: '{"activo":false}' }),
     ]);
     expect(llamada(4)).toEqual(['/api/ramos/3', expect.objectContaining({ method: 'DELETE' })]);
+  });
+});
+
+describe('ramos principales (HU-005 D13)', () => {
+  it('el formulario pide sólo los activos al catálogo configurable', async () => {
+    await listarRamosPrincipales({ activo: true });
+    await listarRamosPrincipales();
+
+    expect(llamada(0)[0]).toBe('/api/parametros/ramos-principales?activo=true');
+    expect(llamada(1)[0]).toBe('/api/parametros/ramos-principales');
   });
 });
 

@@ -1,8 +1,16 @@
-/** Llamadas de los catálogos simples (HU-006): coberturas, motivos, estados de siniestro y tipos de afiliación. */
+/**
+ * Llamadas de los catálogos simples (HU-006): coberturas, motivos, estados de siniestro y tipos de
+ * afiliación; y, con el mismo contrato, los ramos principales (HU-005 D13).
+ */
 
 import { pedir } from './client';
 
-export type RecursoCatalogo = 'coberturas' | 'motivos' | 'estados-siniestro' | 'tipos-afiliacion';
+export type RecursoCatalogo =
+  | 'coberturas'
+  | 'motivos'
+  | 'estados-siniestro'
+  | 'tipos-afiliacion'
+  | 'ramos-principales';
 
 export type ElementoCatalogo = {
   id: number;
@@ -19,11 +27,18 @@ export type MotivoPoliza = ElementoCatalogo & {
   anexo: boolean;
 };
 export type EstadoSiniestro = ElementoCatalogo & { color: string };
+export type RamoPrincipal = ElementoCatalogo & {
+  /** HU-013 CA-4: los ramos de esta línea piden beneficiario oneroso. */
+  admite_beneficiario_oneroso: boolean;
+  /** Ramos que usan la línea: con alguno no se elimina, sólo se inactiva. */
+  ramos: number;
+};
 
 /** Lo que se envía al crear o editar: el nombre más los campos propios del catálogo. */
 export type EntradaCatalogo = { nombre: string };
 export type EntradaMotivo = EntradaCatalogo & Pick<MotivoPoliza, 'cancelacion' | 'no_renovacion' | 'anexo'>;
 export type EntradaEstadoSiniestro = EntradaCatalogo & Pick<EstadoSiniestro, 'color'>;
+export type EntradaRamoPrincipal = EntradaCatalogo & Pick<RamoPrincipal, 'admite_beneficiario_oneroso'>;
 
 const ruta = (recurso: RecursoCatalogo) => `/parametros/${recurso}`;
 

@@ -2,8 +2,10 @@
  * HU-005 — Gestionar ramos y subramos.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/archive/2026-11-10-hu-005-ramos/specs/ramos/spec.md`
- * (sincronizado en `openspec/specs/ramos/spec.md`).
+ * `openspec/changes/archive/2026-11-10-hu-005-ramos/specs/ramos/spec.md` y de
+ * `openspec/changes/archive/2026-11-28-hu-005-ramo-principal-catalogo/specs/ramos/spec.md`
+ * (sincronizados en `openspec/specs/ramos/spec.md`). Desde D13 el ramo principal es un catálogo
+ * configurable: el `<select>` lista los activos por nombre y envía el id.
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -19,8 +21,18 @@ import {
 const LISTADO = '/configuracion/ramos';
 
 type ComisionApi = { aseguradora_id: number; pct: string };
+type RamoPrincipalApi = {
+  id: number;
+  nombre: string;
+  activo: boolean;
+  admite_beneficiario_oneroso: boolean;
+  ramos: number;
+};
+const PRINCIPALES = '/configuracion/ramos-principales';
 type RamoApi = {
   id: number;
+  ramo_principal_id: number;
+  ramo_principal: string;
   subramo: string;
   activo: boolean;
   calcular_iva_gastos: boolean;
@@ -66,12 +78,30 @@ async function buscar(page: Page, texto: string) {
   await page.getByTestId('ramo-buscador').fill(texto);
 }
 
-async function crearRamoPorApi(page: Page, subramo: string, comisiones: ComisionApi[] = []) {
-  const { estado, cuerpo } = await llamarApi<RamoApi>(page, 'POST', '/ramos', {
+async function crearRamoPorApi(
+  page: Page,
+  subramo: string,
+  comisiones: ComisionApi[] = [],
+  principal: { ramo_principal_id: number } | { ramo_principal: string } = {
     ramo_principal: 'Transporte',
+  },
+) {
+  const { estado, cuerpo } = await llamarApi<RamoApi>(page, 'POST', '/ramos', {
+    ...principal,
     subramo,
     comisiones,
   });
+  expect(estado).toBe(201);
+  return cuerpo;
+}
+
+async function crearRamoPrincipalPorApi(page: Page, nombre: string, oneroso = false) {
+  const { estado, cuerpo } = await llamarApi<RamoPrincipalApi>(
+    page,
+    'POST',
+    '/parametros/ramos-principales',
+    { nombre, admite_beneficiario_oneroso: oneroso },
+  );
   expect(estado).toBe(201);
   return cuerpo;
 }
@@ -98,7 +128,7 @@ test.describe('Requirement · Registro de ramo con subramo', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-005-ca1-alta.png'), fullPage: true });
   });
 
-  test('CA-1 · ramo principal fuera de la lista', async ({ page }) => {
+  test('CA-1 · ramo principal fuera de la lista (no existe en el catálogo)', async ({ page }) => {
     const { estado, cuerpo } = await llamarApi<{ campo: string }>(page, 'POST', '/ramos', {
       ramo_principal: 'Mascotas',
       subramo: nombreUnico('Perros'),
@@ -307,5 +337,106 @@ test.describe('Requirement · Sólo el administrador modifica los ramos', () => 
       `/ramos?q=${encodeURIComponent(subramo)}`,
     );
     expect(busqueda.cuerpo).toEqual([]);
+  });
+});
+
+test.describe('Requirement · Ramo principal configurable', () => {
+  test('@regresion D13 · crear un ramo principal y usarlo en un ramo nuevo', async ({ page }, testInfo) => {
+    const nombre = nombreUnico('Hogar');
+    const subramo = nombreUnico('Vivienda');
+    await page.goto(PRINCIPALES);
+    await expect(page.getByTestId('ramo-principal-fila').first()).toBeVisible();
+
+    await page.getByTestId('btn-crear-ramo-principal').click();
+    await page.getByTestId('ramo-principal-nombre').fill(nombre);
+    await page.getByTestId('ramo-principal-switch-oneroso').getByRole('switch').click();
+    const [alta] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/parametros/ramos-principales' &&
+          r.request().method() === 'POST',
+      ),
+      page.getByTestId('btn-guardar-ramo-principal').click(),
+    ]);
+    expect(alta.status()).toBe(201);
+    const linea = (await alta.json()) as RamoPrincipalApi;
+    expect(linea.admite_beneficiario_oneroso).toBe(true);
+    await page.getByTestId('ramo-principal-buscador').fill(nombre);
+    const filaLinea = page.getByTestId('ramo-principal-fila');
+    await expect(filaLinea).toHaveCount(1);
+    await expect(filaLinea.getByTestId('ramo-principal-oneroso')).toHaveAttribute('data-activa', 'true');
+    await page.screenshot({ path: testInfo.outputPath('hu-005-d13-ramo-principal.png'), fullPage: true });
+
+    await abrirAlta(page);
+    await llenarDatos(page, nombre, subramo);
+    const respuesta = await guardar(page);
+
+    expect(respuesta.status()).toBe(201);
+    const creado = (await respuesta.json()) as RamoApi;
+    expect(creado.ramo_principal_id).toBe(linea.id);
+    await expect(page).toHaveURL(new RegExp(`${LISTADO}$`));
+    await buscar(page, subramo);
+    await expect(page.getByTestId('ramo-fila').getByTestId('ramo-principal')).toHaveText(nombre);
+    await page.screenshot({ path: testInfo.outputPath('hu-005-d13-ramo-con-linea.png'), fullPage: true });
+  });
+
+  test('D13 · un ramo principal inactivo no se ofrece en ramos nuevos', async ({ page }) => {
+    const linea = await crearRamoPrincipalPorApi(page, nombreUnico('Mascotas'));
+    const { estado } = await llamarApi(
+      page,
+      'PATCH',
+      `/parametros/ramos-principales/${linea.id}/estado`,
+      { activo: false },
+    );
+    expect(estado).toBe(200);
+
+    await abrirAlta(page);
+
+    const select = page.getByTestId('campo-ramo_principal');
+    await expect(select.locator('option', { hasText: 'Transporte' })).toHaveCount(1);
+    await expect(select.locator('option', { hasText: linea.nombre })).toHaveCount(0);
+  });
+
+  test('D13 · un ramo principal con ramos no se elimina: se inactiva', async ({ page }) => {
+    const linea = await crearRamoPrincipalPorApi(page, nombreUnico('Copropiedades'));
+    await crearRamoPorApi(page, nombreUnico('Edificios'), [], { ramo_principal_id: linea.id });
+    await page.goto(PRINCIPALES);
+    await page.getByTestId('ramo-principal-buscador').fill(linea.nombre);
+    await expect(page.getByTestId('ramo-principal-fila')).toHaveCount(1);
+    await expect(page.getByTestId('ramo-principal-ramos')).toHaveText('1');
+
+    await page.getByTestId('ramo-principal-eliminar').click();
+    await page.getByTestId('btn-confirmar-eliminar-ramo-principal').click();
+    await expect(page.getByTestId('ramo-principal-eliminar-error')).toContainText('Inactívalo');
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+
+    await page.getByTestId('ramo-principal-editar').click();
+    await page.getByRole('switch').last().click();
+    await expect(page.getByTestId('ramo-principal-aviso-inactivar')).toContainText('1 ramo la usa');
+    await page.getByTestId('btn-guardar-ramo-principal').click();
+    await expect(page.getByTestId('ramo-principal-inactivo')).toBeVisible();
+  });
+
+  test('D13 · la marca de beneficiario oneroso del ramo principal decide la póliza', async ({ page }) => {
+    const linea = await crearRamoPrincipalPorApi(page, nombreUnico('Leasing'), true);
+    const ramo = await crearRamoPorApi(page, nombreUnico('Equipos'), [], {
+      ramo_principal_id: linea.id,
+    });
+    const clienteId = await crearClientePorApi(page);
+    const polizaId = crearPolizaEnBase({ numero: numeroUnico('ONE'), clienteId, ramoId: ramo.id });
+
+    await page.goto(`/polizas/${polizaId}`);
+    await page.getByTestId('tab-tomador').click();
+    await expect(page.getByTestId('beneficiario-nombre')).toBeVisible();
+    await expect(page.getByTestId('beneficiario-no-aplica')).toHaveCount(0);
+
+    const { estado } = await llamarApi(page, 'PUT', `/parametros/ramos-principales/${linea.id}`, {
+      nombre: linea.nombre,
+      admite_beneficiario_oneroso: false,
+    });
+    expect(estado).toBe(200);
+    await page.reload();
+    await page.getByTestId('tab-tomador').click();
+    await expect(page.getByTestId('beneficiario-no-aplica')).toHaveText('No aplica');
   });
 });

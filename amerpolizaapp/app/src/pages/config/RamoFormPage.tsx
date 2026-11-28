@@ -6,8 +6,8 @@ import {
   cambiarEstadoRamo,
   crearRamo,
   eliminarRamo,
+  listarRamosPrincipales,
   obtenerRamo,
-  RAMOS_PRINCIPALES,
   type RamoEntrada,
 } from '../../api/ramos';
 import { useConsulta } from '../../api/useConsulta';
@@ -46,6 +46,7 @@ export default function RamoFormPage() {
   const editando = id !== null;
   const back = () => navigate('/configuracion/ramos');
 
+  /** Id del ramo principal elegido, como texto del `<select>` (`''` sin elegir). */
   const [ramoPrincipal, setRamoPrincipal] = useState('');
   const [subramo, setSubramo] = useState('');
   const [ivaGastos, setIvaGastos] = useState(false);
@@ -60,12 +61,14 @@ export default function RamoFormPage() {
   const siguienteClave = useRef(1);
 
   const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
+  // HU-005 D13: el ramo principal sale del catálogo configurable, sólo los activos.
+  const principales = useConsulta((signal) => listarRamosPrincipales({ activo: true }, signal), []);
   const carga = useConsulta((signal) => obtenerRamo(id ?? 0, signal), [id], { activa: editando });
 
   useEffect(() => {
     const ramo = carga.datos;
     if (ramo === null) return;
-    setRamoPrincipal(ramo.ramo_principal);
+    setRamoPrincipal(String(ramo.ramo_principal_id));
     setSubramo(ramo.subramo);
     setIvaGastos(ramo.calcular_iva_gastos);
     setAplicaIva(ramo.aplica_iva);
@@ -100,6 +103,19 @@ export default function RamoFormPage() {
     }
     return lista;
   }, [aseguradoras.datos, carga.datos]);
+
+  // Opciones de ramo principal: los activos y, al editar, el que el ramo ya tiene aunque se haya
+  // inactivado (igual que las aseguradoras).
+  const opcionesPrincipal = useMemo(() => {
+    const lista = (principales.datos ?? []).map((p) => ({ id: p.id, nombre: p.nombre }));
+    const actual = carga.datos;
+    if (actual && !lista.some((p) => p.id === actual.ramo_principal_id)) {
+      // Mientras el catálogo carga, el del ramo se muestra con su nombre tal cual.
+      const sufijo = principales.datos === null ? '' : ' (inactivo)';
+      lista.push({ id: actual.ramo_principal_id, nombre: `${actual.ramo_principal}${sufijo}` });
+    }
+    return lista;
+  }, [principales.datos, carga.datos]);
 
   const quitarError = (campo: string) =>
     setErrores((previos) => {
@@ -144,7 +160,7 @@ export default function RamoFormPage() {
       return;
     }
     const datos: RamoEntrada = {
-      ramo_principal: ramoPrincipal,
+      ramo_principal_id: Number(ramoPrincipal),
       subramo,
       calcular_iva_gastos: ivaGastos,
       aplica_iva: aplicaIva,
@@ -307,8 +323,8 @@ export default function RamoFormPage() {
                   data-testid="campo-ramo_principal"
                 >
                   <option value="">Seleccionar…</option>
-                  {RAMOS_PRINCIPALES.map((r) => (
-                    <option key={r} value={r}>{r}</option>
+                  {opcionesPrincipal.map((p) => (
+                    <option key={p.id} value={String(p.id)}>{p.nombre}</option>
                   ))}
                 </select>
                 {errores.ramo_principal && (
