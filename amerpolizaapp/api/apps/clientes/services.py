@@ -73,6 +73,15 @@ def _base() -> QuerySet:
     return _agencia().filter(es_borrador=False)
 
 
+def clientes_visibles(usuario=None) -> QuerySet:
+    """Clientes que el usuario puede consultar: todos los registrados (sin borradores).
+
+    Es el alcance de las acciones masivas y la exportación (HU-024, HU-025); como en pólizas,
+    hoy todo perfil ve los de todas las sedes.
+    """
+    return _base()
+
+
 def clientes_seleccionables() -> QuerySet:
     """Clientes que pueden elegirse al crear una póliza: todos menos los inactivos (RN-3)."""
     return _base().exclude(estado=Cliente.Estado.INACTIVO)

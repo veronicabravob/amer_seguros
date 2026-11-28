@@ -12,8 +12,9 @@ Las rutas fijas (`validar-documento`, `borradores`) se declaran antes que las de
 
 from ninja import Query, Router, Schema, Status
 
+from apps.core import lotes
 from apps.core.permisos import requiere_permiso
-from apps.core.schemas import ErrorOut
+from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
 from . import services
 from .schemas import (
@@ -126,6 +127,20 @@ def actualizar_borrador(request, borrador_id: int, data: BorradorIn):
 def descartar_borrador(request, borrador_id: int):
     services.descartar_borrador(request.auth, borrador_id)
     return Status(204, None)
+
+
+# --- HU-024: acciones masivas -------------------------------------------------------------
+
+
+@router.post(
+    "/acciones-masivas",
+    response={200: LoteOut, **ERRORES_LECTURA, 422: ErrorOut},
+    summary="Aplicar una acción a varios clientes",
+)
+@requiere_permiso("clientes.ver")
+def acciones_masivas(request, data: LoteIn):
+    """Una petición por lote con el resultado de cada cliente (HU-024 D3)."""
+    return lotes.ejecutar_lote(request.auth, "clientes", data.accion, data.ids, request)
 
 
 # --- HU-010: ficha -------------------------------------------------------------------------
