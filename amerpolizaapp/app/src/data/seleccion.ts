@@ -76,3 +76,12 @@ export function resumirResultado(
       : `${procesados} ${plural(procesados)} · ${fallos.length} no ${plural(fallos.length)}`;
   return { procesados, fallidos: fallos.length, texto, fallos };
 }
+
+/** HU-025 (D8): "Se exportarán 12 pólizas del filtro actual" / "… la póliza seleccionada". */
+export function textoAlcance(n: number, s: Sustantivo, seleccion: boolean): string {
+  if (seleccion) {
+    if (n === 1) return `Se exportará ${s.femenino ? 'la' : 'el'} ${s.singular} ${s.femenino ? 'seleccionada' : 'seleccionado'}`;
+    return `Se exportarán ${s.femenino ? 'las' : 'los'} ${n} ${s.plural} ${s.femenino ? 'seleccionadas' : 'seleccionados'}`;
+  }
+  return `Se exportará${n === 1 ? '' : 'n'} ${cantidad(n, s)} del filtro actual`;
+}

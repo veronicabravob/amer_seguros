@@ -448,3 +448,33 @@ describe('HU-024 · selección en pólizas', () => {
     await waitFor(() => expect(ultimaLlamada()).toMatchObject({ pagina: 2 }));
   });
 });
+
+describe('HU-025 · exportar desde el listado de pólizas', () => {
+  it('CA-1 · "Exportar" abre el diálogo con el total del filtro actual', async () => {
+    const u = userEvent.setup();
+    montar('Asesor comercial', '/polizas?estado=vencida');
+    await screen.findAllByTestId('poliza-fila');
+    await u.click(screen.getByTestId('btn-exportar'));
+    expect(screen.getByTestId('exportar-alcance')).toHaveTextContent('Se exportarán 3 pólizas del filtro actual');
+  });
+
+  it('CA-2 · "Exportar" de la barra usa la selección', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('poliza-casilla');
+    await u.click(casillas[0]);
+    await u.click(screen.getByTestId('bulk-accion-exportar'));
+    expect(screen.getByTestId('exportar-alcance')).toHaveTextContent('Se exportará la póliza seleccionada');
+    await u.click(screen.getByTestId('btn-cancelar-exportar'));
+    expect(screen.queryByTestId('exportar-dialogo')).not.toBeInTheDocument();
+  });
+
+  it('CA-5 · sin pólizas el diálogo avisa', async () => {
+    const u = userEvent.setup();
+    vi.mocked(api.listarPolizas).mockResolvedValue(pagina([]));
+    montar();
+    await screen.findByTestId('polizas-vacio');
+    await u.click(screen.getByTestId('btn-exportar'));
+    expect(screen.getByTestId('exportar-aviso')).toHaveTextContent('No hay registros para exportar');
+  });
+});

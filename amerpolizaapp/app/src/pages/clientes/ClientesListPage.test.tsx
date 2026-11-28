@@ -352,3 +352,19 @@ describe('HU-024 · selección en clientes', () => {
     expect(screen.queryByText('Enviar email')).toBeNull();
   });
 });
+
+describe('HU-025 · exportar desde el listado de clientes', () => {
+  it('CA-1 y CA-2 · lo filtrado desde la barra de herramientas y lo seleccionado desde la barra de acciones', async () => {
+    const u = userEvent.setup();
+    montar();
+    const casillas = await screen.findAllByTestId('cliente-casilla');
+    await u.click(screen.getByTestId('btn-exportar'));
+    expect(screen.getByTestId('exportar-alcance')).toHaveTextContent('del filtro actual');
+    await u.click(screen.getByTestId('btn-cancelar-exportar'));
+
+    await u.click(casillas[0]);
+    await u.click(casillas[1]);
+    await u.click(screen.getByTestId('bulk-accion-exportar'));
+    expect(screen.getByTestId('exportar-alcance')).toHaveTextContent('Se exportarán los 2 clientes seleccionados');
+  });
+});

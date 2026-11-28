@@ -19,6 +19,7 @@ import { usePuede } from '../../components/auth/permisos';
 import type { Accion } from '../../api/sesion';
 import { CLIENTES, textoSeleccion } from '../../data/seleccion';
 import BarraAcciones from '../../components/seleccion/BarraAcciones';
+import DialogoExportar from '../../components/seleccion/DialogoExportar';
 import { AvisoSeleccion, ConfirmarLote, ResultadoLoteModal } from '../../components/seleccion/DialogosLote';
 import {
   useAvisoSeleccion,
@@ -82,6 +83,8 @@ export default function ClientesListPage() {
   });
   const acciones = ACCIONES_CLIENTES.filter((a) => puede(a.permiso));
   const nombreDe = (id: number) => filas.find((c) => c.id === id)?.nombre;
+  // HU-025: exportar lo filtrado (barra de herramientas) o lo seleccionado (barra de acciones).
+  const [exportando, setExportando] = useState<'filtro' | 'seleccion' | null>(null);
   const conteos = datos?.conteos ?? { todos: 0, Cliente: 0, Prospecto: 0, Inactivo: 0 };
   const total = datos?.total ?? 0;
   const totalAgencia = datos?.total_agencia ?? 0;
@@ -212,6 +215,18 @@ export default function ClientesListPage() {
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setExportando('filtro')}
+            disabled={datos === null}
+            data-testid="btn-exportar"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" />
+            </svg>
+            Exportar
+          </button>
         </div>
       </div>
 
@@ -221,6 +236,12 @@ export default function ClientesListPage() {
         sustantivo={CLIENTES}
         onLimpiar={seleccion.limpiar}
       >
+        <button className="bulkbtn" type="button" data-testid="bulk-accion-exportar" onClick={() => setExportando('seleccion')}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" />
+          </svg>
+          Exportar
+        </button>
         {acciones.map((a) => (
           <button
             key={a.clave}
@@ -407,6 +428,21 @@ export default function ClientesListPage() {
           error={lote.error}
           onConfirmar={lote.confirmar}
           onCancelar={lote.cancelar}
+        />
+      )}
+      {exportando !== null && (
+        <DialogoExportar
+          modulo="clientes"
+          sustantivo={CLIENTES}
+          cantidad={exportando === 'seleccion' ? seleccion.cantidad : total}
+          ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
+          filtros={{
+            q: search,
+            estado: status === 'all' ? undefined : status,
+            tipo: tipo || undefined,
+            ciudad: ciudad || undefined,
+          }}
+          onCerrar={() => setExportando(null)}
         />
       )}
       {lote.resultado !== null && (
