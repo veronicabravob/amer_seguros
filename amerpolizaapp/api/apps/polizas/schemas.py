@@ -1,0 +1,263 @@
+"""Esquemas de entrada y salida de las pólizas."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from ninja import Field, Schema
+
+EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
+EstadoVigencia = Literal["Vigente", "Por vencer", "Vencida", "Cancelada", "Renovada"]
+
+
+class PolizaFilaOut(Schema):
+    """Una póliza del listado (HU-012, design D5). Sin comisiones."""
+
+    id: int
+    numero: str
+    tipo: str
+    riesgo: str
+    cliente_id: int
+    cliente: str
+    documento: str
+    aseguradora_id: int
+    aseguradora: str
+    ramo_id: int
+    ramo: str
+    prima_total: Decimal = Field(..., description="Prima anual, IVA incluido")
+    fecha_inicio: date
+    fecha_fin: date
+    estado: str = Field(..., description="Ciclo de vida almacenado: Vigente, Cancelada, Renovada")
+    estado_vigencia: EstadoVigencia = Field(..., description="Calculado contra la fecha de hoy")
+    dias_restantes: int = Field(..., description="Negativo si ya venció")
+    avance: int = Field(..., ge=0, le=100, description="% de la vigencia transcurrido")
+    etiqueta_dias: str
+    nueva: bool
+    renovacion: bool
+    asesor: str | None
+
+
+class ConteosOut(Schema):
+    todas: int
+    vigente: int
+    por_vencer: int
+    vencida: int
+    nueva: int
+
+
+class OpcionOut(Schema):
+    id: int
+    nombre: str
+
+
+class PolizaPaginaOut(Schema):
+    resultados: list[PolizaFilaOut]
+    total: int = Field(..., description="Pólizas que cumplen todos los filtros")
+    total_agencia: int = Field(..., description="Todas las pólizas visibles para el usuario")
+    pagina: int
+    tam: int
+    paginas: int
+    conteos: ConteosOut = Field(..., description="Por chip, con los filtros salvo el estado")
+    aseguradoras: list[OpcionOut]
+    ramos: list[OpcionOut]
+
+
+# --- HU-013: detalle ------------------------------------------------------------------------
+
+
+class ParteOut(Schema):
+    """Tomador o asegurado (HU-013 CA-3)."""
+
+    id: int
+    nombre: str
+    tipo_documento: str
+    documento: str
+    tipo_persona: Literal["Natural", "Jurídica"]
+
+
+class BeneficiarioOut(Schema):
+    aplica: bool = Field(..., description="¿El ramo exige beneficiario oneroso? (CA-4)")
+    nombre: str
+    documento: str
+    en_remision: bool
+
+
+class LiquidacionOut(Schema):
+    """Valores guardados con la póliza (HU-015 RN-3).
+
+    Comisión, retenciones y comisión neta en `null` sin `comisiones.ver` (HU-020 RN-2).
+    """
+
+    prima_neta: Decimal
+    iva_prima: Decimal = Field(..., description="IVA de la prima: prima anual − prima neta")
+    gastos_expedicion: Decimal
+    iva_gastos: Decimal = Field(..., description="IVA de los gastos (0 si el ramo no lo exige)")
+    pct_iva: Decimal
+    valor_iva: Decimal = Field(..., description="IVA de la prima + IVA de los gastos")
+    prima_total: Decimal = Field(..., description="Prima anual, IVA incluido")
+    total_pagar: Decimal = Field(..., description="Prima neta + gastos + IVA")
+    valor_asegurado: Decimal
+    pct_comision: Decimal | None
+    valor_comision: Decimal | None = Field(..., description="Sobre la prima neta")
+    pct_retencion: Decimal | None
+    valor_retencion: Decimal | None
+    pct_retencion_iva: Decimal | None
+    valor_retencion_iva: Decimal | None
+    pct_retencion_ica: Decimal | None
+    valor_retencion_ica: Decimal | None
+    comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
+
+
+Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
+Porcentaje = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+
+
+class LiquidarIn(Schema):
+    """`POST /api/polizas/liquidar` (HU-015 D9). Los opcionales en `null` toman la propuesta."""
+
+    ramo_id: int
+    aseguradora_id: int
+    prima: Dinero = Field(..., description="Prima neta (modo neta) o total con IVA (modo total)")
+    modo: Literal["neta", "total"] = "neta"
+    gastos_expedicion: Dinero | None = None
+    pct_iva: Porcentaje | None = None
+    pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
+    valor_asegurado: Dinero | None = None
+
+
+class LiquidacionCalculadaOut(LiquidacionOut):
+    modo: Literal["neta", "total"]
+    aplica_iva: bool
+    calcular_iva_gastos: bool
+    base_comision: Literal["prima_neta"]
+
+
+class ContadoresOut(Schema):
+    anexos: int
+    archivos: int
+    siniestros: int
+
+
+class PolizaDetalleOut(PolizaFilaOut):
+    fecha_expedicion: date | None
+    renovable: bool
+    forma_pago: str
+    asesor_id: int | None
+    vendedor_id: int | None = Field(None, description="HU-017")
+    vendedor: str | None = Field(None, description="Nombre del vendedor (HU-017)")
+    sede: str | None
+    tomador: ParteOut
+    asegurado: ParteOut
+    relacion: str
+    beneficiario: BeneficiarioOut
+    liquidacion: LiquidacionOut
+    contadores: ContadoresOut
+    puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
+    renovar: "RenovacionDisponibleOut"
+    anexos: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-027 D4: ¿admite anexos? y, si no, por qué"
+    )
+    poliza_origen: "PolizaRefOut | None" = None
+    renovaciones: list["PolizaRefOut"] = []
+
+
+class RenovacionDisponibleOut(Schema):
+    """HU-016 D4: ¿se puede renovar? y, si no, por qué."""
+
+    disponible: bool
+    motivo: str
+
+
+class PolizaRefOut(Schema):
+    id: int
+    numero: str
+
+
+# --- HU-014: emisión ------------------------------------------------------------------------
+
+TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
+
+
+class PolizaIn(Schema):
+    """`POST /api/polizas` (HU-014 D2, D3). Los ajustes en `null` toman la propuesta (RN-4)."""
+
+    tipo: TipoPoliza = "Individual"
+    numero: str = Field("", max_length=40)
+    cliente_id: int | None = None
+    aseguradora_id: int | None = None
+    ramo_id: int | None = None
+    tipo_colectivo: str | None = Field(None, description="Obligatorio en Colectiva")
+    numero_asegurados: int | None = Field(None, description="Obligatorio en Colectiva (≥ 1)")
+    criterio_agrupacion: str | None = Field(None, description="Obligatorio en Agrupadora")
+    polizas_a_agrupar: int | None = Field(None, ge=0)
+    fecha_inicio: date | None = None
+    fecha_fin: date | None = None
+    renovable: bool = True
+    riesgo: str = Field("", max_length=200, description="Obligatorio en Individual")
+    prima_neta: Dinero | None = None
+    gastos_expedicion: Dinero | None = None
+    pct_iva: Porcentaje | None = None
+    pct_comision: Porcentaje | None = Field(None, description="Sólo con `comisiones.ver`")
+    valor_asegurado: Dinero | None = None
+    vendedor_id: int | None = Field(
+        None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
+    )
+    fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
+
+
+class NumeroDisponibleOut(Schema):
+    disponible: bool
+    mensaje: str
+
+
+class VendedorAsignableOut(Schema):
+    """Vendedor del paso 4 (HU-017 D1)."""
+
+    id: int
+    nombre: str
+    sede: str | None
+
+    @staticmethod
+    def resolve_sede(obj):
+        return obj.sede.nombre if obj.sede_id else None
+
+
+class BorradorIn(Schema):
+    datos: dict = Field(default_factory=dict, description="Lo capturado en el asistente, tal cual")
+    paso: int = Field(1, ge=1, le=4)
+
+
+class BorradorOut(Schema):
+    datos: dict
+    paso: int
+    actualizado_en: datetime
+
+
+# --- HU-016: renovación ---------------------------------------------------------------------
+
+
+class DatosRenovacionOut(Schema):
+    tipo: str
+    cliente_id: int
+    cliente_nombre: str
+    aseguradora_id: int
+    ramo_id: int
+    riesgo: str
+    tipo_colectivo: str
+    numero_asegurados: int | None
+    criterio_agrupacion: str
+    polizas_a_agrupar: int | None
+    fecha_inicio: date
+    fecha_fin: date
+    renovable: bool
+    prima_neta: Decimal
+    valor_asegurado: Decimal
+    vendedor_id: int | None
+
+
+class PropuestaRenovacionOut(Schema):
+    poliza_id: int
+    numero: str
+    disponible: bool
+    motivo: str
+    datos: DatosRenovacionOut

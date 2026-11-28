@@ -1,0 +1,621 @@
+"""Lógica de negocio de los clientes (HU-008..011).
+
+Puntos de extensión para pólizas (design D3 de hu-008)
+-----------------------------------------------------
+Todo lo que depende de las pólizas pasa por las funciones de la sección "pólizas del cliente"
+(pólizas donde el cliente es tomador **o** asegurado). Desde HU-012 (design D6) consultan el
+modelo `apps.polizas.models.Poliza` (sólo el modelo: los servicios de pólizas importan este
+módulo, no al revés).
+"""
+
+import math
+from dataclasses import dataclass
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from apps.core.busqueda import buscar, normalizar
+from apps.core.excepciones import ReglaDeNegocio
+from apps.core.models import Bitacora
+from apps.core.services import guardar, registrar_evento
+from apps.polizas.models import Poliza
+
+from .documentos import MENSAJE_OBLIGATORIO, normalizar_documento
+from .models import Cliente, documento_para_buscar
+
+TAM_PAGINA = 25
+TAM_MAXIMO = 100
+
+
+# --- pólizas del cliente (puntos de extensión) ---------------------------------------------
+
+
+def contar_polizas(cliente: Cliente) -> int:
+    """Pólizas asociadas al cliente (tomador o asegurado), en cualquier estado."""
+    return Poliza.objects.de_cliente(cliente).count()
+
+
+def anotar_conteo_polizas(queryset: QuerySet) -> QuerySet:
+    """Anota `polizas` en cada cliente en la misma consulta (RN-1 de HU-008, sin N+1).
+
+    Subconsulta y no `Count` con JOIN: una póliza donde el cliente es tomador y asegurado a la
+    vez cuenta una sola vez.
+    """
+    conteo = (
+        Poliza.objects.filter(Q(cliente=OuterRef("pk")) | Q(asegurado=OuterRef("pk")))
+        .order_by()
+        .annotate(uno=Value(1))
+        .values("uno")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return queryset.annotate(
+        polizas=Coalesce(Subquery(conteo, output_field=IntegerField()), Value(0))
+    )
+
+
+# --- consultas ------------------------------------------------------------------------------
+
+
+def _agencia() -> QuerySet:
+    """Todos los registros de la agencia, borradores incluidos.
+
+    Único punto donde se filtrará por agencia (design hu-008).
+    """
+    return Cliente.objects.all()
+
+
+def _base() -> QuerySet:
+    """Clientes de la agencia sin borradores (HU-009 CA-6): listado, contadores y selectores."""
+    return _agencia().filter(es_borrador=False)
+
+
+def clientes_visibles(usuario=None) -> QuerySet:
+    """Clientes que el usuario puede consultar: todos los registrados (sin borradores).
+
+    Es el alcance de las acciones masivas y la exportación (HU-024, HU-025); como en pólizas,
+    hoy todo perfil ve los de todas las sedes.
+    """
+    return _base()
+
+
+def clientes_seleccionables() -> QuerySet:
+    """Clientes que pueden elegirse al crear una póliza: todos menos los inactivos (RN-3)."""
+    return _base().exclude(estado=Cliente.Estado.INACTIVO)
+
+
+def _buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
+    """CA-3: nombre, correo o documento; en el documento se ignoran puntos y guion."""
+    if not normalizar(q):
+        return queryset
+    por_texto = buscar(queryset, q, "nombre_normalizado", "correo", "documento_normalizado")
+    digitos = documento_para_buscar(q)
+    if digitos:
+        por_texto = por_texto | queryset.filter(documento_normalizado__contains=digitos)
+    return por_texto
+
+
+@dataclass
+class Filtros:
+    q: str | None = None
+    estado: str | None = None
+    tipo: str | None = None
+    ciudad: str | None = None
+    seleccionables: bool = False
+
+
+@dataclass
+class Pagina:
+    resultados: list
+    total: int
+    total_agencia: int
+    pagina: int
+    tam: int
+    paginas: int
+    conteos: dict
+    ciudades: list
+
+
+def _filtrar_sin_estado(filtros: Filtros) -> QuerySet:
+    clientes = clientes_seleccionables() if filtros.seleccionables else _base()
+    clientes = _buscar_texto(clientes, filtros.q)
+    if filtros.tipo:
+        clientes = clientes.filter(tipo=filtros.tipo)
+    ciudad = normalizar(filtros.ciudad)
+    if ciudad:
+        clientes = clientes.filter(ciudad_normalizada=ciudad)
+    return clientes
+
+
+def contar_por_estado(queryset: QuerySet) -> dict:
+    """Contadores de los chips en una sola consulta agregada."""
+    agregados = {"todos": Count("pk")}
+    for estado in Cliente.Estado.values:
+        agregados[estado] = Count("pk", filter=Q(estado=estado))
+    return queryset.order_by().aggregate(**agregados)
+
+
+def ciudades_registradas() -> list[str]:
+    """Ciudades distintas de los clientes (una por ciudad normalizada), para el selector."""
+    vistas: dict[str, str] = {}
+    for ciudad, normalizada in (
+        _base()
+        .exclude(ciudad_normalizada="")
+        .order_by("ciudad")
+        .values_list("ciudad", "ciudad_normalizada")
+    ):
+        vistas.setdefault(normalizada, ciudad)
+    return sorted(vistas.values(), key=normalizar)
+
+
+def clientes_filtrados(filtros: Filtros) -> QuerySet:
+    """Todos los clientes del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
+    clientes = _filtrar_sin_estado(filtros)
+    if filtros.estado:
+        clientes = clientes.filter(estado=filtros.estado)
+    return clientes.order_by("-creado_en", "-id")
+
+
+def listar_clientes(filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) -> Pagina:
+    """Listado paginado del lado del servidor (HU-008, design D2)."""
+    tam = max(1, min(tam, TAM_MAXIMO))
+    sin_estado = _filtrar_sin_estado(filtros)
+    conteos = contar_por_estado(sin_estado)
+    filtrados = sin_estado.filter(estado=filtros.estado) if filtros.estado else sin_estado
+    total = conteos[filtros.estado] if filtros.estado else conteos["todos"]
+    paginas = max(1, math.ceil(total / tam))
+    pagina = max(1, min(pagina, paginas))
+    inicio = (pagina - 1) * tam
+    resultados = list(
+        anotar_conteo_polizas(filtrados).order_by("-creado_en", "-id")[inicio : inicio + tam]
+    )
+    return Pagina(
+        resultados=resultados,
+        total=total,
+        total_agencia=_base().count(),
+        pagina=pagina,
+        tam=tam,
+        paginas=paginas,
+        conteos=conteos,
+        ciudades=ciudades_registradas(),
+    )
+
+
+# --- alta (HU-009) --------------------------------------------------------------------------
+
+MENSAJE_DOCUMENTO_DUPLICADO = "Ya existe un cliente con este documento"
+MENSAJE_TIPO_DOCUMENTO = "Tipo de documento no válido para este tipo de cliente"
+
+# Tipos de documento válidos por tipo de cliente (design D2 de hu-009).
+TIPOS_DOCUMENTO_POR_TIPO = {
+    Cliente.Tipo.PERSONA: ("C.C.", "C.E.", "NIT", "Pasaporte"),
+    Cliente.Tipo.EMPRESA: ("NIT",),
+    Cliente.Tipo.CONSORCIO: ("NIT",),
+}
+
+# Mínimos para registrar un cliente (design D3 de hu-009). Un borrador no los exige.
+MINIMOS_PERSONA = ("documento", "nombres", "apellidos", "telefono")
+MINIMOS_EMPRESA = ("documento", "razon_social", "telefono")
+
+# Campos que el formulario puede escribir. `tipo`, `estado`, `es_borrador` y la fecha y el
+# usuario de la autorización los fija el servicio, nunca la entrada.
+CAMPOS_EDITABLES = (
+    "tipo_documento",
+    "documento",
+    "nombres",
+    "apellidos",
+    "razon_social",
+    "fecha_nacimiento",
+    "genero",
+    "estado_civil",
+    "correo",
+    "telefono",
+    "direccion",
+    "pais",
+    "departamento",
+    "ciudad",
+    "categoria",
+    "referido_por",
+    "ingreso_mensual",
+    "patrimonio",
+    "casa_propia",
+    "tiene_hijos",
+    "vehiculo_propio",
+    "observaciones",
+    "autoriza_datos",
+    *Cliente.PREFERENCIAS,
+)
+
+_ANULABLES = ("ingreso_mensual", "patrimonio", "fecha_nacimiento")
+
+_VACIOS_PERSONA = {
+    "nombres": "",
+    "apellidos": "",
+    "fecha_nacimiento": None,
+    "genero": "",
+    "estado_civil": "",
+    "tiene_hijos": False,
+}
+
+
+def _tipo_documento_por_defecto(tipo: str) -> str:
+    return "C.C." if tipo == Cliente.Tipo.PERSONA else "NIT"
+
+
+def documento_disponible(tipo_documento: str, documento: str, excluir_id=None) -> bool:
+    """¿Nadie más de la agencia (borradores incluidos) usa este documento? (RN-1)."""
+    normalizado = documento_para_buscar(documento)
+    if not normalizado:
+        return True
+    usados = _agencia().filter(tipo_documento=tipo_documento, documento_normalizado=normalizado)
+    if excluir_id is not None:
+        usados = usados.exclude(pk=excluir_id)
+    return not usados.exists()
+
+
+def validar_documento(tipo_documento: str, documento: str, excluir_id=None) -> dict:
+    """Consulta de disponibilidad para la pantalla (design D2). No lanza errores."""
+    if tipo_documento not in Cliente.TipoDocumento.values:
+        return {
+            "disponible": False,
+            "documento": documento or "",
+            "mensaje": MENSAJE_TIPO_DOCUMENTO,
+        }
+    try:
+        normalizado = normalizar_documento(tipo_documento, documento)
+    except ValidationError as error:
+        return {"disponible": False, "documento": documento or "", "mensaje": error.messages[0]}
+    if not documento_disponible(tipo_documento, normalizado, excluir_id):
+        return {
+            "disponible": False,
+            "documento": normalizado,
+            "mensaje": MENSAJE_DOCUMENTO_DUPLICADO,
+        }
+    return {"disponible": True, "documento": normalizado, "mensaje": ""}
+
+
+def _aplicar_datos(usuario, cliente: Cliente, datos: dict) -> None:
+    """Copia la entrada al cliente aplicando las reglas de tipo y de autorización."""
+    autorizaba = cliente.autoriza_datos
+    for campo in CAMPOS_EDITABLES:
+        if campo not in datos:
+            continue
+        valor = datos[campo]
+        if campo in _ANULABLES:
+            valor = None if valor in ("", None) else valor
+        elif isinstance(valor, str):
+            valor = valor.strip()
+        elif valor is None:
+            valor = ""
+        setattr(cliente, campo, valor)
+    if not cliente.tipo_documento:
+        cliente.tipo_documento = _tipo_documento_por_defecto(cliente.tipo)
+    if not cliente.es_persona:
+        # Empresa y consorcio: sin campos de persona natural (design D1).
+        for campo, vacio in _VACIOS_PERSONA.items():
+            setattr(cliente, campo, vacio)
+    # CA-5: la marca guarda cuándo y quién la registró; al quitarla se limpian.
+    if cliente.autoriza_datos and not autorizaba:
+        cliente.autoriza_datos_en = timezone.now()
+        cliente.autoriza_datos_por = usuario
+    elif not cliente.autoriza_datos:
+        cliente.autoriza_datos_en = None
+        cliente.autoriza_datos_por = None
+
+
+def validar_documento_y_minimos(cliente: Cliente, *, exigir_minimos: bool) -> None:
+    """Tipo de documento según el tipo, formato y unicidad del documento, y mínimos (D2, D3).
+
+    Normaliza `cliente.documento`. Lanza `ValidationError` (422) por formato o faltantes y
+    `ReglaDeNegocio` (409 `documento_duplicado`) por documento repetido.
+    """
+    errores: dict[str, list[str]] = {}
+    if cliente.tipo_documento not in TIPOS_DOCUMENTO_POR_TIPO.get(cliente.tipo, ()):
+        errores["tipo_documento"] = [MENSAJE_TIPO_DOCUMENTO]
+    elif cliente.documento or exigir_minimos:
+        try:
+            cliente.documento = normalizar_documento(cliente.tipo_documento, cliente.documento)
+        except ValidationError as error:
+            errores["documento"] = error.messages
+    if exigir_minimos:
+        minimos = MINIMOS_PERSONA if cliente.es_persona else MINIMOS_EMPRESA
+        for campo in minimos:
+            if campo not in errores and not str(getattr(cliente, campo) or "").strip():
+                errores[campo] = [MENSAJE_OBLIGATORIO]
+    if errores:
+        raise ValidationError(errores)
+    if cliente.documento and not documento_disponible(
+        cliente.tipo_documento, cliente.documento, excluir_id=cliente.pk
+    ):
+        raise ReglaDeNegocio("documento_duplicado", MENSAJE_DOCUMENTO_DUPLICADO, campo="documento")
+
+
+@transaction.atomic
+def crear_cliente(usuario, datos: dict, *, borrador: bool = False) -> Cliente:
+    """Alta de un cliente (CA-2) o de un borrador (CA-6). Siempre nace Prospecto (RN-2)."""
+    tipo = datos.get("tipo")
+    if tipo not in Cliente.Tipo.values:
+        raise ValidationError({"tipo": ["Tipo de cliente no válido"]})
+    cliente = Cliente(tipo=tipo, estado=Cliente.Estado.PROSPECTO, es_borrador=borrador)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=not borrador)
+    guardar(cliente, usuario)
+    if borrador:
+        resumen = " ".join(f"Guardó un borrador de cliente {cliente.nombre}".split())
+    else:
+        resumen = f"Creó el cliente {cliente.nombre}"
+    registrar_evento(
+        usuario, Bitacora.Accion.CREAR, cliente, resumen=resumen, datos={"borrador": borrador}
+    )
+    return cliente
+
+
+# --- borradores (HU-009 CA-6) ---------------------------------------------------------------
+
+
+def listar_borradores() -> QuerySet:
+    """Borradores pendientes de la agencia, más recientes primero."""
+    return _agencia().filter(es_borrador=True).order_by("-actualizado_en", "-id")
+
+
+def obtener_borrador(borrador_id: int) -> Cliente:
+    """El borrador o `Cliente.DoesNotExist` (404)."""
+    return listar_borradores().get(pk=borrador_id)
+
+
+@transaction.atomic
+def actualizar_borrador(usuario, borrador_id: int, datos: dict, *, borrador: bool) -> Cliente:
+    """Guarda los cambios del borrador; con `borrador=False` lo completa como cliente."""
+    cliente = obtener_borrador(borrador_id)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=not borrador)
+    if not borrador:
+        cliente.es_borrador = False
+        cliente.estado = Cliente.Estado.PROSPECTO
+    guardar(cliente, usuario)
+    if not borrador:
+        registrar_evento(
+            usuario,
+            Bitacora.Accion.CREAR,
+            cliente,
+            resumen=f"Creó el cliente {cliente.nombre}",
+            datos={"borrador": False, "desde_borrador": True},
+        )
+    return cliente
+
+
+@transaction.atomic
+def descartar_borrador(usuario, borrador_id: int) -> None:
+    cliente = obtener_borrador(borrador_id)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.ELIMINAR,
+        cliente,
+        resumen=" ".join(f"Descartó el borrador de cliente {cliente.nombre}".split()),
+    )
+    cliente.delete()
+
+
+# --- reglas que usarán otras épicas (puntos de extensión) ---------------------------------
+
+
+def puede_notificar(cliente: Cliente, preferencia: str) -> bool:
+    """RN-3 de HU-009: sólo con autorización de datos **y** la preferencia activa (HU-026)."""
+    if preferencia not in Cliente.PREFERENCIAS:
+        raise ValueError(f"Preferencia de notificación desconocida: {preferencia!r}")
+    return bool(cliente.autoriza_datos and getattr(cliente, preferencia))
+
+
+def marcar_cliente_por_poliza_vigente(usuario, cliente: Cliente) -> bool:
+    """RN-2 de HU-009 (design D4): un Prospecto pasa a Cliente con su primera póliza vigente.
+
+    Único lugar de la regla: la emisión de pólizas (HU-014) la invoca al dejar una póliza
+    vigente. Devuelve `True` si hubo transición; no toca a un cliente Inactivo ni a un
+    borrador.
+    """
+    if cliente.estado != Cliente.Estado.PROSPECTO or cliente.es_borrador:
+        return False
+    cliente.estado = Cliente.Estado.CLIENTE
+    guardar(cliente, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CAMBIAR_ESTADO,
+        cliente,
+        resumen=f"{cliente.nombre} pasó de Prospecto a Cliente por su primera póliza vigente",
+        datos={"cambios": {"estado": {"antes": "Prospecto", "despues": "Cliente"}}},
+    )
+    return True
+
+
+# --- ficha (HU-010) -------------------------------------------------------------------------
+
+ENTIDAD = Cliente._meta.label  # "clientes.Cliente", como la escribe `registrar_evento`
+LIMITE_ACTIVIDAD = 10
+
+
+def obtener_cliente(cliente_id: int) -> Cliente:
+    """La ficha del cliente con `polizas` anotado; un borrador o un id inexistente → 404."""
+    return anotar_conteo_polizas(_base()).get(pk=cliente_id)
+
+
+def polizas_del_cliente(cliente: Cliente, usuario=None) -> list[dict]:
+    """Pólizas donde el cliente es tomador **o** asegurado (HU-010 RN-1, design D2).
+
+    Más recientes primero, con el contrato `PolizaClienteOut`: `prima` es la prima anual con
+    IVA y `estado`, el estado de vigencia calculado hoy (HU-012 design D6). Con `usuario`, sólo
+    las que ese usuario puede abrir (`polizas_visibles`, HU-012 D4: hoy todas las sedes).
+    """
+    from apps.polizas import services as polizas
+
+    dia = polizas.hoy()
+    base = Poliza.objects.all() if usuario is None else polizas.polizas_visibles(usuario)
+    consulta = (
+        base.de_cliente(cliente)
+        .select_related("ramo", "aseguradora")
+        .order_by("-fecha_expedicion", "-id")
+    )
+    return [
+        {
+            "id": p.pk,
+            "numero": p.numero,
+            "ramo": polizas.nombre_ramo(p.ramo),
+            "aseguradora": p.aseguradora.nombre,
+            "prima": p.prima_total,
+            "estado": polizas.vigencia.calcular(p, dia).estado,
+        }
+        for p in consulta
+    ]
+
+
+def actividad_del_cliente(cliente: Cliente, limite: int = LIMITE_ACTIVIDAD) -> list[Bitacora]:
+    """Últimos eventos del cliente en la bitácora, del más reciente al más antiguo (RN-2)."""
+    return list(
+        Bitacora.objects.filter(entidad=ENTIDAD, entidad_id=str(cliente.pk))
+        .select_related("usuario")
+        .order_by("-fecha", "-id")[:limite]
+    )
+
+
+def _cambios(antes: dict, despues: dict) -> dict:
+    """`{campo: {"antes": a, "despues": d}}` sólo de los campos que cambiaron."""
+    return {
+        campo: {"antes": antes[campo], "despues": despues[campo]}
+        for campo in despues
+        if antes.get(campo) != despues[campo]
+    }
+
+
+@transaction.atomic
+def cambiar_preferencias(usuario, cliente_id: int, cambios: dict) -> Cliente:
+    """Guarda preferencias de notificación y la autorización de datos desde la ficha (CA-4).
+
+    Se guardan aunque no haya autorización: el envío las ignora (`puede_notificar`, D3).
+    """
+    cliente = _base().get(pk=cliente_id)
+    permitidos = {*Cliente.PREFERENCIAS, "autoriza_datos"}
+    datos = {campo: bool(valor) for campo, valor in cambios.items() if campo in permitidos}
+    antes = {campo: getattr(cliente, campo) for campo in datos}
+    _aplicar_datos(usuario, cliente, datos)
+    diferencias = _cambios(antes, {campo: getattr(cliente, campo) for campo in datos})
+    if diferencias:
+        guardar(cliente, usuario)
+        registrar_evento(
+            usuario,
+            Bitacora.Accion.EDITAR,
+            cliente,
+            resumen="Cambió las preferencias de notificación",
+            datos={"cambios": diferencias},
+        )
+    return obtener_cliente(cliente.pk)
+
+
+# --- edición y estado (HU-011) --------------------------------------------------------------
+
+# RN-1: únicas transiciones permitidas (design D2 de hu-011).
+TRANSICIONES = {
+    Cliente.Estado.PROSPECTO: (Cliente.Estado.CLIENTE,),
+    Cliente.Estado.CLIENTE: (Cliente.Estado.INACTIVO,),
+    Cliente.Estado.INACTIVO: (Cliente.Estado.CLIENTE,),
+}
+
+
+def contar_polizas_emitidas(cliente: Cliente) -> int:
+    """Pólizas emitidas del cliente (tomador o asegurado), en cualquier estado (CA-2)."""
+    return contar_polizas(cliente)
+
+
+def contar_polizas_vigentes(cliente: Cliente) -> int:
+    """Pólizas en vigor del cliente (CA-4): `estado = Vigente` y no vencidas (HU-012 RN-1)."""
+    return Poliza.objects.de_cliente(cliente).en_vigor().count()
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _valor_auditable(valor):
+    """Fechas y decimales como texto para que la bitácora guarde lo mismo que se muestra."""
+    if valor is None or isinstance(valor, bool | int | str):
+        return valor
+    return str(valor)
+
+
+def _foto(cliente: Cliente) -> dict:
+    return {campo: _valor_auditable(getattr(cliente, campo)) for campo in CAMPOS_EDITABLES}
+
+
+def _etiqueta(campo: str) -> str:
+    return str(Cliente._meta.get_field(campo).verbose_name)
+
+
+@transaction.atomic
+def editar_cliente(usuario, cliente_id: int, datos: dict) -> Cliente:
+    """Edita los datos del cliente (CA-1) con las reglas del alta y deja la auditoría (CA-5).
+
+    El tipo y el estado no se editan aquí. El documento no cambia si el cliente ya tiene
+    pólizas emitidas (CA-2). Sin cambios reales no se escribe nada.
+    """
+    cliente = _base().select_for_update().get(pk=cliente_id)
+    antes = _foto(cliente)
+    documento_antes = (cliente.tipo_documento, cliente.documento_normalizado)
+    _aplicar_datos(usuario, cliente, datos)
+    validar_documento_y_minimos(cliente, exigir_minimos=True)
+    cliente.documento_normalizado = documento_para_buscar(cliente.documento)
+    if (cliente.tipo_documento, cliente.documento_normalizado) != documento_antes:
+        emitidas = contar_polizas_emitidas(cliente)
+        if emitidas > 0:
+            raise ReglaDeNegocio(
+                "documento_con_polizas",
+                "No se puede cambiar el documento: el cliente tiene "
+                f"{_plural(emitidas, 'póliza emitida', 'pólizas emitidas')}. "
+                "Solicita una corrección administrativa.",
+                campo="documento",
+            )
+    cambios = _cambios(antes, _foto(cliente))
+    if not cambios:
+        return obtener_cliente(cliente.pk)
+    guardar(cliente, usuario)
+    etiquetas = ", ".join(_etiqueta(campo) for campo in cambios)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        cliente,
+        resumen=f"Editó {etiquetas}",
+        datos={"cambios": cambios},
+    )
+    return obtener_cliente(cliente.pk)
+
+
+@transaction.atomic
+def cambiar_estado_cliente(usuario, cliente_id: int, estado: str) -> Cliente:
+    """Ciclo de estado (RN-1) con el bloqueo por pólizas vigentes al inactivar (CA-4)."""
+    cliente = _base().select_for_update().get(pk=cliente_id)
+    anterior = cliente.estado
+    if estado not in TRANSICIONES.get(anterior, ()):
+        raise ReglaDeNegocio(
+            "transicion_no_permitida",
+            f"No se puede pasar un cliente de {anterior} a {estado}",
+            campo="estado",
+        )
+    if estado == Cliente.Estado.INACTIVO:
+        vigentes = contar_polizas_vigentes(cliente)
+        if vigentes > 0:
+            raise ReglaDeNegocio(
+                "cliente_con_polizas_vigentes",
+                "No se puede inactivar el cliente: tiene "
+                f"{_plural(vigentes, 'póliza vigente', 'pólizas vigentes')}",
+                campo="estado",
+            )
+    cliente.estado = estado
+    guardar(cliente, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CAMBIAR_ESTADO,
+        cliente,
+        resumen=f"Cambió el estado de {anterior} a {estado}",
+        datos={"cambios": {"estado": {"antes": anterior, "despues": estado}}},
+    )
+    return obtener_cliente(cliente.pk)

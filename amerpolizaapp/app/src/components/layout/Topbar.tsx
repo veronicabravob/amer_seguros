@@ -1,7 +1,17 @@
-import { useGlobalSearch } from '../../context/SearchContext';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useGlobalSearch } from '../../context/useGlobalSearch';
+import { useSesion } from '../../context/useSesion';
+
+const AGENCIA_POR_DEFECTO = 'AMER Seguros';
 
 export default function Topbar() {
   const { search, setSearch } = useGlobalSearch();
+  const { usuario } = useSesion();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // HU-002 CA-4: el nombre de la agencia viene de /api/auth/me; la sede (HU-001) lo acompaña.
+  const agencia = usuario?.agencia?.trim() || AGENCIA_POR_DEFECTO;
+  const sede = usuario?.sede?.trim() ?? '';
 
   return (
     <header className="topbar">
@@ -12,8 +22,14 @@ export default function Topbar() {
         </svg>
         <input
           placeholder="Buscar póliza, cliente, documento…"
+          aria-label="Buscar póliza, cliente o documento"
+          data-testid="busqueda-global"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            // HU-003 D6: el alcance es el listado de pólizas; Enter lleva allí desde otra pantalla.
+            if (e.key === 'Enter' && pathname !== '/polizas') navigate('/polizas');
+          }}
         />
       </div>
       <div style={{ flex: 1 }} />
@@ -28,7 +44,8 @@ export default function Topbar() {
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01" />
         </svg>
-        AMER SEGUROS
+        <span data-testid="topbar-agencia">{agencia}</span>
+        {sede && <span data-testid="topbar-sede">· {sede}</span>}
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M2 4l4 4 4-4" />
         </svg>

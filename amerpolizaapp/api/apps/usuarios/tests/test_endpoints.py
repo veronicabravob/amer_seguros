@@ -15,6 +15,7 @@ from apps.usuarios.schemas import UsuarioOut
 PASSWORD = "Amer2026*demo"
 CORREO = "laura.gomez@amerseguros.com"
 COOKIE = settings.SESION_COOKIE_NOMBRE
+SOLICITUD = {"X-AMER-Solicitud": "1"}
 
 
 def _login(client, correo=CORREO, password=PASSWORD):
@@ -22,6 +23,7 @@ def _login(client, correo=CORREO, password=PASSWORD):
         "/api/auth/login",
         data=json.dumps({"correo": correo, "password": password}),
         content_type="application/json",
+        headers=SOLICITUD,
     )
 
 
@@ -45,15 +47,55 @@ def test_el_login_no_devuelve_la_contrasena_en_el_cuerpo(client, usuario):
 # --- 4.2 login ----------------------------------------------------------------
 
 
-def test_login_correcto_devuelve_token_y_usuario(client, usuario):
+def test_login_correcto_devuelve_el_usuario(client, usuario, crear_sede):
+    # HU-019: la sede es una relación, pero la sesión la entrega como el nombre (texto).
+    usuario.sede = crear_sede("Duitama")
+    usuario.save()
+
     respuesta = _login(client)
     cuerpo = respuesta.json()
 
     assert respuesta.status_code == 200
-    assert cuerpo["token"]
     assert cuerpo["usuario"]["nombre"] == "Laura Gómez"
+    assert cuerpo["usuario"]["correo"] == CORREO
     assert cuerpo["usuario"]["rol"] == "Administrador"
     assert cuerpo["usuario"]["sede"] == "Duitama"
+    assert cuerpo["usuario"]["estado"] == "Activo"
+
+
+def test_el_login_no_devuelve_el_token_en_el_cuerpo(client, usuario):
+    """El token sólo viaja en la cookie HttpOnly: un script de la SPA no debe poder leerlo."""
+    respuesta = _login(client)
+    token = respuesta.cookies[COOKIE].value
+
+    assert set(respuesta.json()) == {"usuario"}
+    assert token not in respuesta.content.decode()
+
+
+def test_fuera_de_desarrollo_y_pruebas_el_bearer_no_autentica(client, usuario, settings):
+    settings.DEBUG = False
+    settings.SESION_ACEPTAR_BEARER = False
+    token, _ = services.emitir_token(usuario)
+
+    respuesta = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert respuesta.status_code == 401
+
+
+def test_en_desarrollo_el_bearer_autentica(client, usuario, settings):
+    settings.DEBUG = True
+    settings.SESION_ACEPTAR_BEARER = False
+    token, _ = services.emitir_token(usuario)
+
+    respuesta = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert respuesta.status_code == 200
+
+
+def test_produccion_no_acepta_bearer():
+    from config.settings import base
+
+    assert base.SESION_ACEPTAR_BEARER is False
 
 
 def test_login_correcto_fija_la_cookie_de_sesion(client, usuario):
@@ -112,13 +154,16 @@ def test_login_de_cuenta_inactiva_responde_403(client, usuario_inactivo):
 
 
 def test_login_bloqueado_responde_429(client, usuario):
-    for _ in range(5):
-        _login(client, password="mala")
+    """RN-2: cuatro fallos dan 401 y el quinto ya responde 429."""
+    for _ in range(4):
+        assert _login(client, password="mala").status_code == 401
 
-    respuesta = _login(client)
+    quinto = _login(client, password="mala")
 
-    assert respuesta.status_code == 429
-    assert respuesta.json()["mensaje"] == "Demasiados intentos. Intenta de nuevo en 15 minutos"
+    assert quinto.status_code == 429
+    assert quinto.json()["codigo"] == "demasiados_intentos"
+    assert quinto.json()["mensaje"] == "Demasiados intentos. Intenta de nuevo en 15 minutos"
+    assert _login(client).status_code == 429
 
 
 def test_el_login_no_exige_sesion(client, usuario):
@@ -223,7 +268,7 @@ def test_me_no_devuelve_la_contrasena(client, usuario):
 def test_logout_responde_200_y_borra_la_cookie(client, usuario):
     _login(client)
 
-    respuesta = client.post("/api/auth/logout")
+    respuesta = client.post("/api/auth/logout", content_type="application/json", headers=SOLICITUD)
 
     assert respuesta.status_code == 200
     assert respuesta.cookies[COOKIE].value == ""
@@ -248,8 +293,92 @@ def test_logout_no_toca_la_otra_sesion_del_mismo_usuario(client, usuario):
     assert respuesta.status_code == 200
 
 
-def test_logout_sin_sesion_responde_401(client, db):
-    assert client.post("/api/auth/logout").status_code == 401
+def _logout(client, **extra):
+    return client.post(
+        "/api/auth/logout", content_type="application/json", headers=SOLICITUD, **extra
+    )
+
+
+def test_logout_sin_sesion_responde_200_y_borra_la_cookie(client, db):
+    """Cerrar sesión es idempotente: sin sesión no hay nada que cerrar, pero no es un error."""
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+
+
+def test_logout_con_una_cookie_invalida_responde_200_y_la_borra(client, db):
+    client.cookies[COOKIE] = "no-es-un-token"
+
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+
+
+def test_logout_con_la_sesion_caducada_responde_200_borra_la_cookie_y_la_revoca(client, usuario):
+    token, sesion = services.emitir_token(usuario)
+    SesionToken.objects.filter(pk=sesion.pk).update(ultimo_uso=timezone.now() - timedelta(hours=9))
+    client.cookies[COOKIE] = token
+
+    respuesta = _logout(client)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies[COOKIE].value == ""
+    assert SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+def test_logout_con_el_jwt_vencido_revoca_igual_la_sesion(client, usuario):
+    _, sesion = services.emitir_token(usuario)
+    vencido = jwt.encode(
+        {
+            "sub": str(usuario.pk),
+            "jti": str(sesion.jti),
+            "iat": int((timezone.now() - timedelta(hours=9)).timestamp()),
+            "exp": int((timezone.now() - timedelta(hours=1)).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = vencido
+
+    assert _logout(client).status_code == 200
+    assert SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+def test_logout_con_un_token_de_firma_ajena_no_revoca_nada(client, usuario):
+    _, sesion = services.emitir_token(usuario)
+    ajeno = jwt.encode(
+        {"sub": str(usuario.pk), "jti": str(sesion.jti), "exp": 9999999999},
+        "otra-clave-distinta-de-al-menos-32-bytes",
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = ajeno
+
+    assert _logout(client).status_code == 200
+    assert not SesionToken.objects.get(pk=sesion.pk).esta_revocada
+
+
+# --- 4.1 bis: límites de la entrada del login ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("correo", "password"),
+    [("a" * 246 + "@amer.com", PASSWORD), (CORREO, "x" * 129)],
+)
+def test_el_login_rechaza_entradas_demasiado_largas_con_422(client, usuario, correo, password):
+    assert len(correo) > 254 or len(password) > 128
+
+    respuesta = _login(client, correo=correo, password=password)
+
+    assert respuesta.status_code == 422
+
+
+def test_el_login_acepta_los_largos_maximos(client, db):
+    respuesta = _login(client, correo="a" * 244 + "@amer.com", password="x" * 128)
+
+    assert len("a" * 244 + "@amer.com") == 253
+    assert respuesta.status_code == 401
 
 
 # --- 4.5 reemisión de la cookie ----------------------------------------------
@@ -304,6 +433,32 @@ def test_el_logout_no_reemite_la_cookie(client, usuario):
     assert respuesta.cookies[COOKIE].value == ""
 
 
+def test_la_peticion_que_renueva_ultimo_uso_reemite_la_cookie(client, usuario):
+    """Uso a las 2 h de la emisión: la cookie y el JWT vuelven a durar 8 h desde ahora."""
+    emitido = timezone.now() - timedelta(hours=2)
+    _, sesion = services.emitir_token(usuario)
+    SesionToken.objects.filter(pk=sesion.pk).update(ultimo_uso=emitido)
+    token = jwt.encode(
+        {
+            "sub": str(usuario.pk),
+            "jti": str(sesion.jti),
+            "iat": int(emitido.timestamp()),
+            "exp": int((emitido + settings.SESION_INACTIVIDAD).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    client.cookies[COOKIE] = token
+
+    respuesta = client.get("/api/auth/me")
+
+    assert respuesta.status_code == 200
+    cookie = respuesta.cookies[COOKIE]
+    assert cookie["max-age"] == int(settings.SESION_INACTIVIDAD.total_seconds())
+    datos = jwt.decode(cookie.value, settings.SECRET_KEY, algorithms=["HS256"])
+    assert datos["exp"] >= int((timezone.now() + timedelta(hours=7, minutes=59)).timestamp())
+
+
 # --- 4.6 cabeceras ------------------------------------------------------------
 
 
@@ -311,7 +466,11 @@ def test_el_logout_no_reemite_la_cookie(client, usuario):
 def test_las_respuestas_del_api_no_se_guardan_en_cache(client, usuario, ruta):
     _login(client)
 
-    respuesta = client.get(ruta) if ruta.endswith("me") else client.post(ruta)
+    respuesta = (
+        client.get(ruta)
+        if ruta.endswith("me")
+        else client.post(ruta, content_type="application/json", headers=SOLICITUD)
+    )
 
     assert respuesta["Cache-Control"] == "no-store"
 

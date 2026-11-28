@@ -1,6 +1,26 @@
-/** Llamadas de sesión (HU-001). */
+/** Llamadas de sesión (HU-001) y datos de navegación del usuario (HU-002). */
 
 import { pedir } from './client';
+
+/**
+ * Secciones de la aplicación que un rol puede ver (HU-002). Las calcula el backend con la
+ * matriz de permisos de `apps/usuarios/permisos.py` (HU-020).
+ */
+export type Seccion = 'dashboard' | 'clientes' | 'polizas' | 'configuracion';
+
+/** Acciones de la matriz de HU-020 (`"<modulo>.<accion>"`), tal como las entrega `/me`. */
+export type Accion =
+  | `${Seccion}.ver`
+  | 'clientes.crear'
+  | 'clientes.editar'
+  | 'polizas.crear'
+  | 'polizas.editar'
+  | 'cobros.ver'
+  | 'cobros.registrar'
+  | 'comisiones.ver'
+  | 'notificaciones.enviar'
+  | 'notificaciones.procesar'
+  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios' | 'vendedores'}.${'ver' | 'gestionar'}`;
 
 export type UsuarioSesion = {
   nombre: string;
@@ -9,10 +29,16 @@ export type UsuarioSesion = {
   sede: string;
   estado: string;
   iniciales: string;
+  /** Nombre de la agencia, para la barra superior. */
+  agencia: string;
+  /** Secciones visibles para el rol, en el orden del menú. */
+  permisos: Seccion[];
+  /** Acciones del perfil (HU-020): deciden qué botones y datos se muestran. */
+  acciones: Accion[];
 };
 
-type LoginOut = {
-  token: string;
+/** El token viaja sólo en la cookie HttpOnly: el cuerpo trae únicamente al usuario. */
+export type LoginOut = {
   usuario: UsuarioSesion;
 };
 
@@ -32,7 +58,18 @@ export function logout(): Promise<{ mensaje: string }> {
   });
 }
 
-export function me(): Promise<UsuarioSesion> {
-  // Al arrancar la SPA no se sabe si hay sesión: un 401 aquí es la respuesta normal.
-  return pedir<UsuarioSesion>('/auth/me', { silenciarSinSesion: true });
+/**
+ * Consulta la sesión vigente.
+ *
+ * Por defecto un 401 se calla: al arrancar la SPA no se sabe si hay sesión y un 401 es la
+ * respuesta normal. Para revalidar una sesión que se creía viva se pasa
+ * `avisarSiNoHaySesion: true`, de modo que el 401 vacíe la sesión y lleve a /login.
+ */
+export function me(
+  opciones: { signal?: AbortSignal; avisarSiNoHaySesion?: boolean } = {},
+): Promise<UsuarioSesion> {
+  return pedir<UsuarioSesion>('/auth/me', {
+    signal: opciones.signal,
+    silenciarSinSesion: !opciones.avisarSiNoHaySesion,
+  });
 }

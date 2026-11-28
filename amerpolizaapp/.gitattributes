@@ -1,0 +1,2 @@
+# Archivos ficticios de las pruebas E2E (HU-028): se comparan byte a byte, sin conversión de fin de línea.
+e2e/fixtures/** binary

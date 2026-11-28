@@ -1,0 +1,477 @@
+"""Lógica de negocio de las pólizas (HU-012 listado, HU-013 detalle).
+
+Toda consulta parte de `polizas_visibles(usuario)` (design D4): es el único lugar donde se decide
+qué pólizas ve cada perfil (hoy, todas las de todas las sedes). El estado de vigencia se calcula con
+`apps.polizas.vigencia` contra `hoy()`; para filtrar y contar en la base se traduce a rangos de
+`fecha_fin` (`_condicion_estado`).
+"""
+
+import math
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Count, Q, QuerySet
+from django.utils import timezone
+
+from apps.catalogos.models import Aseguradora, Ramo
+from apps.clientes.models import documento_para_buscar
+from apps.clientes.services import marcar_cliente_por_poliza_vigente
+from apps.core.busqueda import normalizar
+from apps.core.models import Bitacora
+from apps.core.permisos import verificar_permiso
+from apps.core.services import guardar, registrar_evento
+from apps.usuarios.permisos import puede
+
+from . import liquidacion, vigencia
+from .models import Poliza
+
+TAM_PAGINA = 25  # RN-4
+TAM_MAXIMO = 100
+
+# Claves del chip de estado (`?estado=`) y de `conteos`.
+ESTADOS_FILTRO = ("vigente", "por_vencer", "vencida", "nueva")
+
+
+def hoy() -> date:
+    """La fecha del sistema en la hora de Colombia (`TIME_ZONE`, design D2)."""
+    return timezone.localdate()
+
+
+# --- alcance (D4) ---------------------------------------------------------------------------
+
+
+def polizas_visibles(usuario) -> QuerySet:
+    """Pólizas que el usuario puede consultar: todas, de todas las sedes.
+
+    Decisión del producto (2026-11-27): todo usuario, sea cual sea su perfil, ve las pólizas de
+    todas las sedes. Lo que cada perfil puede **editar** lo decide `puede_editar` (HU-020).
+    Se conserva como único punto de alcance por si el producto vuelve a acotarlo.
+    """
+    return Poliza.objects.all()
+
+
+def _con_relaciones(queryset: QuerySet) -> QuerySet:
+    return queryset.select_related(
+        "cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede", "vendedor"
+    )
+
+
+# --- presentación ---------------------------------------------------------------------------
+
+
+def nombre_ramo(ramo) -> str:
+    """ "Ramo principal · Subramo", o sólo el principal si el subramo lo repite (D5)."""
+    if normalizar(ramo.subramo) == normalizar(ramo.ramo_principal):
+        return ramo.ramo_principal
+    return f"{ramo.ramo_principal} · {ramo.subramo}"
+
+
+def fila(poliza: Poliza, dia: date) -> dict:
+    """Una póliza del listado (`PolizaFilaOut`) con su vigencia calculada."""
+    calculo = vigencia.calcular(poliza, dia)
+    return {
+        "id": poliza.pk,
+        "numero": poliza.numero,
+        "tipo": poliza.tipo,
+        "riesgo": poliza.riesgo,
+        "cliente_id": poliza.cliente_id,
+        "cliente": poliza.cliente.nombre,
+        "documento": poliza.cliente.documento,
+        "aseguradora_id": poliza.aseguradora_id,
+        "aseguradora": poliza.aseguradora.nombre,
+        "ramo_id": poliza.ramo_id,
+        "ramo": nombre_ramo(poliza.ramo),
+        "prima_total": poliza.prima_total,
+        "fecha_inicio": poliza.fecha_inicio,
+        "fecha_fin": poliza.fecha_fin,
+        "estado": poliza.estado,
+        "estado_vigencia": calculo.estado,
+        "dias_restantes": calculo.dias_restantes,
+        "avance": calculo.avance,
+        "etiqueta_dias": calculo.etiqueta,
+        "nueva": vigencia.es_nueva(poliza.fecha_expedicion, poliza.es_renovacion, dia),
+        "renovacion": poliza.es_renovacion,
+        "asesor": poliza.asesor.nombre if poliza.asesor_id else None,
+    }
+
+
+# --- filtros --------------------------------------------------------------------------------
+
+
+def _condicion_estado(estado: str, dia: date) -> Q:
+    """El chip como condición SQL (RN-1 y D3). Sólo las pólizas con `estado = Vigente`."""
+    vigentes = Q(estado=Poliza.Estado.VIGENTE)
+    limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
+    if estado == "vencida":
+        return vigentes & Q(fecha_fin__lt=dia)
+    if estado == "por_vencer":
+        return vigentes & Q(fecha_fin__gte=dia, fecha_fin__lte=limite)
+    if estado == "vigente":
+        return vigentes & Q(fecha_fin__gt=limite)
+    if estado == "nueva":
+        desde = dia - timedelta(days=vigencia.DIAS_NUEVA)
+        return Q(es_renovacion=False, fecha_expedicion__gte=desde, fecha_expedicion__lte=dia)
+    raise ValueError(f"Estado de filtro desconocido: {estado!r}")
+
+
+def _aseguradoras_que_coinciden(termino: str) -> list[int]:
+    """Ids de las aseguradoras cuyo nombre normalizado contiene `termino` (HU-003 D1).
+
+    El catálogo es pequeño y no tiene columna normalizada: se normaliza en memoria.
+    """
+    return [
+        pk
+        for pk, nombre in Aseguradora.objects.values_list("pk", "nombre")
+        if termino in normalizar(nombre)
+    ]
+
+
+def buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
+    """HU-003 D2: número, tomador o asegurado (nombre o documento) y aseguradora.
+
+    Sin mayúsculas ni acentos (`apps.core.busqueda`); el documento se compara sólo por letras y
+    dígitos. Con `q` vacío devuelve el queryset sin filtrar.
+    """
+    termino = normalizar(q)
+    if not termino:
+        return queryset
+    condicion = (
+        Q(numero_normalizado__contains=termino)
+        | Q(cliente__nombre_normalizado__contains=termino)
+        | Q(asegurado__nombre_normalizado__contains=termino)
+        | Q(aseguradora_id__in=_aseguradoras_que_coinciden(termino))
+    )
+    documento = documento_para_buscar(q)
+    if any(c.isdigit() for c in documento):
+        condicion |= Q(cliente__documento_normalizado__contains=documento) | Q(
+            asegurado__documento_normalizado__contains=documento
+        )
+    return queryset.filter(condicion)
+
+
+@dataclass
+class Filtros:
+    q: str | None = None
+    estado: str | None = None
+    aseguradora: int | None = None
+    ramo: int | None = None
+
+
+def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
+    polizas = buscar_texto(polizas_visibles(usuario), filtros.q)
+    if filtros.aseguradora:
+        polizas = polizas.filter(aseguradora_id=filtros.aseguradora)
+    if filtros.ramo:
+        polizas = polizas.filter(ramo_id=filtros.ramo)
+    return polizas
+
+
+def contar_por_estado(queryset: QuerySet, dia: date) -> dict:
+    """Contadores de los chips en una sola consulta agregada."""
+    agregados = {"todas": Count("pk")}
+    for estado in ESTADOS_FILTRO:
+        agregados[estado] = Count("pk", filter=_condicion_estado(estado, dia))
+    return queryset.order_by().aggregate(**agregados)
+
+
+def _opciones(queryset: QuerySet, campo: str, etiqueta) -> list[dict]:
+    """Aseguradoras o ramos distintos de `queryset`, ordenados por su etiqueta."""
+    modelo = Poliza._meta.get_field(campo).related_model
+    ids = queryset.order_by().values_list(f"{campo}_id", flat=True).distinct()
+    opciones = [{"id": o.pk, "nombre": etiqueta(o)} for o in modelo.objects.filter(pk__in=ids)]
+    return sorted(opciones, key=lambda o: normalizar(o["nombre"]))
+
+
+@dataclass
+class Pagina:
+    resultados: list
+    total: int
+    total_agencia: int
+    pagina: int
+    tam: int
+    paginas: int
+    conteos: dict
+    aseguradoras: list
+    ramos: list
+
+
+def listar_polizas(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) -> Pagina:
+    """Listado paginado del lado del servidor (design D5)."""
+    dia = hoy()
+    tam = max(1, min(tam, TAM_MAXIMO))
+    visibles = polizas_visibles(usuario)
+    sin_estado = _filtrar_sin_estado(usuario, filtros)
+    conteos = contar_por_estado(sin_estado, dia)
+    if filtros.estado:
+        filtradas = sin_estado.filter(_condicion_estado(filtros.estado, dia))
+        total = conteos[filtros.estado]
+    else:
+        filtradas, total = sin_estado, conteos["todas"]
+    paginas = max(1, math.ceil(total / tam))
+    pagina = max(1, min(pagina, paginas))
+    inicio = (pagina - 1) * tam
+    polizas = _con_relaciones(filtradas).order_by("-fecha_expedicion", "-id")[inicio : inicio + tam]
+    return Pagina(
+        resultados=[fila(p, dia) for p in polizas],
+        total=total,
+        total_agencia=visibles.count(),
+        pagina=pagina,
+        tam=tam,
+        paginas=paginas,
+        conteos=conteos,
+        aseguradoras=_opciones(visibles, "aseguradora", lambda a: a.nombre),
+        ramos=_opciones(visibles, "ramo", nombre_ramo),
+    )
+
+
+def polizas_filtradas(usuario, filtros: Filtros) -> QuerySet:
+    """Todas las pólizas del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
+    polizas = _filtrar_sin_estado(usuario, filtros)
+    if filtros.estado:
+        polizas = polizas.filter(_condicion_estado(filtros.estado, hoy()))
+    return polizas.order_by("-fecha_expedicion", "-id")
+
+
+def resumen(usuario, filtros: Filtros) -> dict:
+    """Conteos por chip con los filtros salvo el estado (`GET /api/polizas/resumen`)."""
+    return contar_por_estado(_filtrar_sin_estado(usuario, filtros), hoy())
+
+
+# --- alta común (HU-014 la completa) --------------------------------------------------------
+
+
+@transaction.atomic
+def registrar_alta(usuario, poliza: Poliza) -> Poliza:
+    """Guarda una póliza nueva, deja el evento y aplica HU-009 RN-2 (design D6).
+
+    Si la póliza queda en vigor, su tomador pasa de Prospecto a Cliente
+    (`marcar_cliente_por_poliza_vigente`). La emisión de HU-014 y la semilla pasan por aquí.
+    """
+    guardar(poliza, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CREAR,
+        poliza,
+        resumen=f"Registró la póliza {poliza.numero}"
+        + (f" (renovación de la {poliza.poliza_origen.numero})" if poliza.poliza_origen_id else ""),
+        datos={"cliente_id": poliza.cliente_id, "aseguradora_id": poliza.aseguradora_id},
+    )
+    if Poliza.objects.en_vigor(hoy()).filter(pk=poliza.pk).exists():
+        marcar_cliente_por_poliza_vigente(usuario, poliza.cliente)
+    return poliza
+
+
+# --- detalle (HU-013) -----------------------------------------------------------------------
+
+# D5: ramos principales cuyo riesgo suele tener un acreedor (vehículo financiado, contrato
+# garantizado). Provisional hasta que el ramo tenga su propio atributo (HU-005).
+RAMOS_CON_BENEFICIARIO_ONEROSO = frozenset({Ramo.Principal.AUTOS, Ramo.Principal.CUMPLIMIENTO})
+
+LIMITE_ACTIVIDAD = 20
+ENTIDAD = Poliza._meta.label  # "polizas.Poliza", como la escribe `registrar_evento`
+
+
+def beneficiario_aplica(ramo) -> bool:
+    """CA-4: ¿el ramo exige beneficiario oneroso? (D5)."""
+    return ramo.ramo_principal in RAMOS_CON_BENEFICIARIO_ONEROSO
+
+
+def contadores(poliza: Poliza) -> dict:
+    """RN-3: registros reales de las pestañas del expediente (E9).
+
+    Los archivos eliminados (lógicamente) no cuentan.
+    """
+    return {
+        "anexos": poliza.anexos.count(),
+        "archivos": poliza.archivos.filter(eliminado=False).count(),
+        "siniestros": poliza.siniestros.count(),
+    }
+
+
+def _propietario(poliza: Poliza) -> int:
+    """El asesor asignado; una póliza sin asesor no es de nadie (0 nunca es un usuario)."""
+    return poliza.asesor_id or 0
+
+
+def puede_editar(usuario, poliza: Poliza) -> bool:
+    """HU-020 CA-2 (D4): el Administrador todas; el asesor sólo las suyas."""
+    return puede(usuario, "polizas.editar", _propietario(poliza))
+
+
+def exigir_edicion(usuario, poliza: Poliza, request=None) -> None:
+    """Lanza `AccesoNegado` (403, auditado) si el usuario no puede editar esta póliza.
+
+    Es la verificación que usarán Editar (HU-014) y Renovar (HU-016).
+    """
+    propietario = _propietario(poliza)
+    verificar_permiso(usuario, "polizas.editar", propietario_id=propietario, request=request)
+
+
+def obtener_poliza(usuario, poliza_id: int) -> Poliza:
+    """La póliza visible para el usuario o `Poliza.DoesNotExist` (404, D1)."""
+    return _con_relaciones(polizas_visibles(usuario)).get(pk=poliza_id)
+
+
+def _parte(cliente) -> dict:
+    return {
+        "id": cliente.pk,
+        "nombre": cliente.nombre,
+        "tipo_documento": cliente.tipo_documento,
+        "documento": cliente.documento,
+        "tipo_persona": "Natural" if cliente.es_persona else "Jurídica",
+    }
+
+
+def detalle(usuario, poliza_id: int) -> dict:
+    """`PolizaDetalleOut` (D1): fila + resumen, partes, beneficiario, liquidación y contadores."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    ve_comision = puede(usuario, "comisiones.ver")
+    return {
+        **fila(poliza, hoy()),
+        "fecha_expedicion": poliza.fecha_expedicion,
+        "renovable": poliza.renovable,
+        "forma_pago": poliza.forma_pago,
+        "asesor_id": poliza.asesor_id,
+        "vendedor_id": poliza.vendedor_id,
+        "vendedor": poliza.vendedor.nombre if poliza.vendedor_id else None,
+        "sede": poliza.sede.nombre if poliza.sede_id else None,
+        "tomador": _parte(poliza.cliente),
+        "asegurado": _parte(poliza.asegurado_efectivo),
+        "relacion": poliza.relacion_asegurado,
+        "beneficiario": {
+            "aplica": beneficiario_aplica(poliza.ramo),
+            "nombre": poliza.beneficiario_oneroso_nombre,
+            "documento": poliza.beneficiario_oneroso_documento,
+            "en_remision": poliza.beneficiario_en_remision,
+        },
+        # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
+        "liquidacion": liquidacion_guardada(poliza, ve_comision),
+        "contadores": contadores(poliza),
+        "puede_editar": puede_editar(usuario, poliza),
+        # HU-016 D4 y D7: si se puede renovar (y por qué no) y la cadena de renovaciones.
+        # Es `renovar` y no `renovacion`: ésa ya es la etiqueta RENOV de la fila.
+        "renovar": _disponibilidad(poliza),
+        # HU-027 D4: ¿admite anexos? y, si no, por qué.
+        "anexos": _disponibilidad_anexos(poliza),
+        "poliza_origen": (
+            {"id": poliza.poliza_origen_id, "numero": poliza.poliza_origen.numero}
+            if poliza.poliza_origen_id
+            else None
+        ),
+        "renovaciones": [
+            {"id": r.pk, "numero": r.numero} for r in poliza.renovaciones.order_by("id")
+        ],
+    }
+
+
+def _disponibilidad_anexos(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .anexos import disponibilidad
+
+    return asdict(disponibilidad(poliza, hoy()))
+
+
+def _disponibilidad(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .renovacion import disponibilidad
+
+    return asdict(disponibilidad(poliza, hoy()))
+
+
+# --- liquidación (HU-015) -------------------------------------------------------------------
+
+# HU-020 RN-2: datos de comisión que no salen del backend sin `comisiones.ver`.
+CAMPOS_DE_COMISION = (
+    "pct_comision",
+    "valor_comision",
+    "pct_retencion",
+    "valor_retencion",
+    "pct_retencion_iva",
+    "valor_retencion_iva",
+    "pct_retencion_ica",
+    "valor_retencion_ica",
+    "comision_neta",
+)
+CAMPOS_GUARDADOS = (
+    "prima_neta",
+    "gastos_expedicion",
+    "pct_iva",
+    "valor_iva",
+    "prima_total",
+    "total_pagar",
+    "valor_asegurado",
+    *CAMPOS_DE_COMISION,
+)
+
+
+def _sin_comision(datos: dict, ve_comision: bool) -> dict:
+    if not ve_comision:
+        datos.update(dict.fromkeys(CAMPOS_DE_COMISION))
+    return datos
+
+
+def liquidacion_guardada(poliza: Poliza, ve_comision: bool) -> dict:
+    """La liquidación congelada con la póliza (HU-015 RN-3); los IVA parciales se derivan."""
+    datos = {campo: getattr(poliza, campo) for campo in CAMPOS_GUARDADOS}
+    datos["iva_prima"] = poliza.prima_total - poliza.prima_neta
+    datos["iva_gastos"] = poliza.valor_iva - datos["iva_prima"]
+    return _sin_comision(datos, ve_comision)
+
+
+def _catalogo(modelo, pk: int, campo: str, mensaje: str):
+    """El registro del catálogo o `ValidationError` en su campo (422)."""
+    registro = modelo.objects.filter(pk=pk).first()
+    if registro is None:
+        raise ValidationError({campo: mensaje})
+    return registro
+
+
+def calcular_liquidacion(usuario, datos: dict, ramo=None, aseguradora=None):
+    """Liquida con los ajustes permitidos al usuario (HU-015 design D8).
+
+    `datos`: `ramo_id`, `aseguradora_id`, `prima` y opcionales `modo`, `gastos_expedicion`,
+    `pct_iva`, `pct_comision` y `valor_asegurado`. El % de comisión sólo lo ajusta quien tiene
+    `comisiones.ver`; a los demás se les aplica el del ramo para la aseguradora.
+    """
+    ramo = ramo or _catalogo(Ramo, datos["ramo_id"], "ramo_id", "El ramo no existe")
+    aseguradora = aseguradora or _catalogo(
+        Aseguradora, datos["aseguradora_id"], "aseguradora_id", "La aseguradora no existe"
+    )
+    pct_comision = datos.get("pct_comision") if puede(usuario, "comisiones.ver") else None
+    return liquidacion.liquidar_para(
+        ramo,
+        aseguradora,
+        datos["prima"],
+        modo=datos.get("modo") or "neta",
+        gastos_expedicion=datos.get("gastos_expedicion"),
+        pct_iva=datos.get("pct_iva"),
+        pct_comision=pct_comision,
+        valor_asegurado=datos.get("valor_asegurado"),
+    )
+
+
+def previsualizar_liquidacion(usuario, datos: dict) -> dict:
+    """`POST /api/polizas/liquidar` (D9): la liquidación sin guardar nada."""
+    ramo = _catalogo(Ramo, datos["ramo_id"], "ramo_id", "El ramo no existe")
+    calculo = calcular_liquidacion(usuario, datos, ramo=ramo)
+    return {
+        **_sin_comision(calculo.como_dict(), puede(usuario, "comisiones.ver")),
+        "modo": datos.get("modo") or "neta",
+        "aplica_iva": ramo.aplica_iva,
+        "calcular_iva_gastos": ramo.calcular_iva_gastos,
+        "base_comision": liquidacion.BASE_COMISION,
+    }
+
+
+def actividad(usuario, poliza_id: int, limite: int = LIMITE_ACTIVIDAD) -> list[Bitacora]:
+    """Últimos eventos de la póliza, del más reciente al más antiguo (D8)."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    return list(
+        Bitacora.objects.filter(entidad=ENTIDAD, entidad_id=str(poliza.pk))
+        .select_related("usuario")
+        .order_by("-fecha", "-id")[:limite]
+    )

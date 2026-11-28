@@ -1,0 +1,588 @@
+"""Póliza de seguro (HU-012 design D1).
+
+La póliza guarda su ciclo de vida (`estado`) y su liquidación (HU-015 RN-3: recalcular después
+no cambia el histórico). El **estado de vigencia** (Vigente, Por vencer, Vencida) no se guarda:
+se calcula contra la fecha del sistema en `apps.polizas.vigencia` (RN-3 de HU-012).
+"""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.core.busqueda import normalizar
+from apps.core.models import ModeloAuditable
+
+DIAS_EXPEDICION_ANTES_DEL_INICIO = 8  # HU-013 RN-1
+MENSAJE_FIN_ANTES_DEL_INICIO = "La fecha de fin debe ser posterior al inicio"
+MENSAJE_EXPEDICION_POSTERIOR = "La fecha de expedición no puede ser posterior al inicio"
+MENSAJE_NUMERO_DUPLICADO = "Ya existe una póliza con este número en la aseguradora"
+
+
+def numero_para_buscar(numero: str | None) -> str:
+    """El número en minúsculas, sin acentos y con los espacios colapsados: `AUT-4451-08` →
+    `aut-4451-08`. Es la columna de búsqueda y de unicidad por aseguradora (HU-014 RN-1)."""
+    return normalizar(numero)
+
+
+def _dinero(nombre: str, **extra) -> models.DecimalField:
+    return models.DecimalField(
+        nombre,
+        max_digits=14,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"), "El valor no puede ser negativo")],
+        **extra,
+    )
+
+
+def _porcentaje(nombre: str) -> models.DecimalField:
+    from apps.catalogos.models import validar_porcentaje
+
+    return models.DecimalField(
+        nombre,
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[validar_porcentaje],
+    )
+
+
+class PolizaQuerySet(models.QuerySet):
+    """Consultas de pólizas que usan otras apps (clientes, catálogos) sin importar servicios."""
+
+    def de_cliente(self, cliente) -> "PolizaQuerySet":
+        """Pólizas donde el cliente es tomador **o** asegurado (HU-010 RN-1)."""
+        return self.filter(Q(cliente=cliente) | Q(asegurado=cliente))
+
+    def en_vigor(self, hoy: date | None = None) -> "PolizaQuerySet":
+        """Vigentes en sentido amplio: `estado = Vigente` y aún no vencidas (HU-012 RN-1).
+
+        Incluye las "Por vencer" (siguen cubriendo) y excluye Canceladas y Renovadas.
+        """
+        hoy = hoy or timezone.localdate()
+        return self.filter(estado=Poliza.Estado.VIGENTE, fecha_fin__gte=hoy)
+
+
+class Poliza(ModeloAuditable):
+    """Póliza emitida por una aseguradora a un cliente de la agencia."""
+
+    class Tipo(models.TextChoices):
+        INDIVIDUAL = "Individual", "Individual"
+        COLECTIVA = "Colectiva", "Colectiva"
+        AGRUPADORA = "Agrupadora", "Agrupadora"
+
+    class Estado(models.TextChoices):
+        """Ciclo de vida almacenado (D1). La vigencia por fechas se calcula aparte."""
+
+        VIGENTE = "Vigente", "Vigente"
+        CANCELADA = "Cancelada", "Cancelada"
+        RENOVADA = "Renovada", "Renovada"
+
+    class FormaPago(models.TextChoices):
+        CONTADO = "Contado", "Contado"
+        FINANCIADO = "Financiado", "Financiado"
+        FRACCIONADO = "Fraccionado", "Fraccionado"
+
+    class Relacion(models.TextChoices):
+        """Relación entre el tomador y el asegurado (HU-013 CA-3)."""
+
+        MISMA_PERSONA = "Tomador y asegurado", "Tomador y asegurado"
+        FAMILIAR = "Familiar", "Familiar"
+        LABORAL = "Laboral", "Laboral"
+        CONTRACTUAL = "Contractual", "Contractual"
+        OTRA = "Otra", "Otra"
+
+    class TipoColectivo(models.TextChoices):
+        EMPLEADOS = "Empleados", "Empleados"
+        DEUDORES = "Deudores", "Deudores"
+        ESTUDIANTES = "Estudiantes", "Estudiantes"
+        ASOCIADOS = "Asociados", "Asociados"
+
+    class CriterioAgrupacion(models.TextChoices):
+        POR_CLIENTE = "Por cliente", "Por cliente"
+        POR_RAMO = "Por ramo", "Por ramo"
+        POR_ASEGURADORA = "Por aseguradora", "Por aseguradora"
+
+    # --- identificación -------------------------------------------------------------------
+    numero = models.CharField("número de póliza", max_length=40)
+    numero_normalizado = models.CharField(
+        "número normalizado", max_length=40, editable=False, db_index=True
+    )
+    tipo = models.CharField("tipo", max_length=12, choices=Tipo.choices, default=Tipo.INDIVIDUAL)
+    aseguradora = models.ForeignKey(
+        "catalogos.Aseguradora",
+        verbose_name="aseguradora",
+        on_delete=models.PROTECT,
+        related_name="polizas",
+    )
+    ramo = models.ForeignKey(
+        "catalogos.Ramo", verbose_name="ramo", on_delete=models.PROTECT, related_name="polizas"
+    )
+
+    # --- partes -----------------------------------------------------------------------------
+    cliente = models.ForeignKey(
+        "clientes.Cliente",
+        verbose_name="tomador",
+        on_delete=models.PROTECT,
+        related_name="polizas_como_tomador",
+    )
+    asegurado = models.ForeignKey(
+        "clientes.Cliente",
+        verbose_name="asegurado",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas_como_asegurado",
+        help_text="Vacío cuando el asegurado es el mismo tomador",
+    )
+    relacion_asegurado = models.CharField(
+        "relación tomador / asegurado",
+        max_length=24,
+        choices=Relacion.choices,
+        default=Relacion.MISMA_PERSONA,
+    )
+
+    # --- operación --------------------------------------------------------------------------
+    sede = models.ForeignKey(
+        "sedes.Sede",
+        verbose_name="sede",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas",
+    )
+    asesor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="asesor asignado",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas_asignadas",
+    )
+    # HU-017 D1: el vendedor (con su esquema de comisión). `asesor` sigue siendo la cuenta dueña
+    # que decide "sus pólizas" en HU-020. Nulo en pólizas heredadas (HU-018 CA-3).
+    vendedor = models.ForeignKey(
+        "comisiones.Vendedor",
+        verbose_name="vendedor",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas",
+    )
+    forma_pago = models.CharField(
+        "forma de pago", max_length=12, choices=FormaPago.choices, default=FormaPago.CONTADO
+    )
+
+    # --- campos por tipo (HU-014 CA-3) ------------------------------------------------------
+    tipo_colectivo = models.CharField(
+        "tipo de colectivo", max_length=20, choices=TipoColectivo.choices, blank=True
+    )
+    numero_asegurados = models.PositiveIntegerField("número de asegurados", null=True, blank=True)
+    criterio_agrupacion = models.CharField(
+        "criterio de agrupación", max_length=20, choices=CriterioAgrupacion.choices, blank=True
+    )
+    polizas_a_agrupar = models.PositiveIntegerField(
+        "nº de pólizas a agrupar", null=True, blank=True
+    )
+
+    # --- vigencia y riesgo -----------------------------------------------------------------
+    riesgo = models.CharField("riesgo", max_length=200, blank=True)
+    fecha_expedicion = models.DateField("fecha de expedición", null=True, blank=True)
+    fecha_inicio = models.DateField("fecha de inicio")
+    fecha_fin = models.DateField("fecha de fin", db_index=True)
+    renovable = models.BooleanField("es renovable", default=True)
+    # HU-016 D3: motivo del catálogo (HU-006) por el que no se renueva; bloquea "Renovar".
+    motivo_no_renovacion = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo de no renovación",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"no_renovacion": True},
+        related_name="polizas_no_renovadas",
+    )
+
+    # --- ciclo de vida y renovación ---------------------------------------------------------
+    estado = models.CharField(
+        "estado", max_length=12, choices=Estado.choices, default=Estado.VIGENTE, db_index=True
+    )
+    es_renovacion = models.BooleanField("proviene de una renovación", default=False)
+    poliza_origen = models.ForeignKey(
+        "self",
+        verbose_name="póliza de origen",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="renovaciones",
+    )
+
+    # --- beneficiario oneroso (HU-013 CA-3, CA-4) -------------------------------------------
+    beneficiario_oneroso_nombre = models.CharField(
+        "beneficiario oneroso", max_length=160, blank=True
+    )
+    beneficiario_oneroso_documento = models.CharField(
+        "documento del beneficiario oneroso", max_length=30, blank=True
+    )
+    beneficiario_en_remision = models.BooleanField("beneficiario en la remisión", default=False)
+
+    # --- liquidación guardada (HU-015 RN-3) -------------------------------------------------
+    prima_neta = _dinero("prima neta")
+    gastos_expedicion = _dinero("gastos de expedición")
+    pct_iva = _porcentaje("% IVA")
+    valor_iva = _dinero("IVA")
+    prima_total = _dinero("prima anual (IVA incluido)")
+    total_pagar = _dinero("total a pagar")
+    pct_comision = _porcentaje("% comisión")
+    valor_comision = _dinero("comisión")
+    valor_asegurado = _dinero("valor asegurado")
+    # HU-015 CA-5 (design D10): retenciones de la aseguradora sobre la comisión, congeladas.
+    pct_retencion = _porcentaje("% retención")
+    valor_retencion = _dinero("retención")
+    pct_retencion_iva = _porcentaje("% retención de IVA")
+    valor_retencion_iva = _dinero("retención de IVA")
+    pct_retencion_ica = _porcentaje("% retención de ICA")
+    valor_retencion_ica = _dinero("retención de ICA")
+    comision_neta = _dinero("comisión neta")
+
+    # --- comisión del vendedor congelada (HU-018 D1) ----------------------------------------
+    vendedor_base = models.CharField("base de la comisión del vendedor", max_length=24, blank=True)
+    vendedor_anio = models.PositiveSmallIntegerField("año de vigencia", default=1)
+    vendedor_valor_base = _dinero("valor de la base del vendedor")
+    vendedor_pct_comision = _porcentaje("% comisión del vendedor")
+    vendedor_valor_comision = _dinero("comisión bruta del vendedor")
+    vendedor_pct_retencion = _porcentaje("% retención del vendedor")
+    vendedor_valor_retencion = _dinero("retención del vendedor")
+    vendedor_pct_retencion_ica = _porcentaje("% ICA del vendedor")
+    vendedor_valor_retencion_ica = _dinero("ICA del vendedor")
+    vendedor_pct_iva = _porcentaje("% IVA del vendedor")
+    vendedor_valor_iva = _dinero("IVA del vendedor")
+    vendedor_neto = _dinero("neto del vendedor")
+    vendedor_total_pagar = _dinero("total a pagar al vendedor")
+
+    objects = PolizaQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "póliza"
+        verbose_name_plural = "pólizas"
+        ordering = ["-fecha_expedicion", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["aseguradora", "numero_normalizado"],
+                name="polizas_numero_unico_por_aseguradora",
+                violation_error_message=MENSAJE_NUMERO_DUPLICADO,
+            )
+        ]
+
+    def __str__(self):
+        return self.numero or f"Póliza #{self.pk}"
+
+    @property
+    def asegurado_efectivo(self):
+        """El asegurado, o el tomador cuando no se registró otro."""
+        return self.asegurado if self.asegurado_id else self.cliente
+
+    def _normalizar_campos(self):
+        self.numero = " ".join((self.numero or "").split())
+        self.numero_normalizado = numero_para_buscar(self.numero)
+        self.riesgo = " ".join((self.riesgo or "").split())
+        nombre = self.beneficiario_oneroso_nombre or ""
+        self.beneficiario_oneroso_nombre = " ".join(nombre.split())
+        self.beneficiario_oneroso_documento = (self.beneficiario_oneroso_documento or "").strip()
+        if self.fecha_expedicion is None and self.fecha_inicio is not None:
+            self.fecha_expedicion = self.fecha_inicio - timedelta(
+                days=DIAS_EXPEDICION_ANTES_DEL_INICIO
+            )
+
+    def clean_fields(self, exclude=None):
+        self._normalizar_campos()
+        super().clean_fields(exclude=exclude)
+
+    def clean(self):
+        errores = {}
+        if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
+            errores["fecha_fin"] = MENSAJE_FIN_ANTES_DEL_INICIO
+        expedicion, inicio = self.fecha_expedicion, self.fecha_inicio
+        if inicio and expedicion and expedicion > inicio:
+            errores["fecha_expedicion"] = MENSAJE_EXPEDICION_POSTERIOR
+        if self.prima_neta is not None and self.prima_neta <= 0:
+            errores["prima_neta"] = "La prima debe ser mayor que cero"
+        if errores:
+            raise ValidationError(errores)
+
+    def save(self, *args, **kwargs):
+        self._normalizar_campos()
+        super().save(*args, **kwargs)
+
+
+class BorradorPoliza(models.Model):
+    """Borrador del asistente de emisión (HU-014 CA-8, design D5).
+
+    Uno por usuario y privado: sólo su dueño lo ve. Guarda lo escrito tal cual, sin validar, y se
+    borra al emitir la póliza o al descartarlo.
+    """
+
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        verbose_name="usuario",
+        on_delete=models.CASCADE,
+        related_name="borrador_poliza",
+    )
+    datos = models.JSONField("datos capturados", default=dict, blank=True)
+    paso = models.PositiveSmallIntegerField("paso del asistente", default=1)
+    actualizado_en = models.DateTimeField("actualizado en", auto_now=True)
+
+    class Meta:
+        verbose_name = "borrador de póliza"
+        verbose_name_plural = "borradores de póliza"
+
+    def __str__(self):
+        return f"Borrador de {self.usuario}"
+
+
+# --- expediente de la póliza (E9) ----------------------------------------------------------
+
+
+class Anexo(ModeloAuditable):
+    """Anexo que modifica una póliza en vigor (HU-027, design D1).
+
+    Pertenece siempre a una póliza y nunca cambia su número (RN-1). `numero` es el consecutivo de
+    la póliza (RN-2). Si cambia prima o valor asegurado, guarda la liquidación anterior y la nueva
+    (RN-3, D6); si no, ambas quedan vacías.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="anexos"
+    )
+    numero = models.PositiveIntegerField("número de anexo")
+    motivo = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo",
+        on_delete=models.PROTECT,
+        limit_choices_to={"anexo": True},
+        related_name="anexos",
+    )
+    fecha = models.DateField("fecha del anexo")
+    descripcion = models.CharField("descripción", max_length=500)
+    prima_neta = models.DecimalField(
+        "nueva prima neta", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    valor_asegurado = models.DecimalField(
+        "nuevo valor asegurado", max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    liquidacion_anterior = models.JSONField(
+        "liquidación anterior", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+    liquidacion_nueva = models.JSONField(
+        "liquidación nueva", default=dict, blank=True, encoder=DjangoJSONEncoder
+    )
+
+    class Meta:
+        verbose_name = "anexo"
+        verbose_name_plural = "anexos"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["poliza", "numero"], name="polizas_anexo_consecutivo")
+        ]
+
+    def __str__(self):
+        return f"Anexo {self.numero} de {self.poliza}"
+
+    @property
+    def cambia_valores(self) -> bool:
+        return bool(self.liquidacion_nueva)
+
+
+def ruta_archivo(instancia, nombre: str) -> str:
+    """HU-028 D1: `polizas/<id de la póliza>/<nombre interno aleatorio>`."""
+    return f"polizas/{instancia.poliza_id}/{nombre}"
+
+
+class ArchivoPoliza(ModeloAuditable):
+    """Soporte del expediente de la póliza (HU-028, design D2).
+
+    El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
+    se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="archivos"
+    )
+    archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
+    nombre = models.CharField("nombre original", max_length=255)
+    tamano = models.PositiveIntegerField("tamaño en bytes")
+    tipo_contenido = models.CharField("tipo de contenido", max_length=60)
+    sha256 = models.CharField("huella SHA-256", max_length=64)
+    eliminado = models.BooleanField("eliminado", default=False, db_index=True)
+    eliminado_en = models.DateTimeField("eliminado en", null=True, blank=True)
+    eliminado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="eliminado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archivos_poliza_eliminados",
+    )
+
+    class Meta:
+        verbose_name = "archivo de póliza"
+        verbose_name_plural = "archivos de póliza"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class RegistroInmutable(ModeloAuditable):
+    """Base de los registros que no se editan ni se borran (HU-029 RN-2): se corrigen con otro."""
+
+    MENSAJE_INMUTABLE = "Este registro no se edita ni se borra: registra uno nuevo que lo corrija"
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(self.MENSAJE_INMUTABLE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(self.MENSAJE_INMUTABLE)
+
+
+class GestionCobro(RegistroInmutable):
+    """Gestión de cobro sobre una póliza (HU-029, design D1)."""
+
+    class Canal(models.TextChoices):
+        """RN-1."""
+
+        LLAMADA = "llamada", "Llamada"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        CORREO = "correo", "Correo"
+        VISITA = "visita", "Visita"
+
+    class Resultado(models.TextChoices):
+        """D2: lista fija mientras el producto no pida un catálogo."""
+
+        NO_CONTESTA = "no_contesta", "No contesta"
+        VOLVER_A_LLAMAR = "volver_a_llamar", "Volver a llamar"
+        PAGO_COMPROMETIDO = "pago_comprometido", "Pago comprometido"
+        INFORMACION_ENVIADA = "informacion_enviada", "Información enviada"
+        SE_NIEGA = "se_niega", "Se niega a pagar"
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="gestiones_cobro"
+    )
+    canal = models.CharField("canal", max_length=12, choices=Canal.choices)
+    resultado = models.CharField("resultado", max_length=24, choices=Resultado.choices)
+    observacion = models.CharField("observación", max_length=500)
+    fecha_compromiso = models.DateField("fecha comprometida", null=True, blank=True)
+    proximo_contacto = models.DateField("próximo contacto", null=True, blank=True, db_index=True)
+
+    class Meta:
+        verbose_name = "gestión de cobro"
+        verbose_name_plural = "gestiones de cobro"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"{self.get_resultado_display()} ({self.poliza})"
+
+
+class PagoCobro(RegistroInmutable):
+    """Pago registrado por Cobros (HU-029 CA-3). Disminuye el saldo pendiente (D4)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="pagos_cobro"
+    )
+    valor = models.DecimalField(
+        "valor",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor del pago debe ser mayor que cero")
+        ],
+    )
+    fecha = models.DateField("fecha del pago")
+    referencia = models.CharField("referencia", max_length=120, blank=True)
+
+    class Meta:
+        verbose_name = "pago"
+        verbose_name_plural = "pagos"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"Pago de {self.valor} ({self.poliza})"
+
+
+class Siniestro(ModeloAuditable):
+    """Reclamación sobre una póliza (HU-030, design D1). Pertenece a una sola póliza (RN-1)."""
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="siniestros"
+    )
+    numero = models.PositiveIntegerField("número de siniestro")
+    fecha_ocurrencia = models.DateField("fecha de ocurrencia")
+    descripcion = models.CharField("descripción", max_length=500)
+    valor_reclamado = models.DecimalField(
+        "valor reclamado",
+        max_digits=14,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"), "El valor reclamado debe ser mayor que cero")
+        ],
+    )
+    estado = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado",
+        on_delete=models.PROTECT,
+        related_name="siniestros",
+    )
+    fuera_de_vigencia = models.BooleanField(
+        "registrado fuera de la vigencia (confirmado)", default=False
+    )
+
+    class Meta:
+        verbose_name = "siniestro"
+        verbose_name_plural = "siniestros"
+        ordering = ["-numero"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["poliza", "numero"], name="polizas_siniestro_consecutivo"
+            )
+        ]
+
+    def __str__(self):
+        return f"Siniestro {self.numero} de {self.poliza}"
+
+
+class CambioEstadoSiniestro(RegistroInmutable):
+    """Traza de estados del siniestro (HU-030 RN-1): quién y cuándo, sin edición posible."""
+
+    siniestro = models.ForeignKey(
+        Siniestro, verbose_name="siniestro", on_delete=models.CASCADE, related_name="cambios"
+    )
+    estado_anterior = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado anterior",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    estado_nuevo = models.ForeignKey(
+        "parametros.EstadoSiniestro",
+        verbose_name="estado nuevo",
+        on_delete=models.PROTECT,
+        related_name="cambios_de_siniestro",
+    )
+
+    class Meta:
+        verbose_name = "cambio de estado de siniestro"
+        verbose_name_plural = "cambios de estado de siniestro"
+        ordering = ["-creado_en", "-id"]

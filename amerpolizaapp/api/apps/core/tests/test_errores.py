@@ -65,7 +65,10 @@ def test_validacion_de_entrada_responde_422(peticion):
 def test_entrada_invalida_desde_el_api_real(client):
     """Un cuerpo sin los campos obligatorios entra por el manejador y sale como 422."""
     respuesta = client.post(
-        "/api/auth/login", data=json.dumps({"correo": "a@b.co"}), content_type="application/json"
+        "/api/auth/login",
+        data=json.dumps({"correo": "a@b.co"}),
+        content_type="application/json",
+        headers={"X-AMER-Solicitud": "1"},
     )
 
     assert respuesta.status_code == 422

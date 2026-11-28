@@ -1,7 +1,8 @@
 """Excepciones de negocio del proyecto.
 
-La lógica de `services.py` lanza estas excepciones; `config.errores` las traduce a la
-respuesta HTTP correspondiente. Los endpoints no arman respuestas de error a mano.
+La lógica de `services.py` lanza estas excepciones; los manejadores de `config.api` las
+traducen a la respuesta HTTP correspondiente con el formato único
+`{codigo, mensaje, campo, detalle?}`. Los endpoints no arman respuestas de error a mano.
 """
 
 
@@ -30,7 +31,10 @@ class NoAutenticado(ReglaDeNegocio):
 
 
 class AccesoNegado(ReglaDeNegocio):
-    """Hay sesión, pero la cuenta no puede entrar."""
+    """Hay sesión, pero la cuenta no puede entrar o su rol no permite la operación.
+
+    `apps.core.permisos.requiere_permiso` la lanza con el código `sin_permiso`.
+    """
 
     estado = 403
 

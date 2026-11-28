@@ -2,34 +2,37 @@
  * HU-001 — Autenticación de usuario.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/hu-001-autenticacion/specs/autenticacion/spec.md`.
+ * `openspec/changes/archive/2026-09-11-hu-001-autenticacion/specs/autenticacion/spec.md`
+ * (sincronizado en `openspec/specs/autenticacion/spec.md`).
  */
 
 import { expect, test } from '@playwright/test';
 import {
   CUENTAS,
-  PASSWORD,
   VENTANA_BLOQUEO_SEG,
   envejecerSesiones,
+  esRespuestaDeMe,
   fijarEstadoDeCuenta,
+  hayCookieDeSesion,
   ingresar,
   limpiarIntentos,
   ultimoUsoDeLaSesion,
 } from '../apoyo/sesion';
 
-const CAPTURAS = 'e2e/evidencia/capturas';
+const MENSAJE_BLOQUEO = /Demasiados intentos. Intenta de nuevo en 15 minutos/;
 
 test.describe('Requirement · Ingreso con credenciales válidas', () => {
-  test('@regresion CA-1 · credenciales correctas de usuario activo', async ({ page }) => {
+  test('@regresion CA-1 · credenciales correctas de usuario activo', async ({ page }, testInfo) => {
     await page.goto('/login');
 
-    await ingresar(page, CUENTAS.administradora.correo);
+    const respuesta = await ingresar(page, CUENTAS.administradora.correo);
 
+    expect(respuesta.status()).toBe(200);
     await expect(page).toHaveURL(/\/dashboard$/);
     const pie = page.getByTestId('side-usuario');
     await expect(pie).toContainText(CUENTAS.administradora.nombre);
     await expect(pie).toContainText(CUENTAS.administradora.rol);
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-ca1-ingreso.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-001-ca1-ingreso.png'), fullPage: true });
   });
 
   test('CA-1 · el correo se normaliza antes de buscar la cuenta', async ({ page }) => {
@@ -76,23 +79,28 @@ test.describe('Requirement · Rechazo de credenciales inválidas', () => {
   test('@regresion CA-2 · correo inexistente', async ({ page }) => {
     await page.goto('/login');
 
-    await ingresar(page, 'nadie@amerseguros.com');
+    const respuesta = await ingresar(page, 'nadie@amerseguros.com');
 
+    expect(respuesta.status()).toBe(401);
     await expect(page.getByTestId('login-error')).toHaveText(/Correo o contraseña incorrectos/);
     await expect(page).toHaveURL(/\/login$/);
+    expect(await hayCookieDeSesion(page)).toBe(false);
   });
 
-  test('@regresion CA-2 · contraseña incorrecta, con el mismo mensaje', async ({ page }) => {
+  test('@regresion CA-2 · contraseña incorrecta, con el mismo mensaje', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/login');
     await ingresar(page, 'nadie@amerseguros.com');
     const mensajeCorreoInexistente = await page.getByTestId('login-error').textContent();
 
     await page.reload();
-    await ingresar(page, CUENTAS.administradora.correo, 'contrasena-incorrecta');
+    const respuesta = await ingresar(page, CUENTAS.administradora.correo, 'contrasena-incorrecta');
 
-    const mensajeContrasenaMala = await page.getByTestId('login-error').textContent();
-    expect(mensajeContrasenaMala).toBe(mensajeCorreoInexistente);
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-ca2-error.png`, fullPage: true });
+    expect(respuesta.status()).toBe(401);
+    await expect(page.getByTestId('login-error')).toHaveText(mensajeCorreoInexistente ?? '');
+    expect(await hayCookieDeSesion(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath('hu-001-ca2-error.png'), fullPage: true });
   });
 
   test('CA-2 · la pantalla conserva el correo y vacía la contraseña', async ({ page }) => {
@@ -104,20 +112,25 @@ test.describe('Requirement · Rechazo de credenciales inválidas', () => {
     await expect(page.getByTestId('login-correo')).toHaveValue(CUENTAS.administradora.correo);
     await expect(page.getByTestId('login-password')).toHaveValue('');
     await expect(page).toHaveURL(/\/login$/);
+    expect(await hayCookieDeSesion(page)).toBe(false);
   });
 });
 
 test.describe('Requirement · Bloqueo de cuenta inactiva', () => {
-  test('@regresion CA-3 · credenciales correctas con cuenta inactiva', async ({ page }) => {
+  test('@regresion CA-3 · credenciales correctas con cuenta inactiva', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/login');
 
-    await ingresar(page, CUENTAS.inactiva.correo);
+    const respuesta = await ingresar(page, CUENTAS.inactiva.correo);
 
+    expect(respuesta.status()).toBe(403);
     await expect(page.getByTestId('login-error')).toHaveText(
       /Tu cuenta está inactiva, contacta al administrador/,
     );
     await expect(page).toHaveURL(/\/login$/);
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-ca3-inactiva.png`, fullPage: true });
+    expect(await hayCookieDeSesion(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath('hu-001-ca3-inactiva.png'), fullPage: true });
   });
 
   test('CA-3 · la cuenta se desactiva con la sesión abierta', async ({ page }) => {
@@ -127,8 +140,16 @@ test.describe('Requirement · Bloqueo de cuenta inactiva', () => {
 
     fijarEstadoDeCuenta(CUENTAS.cobros.correo, 'Inactivo');
     try {
-      await page.goto('/polizas');
+      // Se navega con el menú, sin recargar: la pantalla de destino todavía no consulta el
+      // API, así que es la revalidación de la sesión la que debe notar la desactivación.
+      const [revalidacion] = await Promise.all([
+        page.waitForResponse(esRespuestaDeMe),
+        page.getByRole('link', { name: 'Pólizas' }).click(),
+      ]);
+
+      expect(revalidacion.status()).toBe(401);
       await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByTestId('side-usuario')).toHaveCount(0);
     } finally {
       fijarEstadoDeCuenta(CUENTAS.cobros.correo, 'Activo');
     }
@@ -140,20 +161,34 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
     limpiarIntentos(CUENTAS.cobros.correo);
   });
 
-  test('@regresion RN-2 · cinco intentos fallidos del mismo correo', async ({ page }) => {
-    await page.goto('/login');
-
-    for (let intento = 0; intento < 5; intento += 1) {
-      await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
+  /**
+   * Falla 4 veces (401) y una quinta, que según la spec ya responde 429
+   * (corrección `hu-001-correcciones-seguridad`, RN-2).
+   */
+  async function fallarCincoVeces(page: import('@playwright/test').Page) {
+    for (let intento = 1; intento <= 4; intento += 1) {
+      const respuesta = await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
+      expect(respuesta.status(), `intento ${intento}`).toBe(401);
       await expect(page.getByTestId('login-error')).toBeVisible();
     }
+    const quinto = await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
+    expect(quinto.status(), 'el quinto fallo ya bloquea').toBe(429);
+    await expect(page.getByTestId('login-error')).toHaveText(MENSAJE_BLOQUEO);
+  }
+
+  test('@regresion RN-2 · cinco intentos fallidos del mismo correo', async ({
+    page,
+  }, testInfo) => {
+    await page.goto('/login');
+
+    await fallarCincoVeces(page);
 
     // Con la contraseña correcta tampoco entra.
-    await ingresar(page, CUENTAS.cobros.correo);
-    await expect(page.getByTestId('login-error')).toHaveText(
-      /Demasiados intentos. Intenta de nuevo en 15 minutos/,
-    );
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-rn2-bloqueo.png`, fullPage: true });
+    const conLaCorrecta = await ingresar(page, CUENTAS.cobros.correo);
+    expect(conLaCorrecta.status()).toBe(429);
+    await expect(page.getByTestId('login-error')).toHaveText(MENSAJE_BLOQUEO);
+    expect(await hayCookieDeSesion(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath('hu-001-rn2-bloqueo.png'), fullPage: true });
   });
 
   test('RN-2 · el bloqueo vence', async ({ page }) => {
@@ -163,11 +198,12 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
       await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
       await expect(page.getByTestId('login-error')).toBeVisible();
     }
-    await ingresar(page, CUENTAS.cobros.correo);
+    const bloqueado = await ingresar(page, CUENTAS.cobros.correo);
+    expect(bloqueado.status()).toBe(429);
     await expect(page.getByTestId('login-error')).toHaveText(/Demasiados intentos/);
 
-    // La ventana del entorno de pruebas es corta a propósito (ver playwright.config.ts);
-    // el valor real de 15 minutos lo fijan las pruebas unitarias.
+    // La ventana del entorno de pruebas es corta a propósito (e2e/apoyo/entorno.ts); el
+    // valor real de 15 minutos lo fijan las pruebas unitarias.
     await expect(async () => {
       await page.reload();
       await ingresar(page, CUENTAS.cobros.correo);
@@ -187,12 +223,14 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
     await page.getByTestId('btn-cerrar-sesion').click();
     await expect(page).toHaveURL(/\/login$/);
     for (let intento = 0; intento < 4; intento += 1) {
-      await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
+      const respuesta = await ingresar(page, CUENTAS.cobros.correo, 'contrasena-incorrecta');
+      // Si el contador no se hubiera reiniciado, el segundo de éstos ya sería el quinto.
+      expect(respuesta.status()).toBe(401);
       await expect(page.getByTestId('login-error')).toBeVisible();
     }
 
-    // Si el contador no se hubiera reiniciado, éstos serían el sexto y el séptimo fallo.
-    await ingresar(page, CUENTAS.cobros.correo);
+    const respuesta = await ingresar(page, CUENTAS.cobros.correo);
+    expect(respuesta.status()).toBe(200);
     await expect(page).toHaveURL(/\/dashboard$/);
   });
 
@@ -206,8 +244,9 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
     const otroNavegador = await browser.newContext();
     const otraPagina = await otroNavegador.newPage();
     await otraPagina.goto('/login');
-    await ingresar(otraPagina, CUENTAS.cobros.correo);
+    const respuesta = await ingresar(otraPagina, CUENTAS.cobros.correo);
 
+    expect(respuesta.status()).toBe(429);
     await expect(otraPagina.getByTestId('login-error')).toHaveText(/Demasiados intentos/);
     await otroNavegador.close();
   });
@@ -216,14 +255,14 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
 test.describe('Requirement · Protección de rutas y de endpoints', () => {
   test('@regresion CA-4 · sin sesión redirige a /login y vuelve a la ruta pedida', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.goto('/polizas');
 
     await expect(page).toHaveURL(/\/login$/);
     await ingresar(page, CUENTAS.administradora.correo);
 
     await expect(page).toHaveURL(/\/polizas$/);
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-ca4-retorno.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-001-ca4-retorno.png'), fullPage: true });
   });
 
   test('@regresion CA-4 · petición al API sin token responde 401', async ({ request }) => {
@@ -255,7 +294,12 @@ test.describe('Requirement · Protección de rutas y de endpoints', () => {
 
     envejecerSesiones(CUENTAS.asesor.correo, 9);
 
-    await page.goto('/polizas');
+    // Navegación con el menú, sin recargar: la revalidación de la sesión es la que lo nota.
+    const [revalidacion] = await Promise.all([
+      page.waitForResponse(esRespuestaDeMe),
+      page.getByRole('link', { name: 'Pólizas' }).click(),
+    ]);
+    expect(revalidacion.status()).toBe(401);
     await expect(page).toHaveURL(/\/login$/);
   });
 
@@ -266,8 +310,12 @@ test.describe('Requirement · Protección de rutas y de endpoints', () => {
     envejecerSesiones(CUENTAS.asesor.correo, 7);
     const antes = ultimoUsoDeLaSesion(CUENTAS.asesor.correo);
 
-    await page.goto('/polizas');
+    const [revalidacion] = await Promise.all([
+      page.waitForResponse(esRespuestaDeMe),
+      page.getByRole('link', { name: 'Pólizas' }).click(),
+    ]);
 
+    expect(revalidacion.status()).toBe(200);
     await expect(page).toHaveURL(/\/polizas$/);
     expect(new Date(ultimoUsoDeLaSesion(CUENTAS.asesor.correo)).getTime()).toBeGreaterThan(
       new Date(antes).getTime(),
@@ -276,7 +324,9 @@ test.describe('Requirement · Protección de rutas y de endpoints', () => {
 });
 
 test.describe('Requirement · Cierre de sesión', () => {
-  test('@regresion CA-5 · token invalidado y vuelta atrás sin datos', async ({ page }) => {
+  test('@regresion CA-5 · token invalidado y vuelta atrás sin datos', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/login');
     await ingresar(page, CUENTAS.administradora.correo);
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -298,7 +348,7 @@ test.describe('Requirement · Cierre de sesión', () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId('side-usuario')).toHaveCount(0);
-    await page.screenshot({ path: `${CAPTURAS}/hu-001-ca5-cierre.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-001-ca5-cierre.png'), fullPage: true });
   });
 
   test('CA-5 · cerrar sesión no afecta a otras sesiones del mismo usuario', async ({
@@ -322,4 +372,37 @@ test.describe('Requirement · Cierre de sesión', () => {
     await expect(otraPagina).toHaveURL(/\/polizas$/);
     await otroNavegador.close();
   });
+
+  test('CA-5 · tras cerrar sesión, el siguiente ingreso va al tablero y no a la última ruta', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await ingresar(page, CUENTAS.administradora.correo);
+    await page.getByRole('link', { name: 'Pólizas' }).click();
+    await expect(page).toHaveURL(/\/polizas$/);
+
+    await page.getByTestId('btn-cerrar-sesion').click();
+    await expect(page).toHaveURL(/\/login$/);
+    await ingresar(page, CUENTAS.administradora.correo);
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
 });
+
+test.describe('Pantalla de ingreso · campos obligatorios', () => {
+  test('sin correo ni contraseña avisa y no llama al API', async ({ page }) => {
+    await page.goto('/login');
+    let llamadasAlLogin = 0;
+    page.on('request', (peticion) => {
+      if (new URL(peticion.url()).pathname === '/api/auth/login') llamadasAlLogin += 1;
+    });
+
+    await page.getByTestId('login-enviar').click();
+
+    await expect(page.getByTestId('login-correo-error')).toBeVisible();
+    await expect(page.getByTestId('login-password-error')).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(llamadasAlLogin).toBe(0);
+  });
+});
+

@@ -12,7 +12,7 @@ class CosaAuditada(ModeloAuditable):
     """Modelo concreto que sólo existe para probar el base.
 
     Vive en el módulo de pruebas, así que no entra en las migraciones del proyecto; la
-    tabla se crea y se borra en la fixture.
+    tabla la crea una vez por sesión `apps/core/tests/conftest.py`.
     """
 
     nombre = models.CharField(max_length=50)
@@ -22,24 +22,9 @@ class CosaAuditada(ModeloAuditable):
 
 
 @pytest.fixture
-def tabla_de_prueba(transactional_db):
-    """Garantiza la tabla del modelo de prueba.
-
-    Django la crea sola mientras `core` no tenga migraciones propias; en cuanto las tenga,
-    la crea esta fixture. Hace falta `transactional_db` porque SQLite no deja crear tablas
-    dentro de la transacción en la que pytest-django envuelve cada prueba.
-    """
-    tabla = CosaAuditada._meta.db_table
-    creada_aqui = tabla not in connection.introspection.table_names()
-    if creada_aqui:
-        with connection.schema_editor() as editor:
-            editor.create_model(CosaAuditada)
-    try:
-        yield
-    finally:
-        if creada_aqui:
-            with connection.schema_editor() as editor:
-                editor.delete_model(CosaAuditada)
+def tabla_de_prueba(db):
+    """Acceso a la base con la tabla del modelo de prueba (creada en el conftest)."""
+    assert CosaAuditada._meta.db_table in connection.introspection.table_names()
 
 
 def test_estampa_creado_en_y_actualizado_en(tabla_de_prueba):

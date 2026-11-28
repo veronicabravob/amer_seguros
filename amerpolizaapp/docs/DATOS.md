@@ -21,8 +21,9 @@ dan realismo al catálogo), ciudades, ramos, coberturas y todos los valores mone
 ## Cuentas de demostración (HU-001)
 
 `cd api && python manage.py seed` crea estas cuentas. **Son ficticias**: no corresponden a
-ninguna persona real y sólo sirven para desarrollo, demostración y pruebas E2E. El comando se
-niega a ejecutarse con la configuración de producción.
+ninguna persona real y sólo sirven para desarrollo, demostración y pruebas E2E. El comando sólo
+corre con `DEBUG` (configuración de desarrollo) o con `AMER_PERMITIR_SEED=1`. Es idempotente y
+orquesta la semilla de cada app (`apps/<app>/seed.py`, ver `apps/core/management/commands/seed.py`).
 
 | Correo | Nombre | Rol | Sede | Estado |
 |---|---|---|---|---|
@@ -31,11 +32,25 @@ niega a ejecutarse con la configuración de producción.
 | `julian.castro@amerseguros.com` | Julián Castro | Cobros | Duitama | Activo |
 | `paula.ruiz@amerseguros.com` | Paula Ruiz | Recepción | Duitama | **Inactivo** |
 
-Contraseña de todas: `Amer2026*demo` (se puede cambiar con `--password`). La cuenta de Paula
+Contraseña de todas: `Amer2026*demo`. Volver a correr `seed` no cambia la contraseña de una
+cuenta que ya existe; `seed --limpiar` borra las cuentas de demo y las recrea con ella. La cuenta de Paula
 Ruiz está inactiva a propósito: es la que permite probar el CA-3 de la HU-001.
 
 > Estas credenciales sólo valen para las bases de datos locales y de prueba. En cualquier
 > entorno real las cuentas las crea un administrador (HU-019) con contraseñas propias.
+
+## Sedes de demostración (HU-007)
+
+`apps/sedes/seed.py` siembra las tres sedes del prototipo con sus datos ya anonimizados:
+**Duitama** (principal; el prototipo la llama "Principal"), **Tunja** y **Sogamoso**. Se usa el
+nombre de la ciudad porque `Usuario.sede` guarda ese texto y el conteo de usuarios se calcula por
+nombre hasta que HU-019 lo convierta en llave foránea. Con las cuentas de arriba, Duitama cuenta
+3 usuarios, Tunja 1 y Sogamoso 0. La semilla de sedes corre antes que la de usuarios.
+
+## Catálogos simples (HU-006)
+
+`apps/parametros/seed.py` siembra las 10 coberturas, 6 motivos de estado de póliza, 4 estados
+de siniestro y 5 tipos de afiliación del prototipo. No contienen datos personales.
 
 ## Regla para adelante
 

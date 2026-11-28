@@ -4,7 +4,7 @@ from django.http import HttpResponse
 from ninja import Router, Status
 
 from . import services
-from .auth import sesion
+from .auth import sesion, token_de_la_peticion
 from .cookies import borrar_cookie, fijar_cookie
 from .schemas import ErrorOut, LoginIn, LoginOut, MensajeOut, UsuarioOut
 
@@ -26,20 +26,22 @@ def login(request, data: LoginIn, response: HttpResponse):
     usuario = services.autenticar(data.correo, data.password, ip=_ip(request))
     token, _ = services.emitir_token(usuario, user_agent=request.headers.get("User-Agent", ""))
     fijar_cookie(response, token)
-    return Status(200, {"token": token, "usuario": usuario})
+    return Status(200, {"usuario": usuario})
 
 
 @router.post(
     "/logout",
-    auth=sesion,
-    response={200: MensajeOut, 401: ErrorOut},
+    auth=None,
+    response={200: MensajeOut},
     summary="Cerrar la sesión actual",
 )
 def logout(request, response: HttpResponse):
-    activa = request.sesion_activa
-    services.cerrar_sesion(activa.sesion.jti)
-    # Ya no hay sesión que reemitir: la cookie se borra y el token queda inservible.
-    activa.reemitir = False
+    """Idempotente: con token caducado, inválido o sin token responde 200 y borra la cookie.
+
+    No exige sesión para que el navegador siempre pueda deshacerse de una cookie que ya no
+    sirve. Si el token trae una firma válida (aunque esté vencido), su sesión se revoca.
+    """
+    services.cerrar_sesion_por_token(token_de_la_peticion(request))
     borrar_cookie(response)
     return Status(200, {"mensaje": "Sesión cerrada"})
 

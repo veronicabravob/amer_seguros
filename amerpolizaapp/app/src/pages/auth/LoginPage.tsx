@@ -8,9 +8,20 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
-import { useSesion } from '../../context/SesionContext';
+import { CargandoSesion } from '../../components/auth/EstadoSesion';
+import { useSesion } from '../../context/useSesion';
 
 type EstadoRuta = { desde?: { pathname: string; search?: string; hash?: string } };
+
+type ErroresCampo = { correo?: string; password?: string };
+
+/** Validación mínima en el cliente: que no falte nada. Lo demás lo decide el API. */
+function validar(correo: string, password: string): ErroresCampo {
+  const errores: ErroresCampo = {};
+  if (correo.trim() === '') errores.correo = 'Escribe tu correo';
+  if (password === '') errores.password = 'Escribe tu contraseña';
+  return errores;
+}
 
 export default function LoginPage() {
   const { usuario, cargando, ingresar } = useSesion();
@@ -20,6 +31,7 @@ export default function LoginPage() {
   const [correo, setCorreo] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [erroresCampo, setErroresCampo] = useState<ErroresCampo>({});
   const [enviando, setEnviando] = useState(false);
 
   // La ruta que se pidió antes de llegar aquí (CA-4); si no hay, el tablero.
@@ -29,7 +41,7 @@ export default function LoginPage() {
     : '/dashboard';
 
   if (cargando) {
-    return null;
+    return <CargandoSesion />;
   }
 
   if (usuario !== null) {
@@ -39,13 +51,20 @@ export default function LoginPage() {
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
     setError(null);
+    const errores = validar(correo, password);
+    setErroresCampo(errores);
+    if (errores.correo !== undefined || errores.password !== undefined) {
+      return;
+    }
     setEnviando(true);
     try {
       await ingresar(correo, password);
       navegar(destino, { replace: true });
     } catch (fallo) {
       setError(
-        fallo instanceof ApiError ? fallo.message : 'No se pudo conectar con el servidor',
+        fallo instanceof ApiError && !fallo.sinConexion
+          ? fallo.message
+          : 'No se pudo conectar con el servidor',
       );
       // El correo se conserva; la contraseña se vacía.
       setPassword('');
@@ -106,9 +125,17 @@ export default function LoginPage() {
                   value={correo}
                   onChange={(e) => setCorreo(e.target.value)}
                   required
+                  aria-required="true"
+                  aria-invalid={erroresCampo.correo !== undefined}
+                  aria-describedby={erroresCampo.correo !== undefined ? 'correo-error' : undefined}
                   autoFocus
                   data-testid="login-correo"
                 />
+                {erroresCampo.correo !== undefined && (
+                  <span id="correo-error" className="hint req" data-testid="login-correo-error">
+                    {erroresCampo.correo}
+                  </span>
+                )}
               </div>
 
               <div className="field full">
@@ -125,9 +152,18 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  aria-required="true"
+                  aria-invalid={erroresCampo.password !== undefined}
+                  aria-describedby={
+                    erroresCampo.password !== undefined ? 'password-error' : undefined
+                  }
                   data-testid="login-password"
                 />
-                <span className="hint">Mínimo 8 caracteres.</span>
+                {erroresCampo.password !== undefined && (
+                  <span id="password-error" className="hint req" data-testid="login-password-error">
+                    {erroresCampo.password}
+                  </span>
+                )}
               </div>
 
               <div className="field full">

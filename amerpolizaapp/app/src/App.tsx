@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/layout/AppShell';
 import RutaProtegida from './components/auth/RutaProtegida';
+import RutaConPermiso from './components/auth/RutaConPermiso';
 import LoginPage from './pages/auth/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import PolizasListPage from './pages/polizas/PolizasListPage';
@@ -15,6 +16,7 @@ import UsuarioFormPage from './pages/config/UsuarioFormPage';
 import SedesPage from './pages/config/SedesPage';
 import VendedoresListPage from './pages/config/VendedoresListPage';
 import VendedorFormPage from './pages/config/VendedorFormPage';
+import ComisionesPage from './pages/config/ComisionesPage';
 import AfiliacionPage from './pages/config/AfiliacionPage';
 import AseguradorasListPage from './pages/config/AseguradorasListPage';
 import AseguradoraFormPage from './pages/config/AseguradoraFormPage';
@@ -32,22 +34,38 @@ function App() {
 
       <Route element={<RutaProtegida />}>
         <Route element={<AppShell />}>
+          {/* HU-002: con sesión, la raíz y cualquier ruta desconocida llevan a /dashboard. */}
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<DashboardPage />} />
 
-          <Route path="polizas">
+          {/* Cada sección detrás de su permiso: sin él se responde "No tienes permiso". */}
+          <Route path="dashboard" element={<RutaConPermiso seccion="dashboard" />}>
+            <Route index element={<DashboardPage />} />
+          </Route>
+
+          <Route path="polizas" element={<RutaConPermiso seccion="polizas" />}>
             <Route index element={<PolizasListPage />} />
-            <Route path="nueva" element={<PolizaCreatePage />} />
+            <Route element={<RutaConPermiso accion="polizas.crear" />}>
+              <Route path="nueva" element={<PolizaCreatePage />} />
+            </Route>
             <Route path=":id" element={<PolizaDetailPage />} />
+            {/* HU-016: renovar exige poder editar (el backend lo verifica sobre esa póliza). */}
+            <Route element={<RutaConPermiso accion="polizas.editar" />}>
+              <Route path=":id/renovar" element={<PolizaCreatePage />} />
+            </Route>
           </Route>
 
-          <Route path="clientes">
+          <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
             <Route index element={<ClientesListPage />} />
-            <Route path="nuevo" element={<ClienteFormPage />} />
+            <Route element={<RutaConPermiso accion="clientes.crear" />}>
+              <Route path="nuevo" element={<ClienteFormPage />} />
+            </Route>
             <Route path=":id" element={<ClienteDetailPage />} />
+            <Route element={<RutaConPermiso accion="clientes.editar" />}>
+              <Route path=":id/editar" element={<ClienteFormPage />} />
+            </Route>
           </Route>
 
-          <Route path="configuracion">
+          <Route path="configuracion" element={<RutaConPermiso seccion="configuracion" />}>
             <Route index element={<ConfigPanelPage />} />
             <Route path="usuarios">
               <Route index element={<UsuariosListPage />} />
@@ -57,6 +75,9 @@ function App() {
             <Route path="vendedores">
               <Route index element={<VendedoresListPage />} />
               <Route path="nuevo" element={<VendedorFormPage />} />
+            </Route>
+            <Route element={<RutaConPermiso accion="comisiones.ver" />}>
+              <Route path="comisiones" element={<ComisionesPage />} />
             </Route>
             <Route path="afiliacion" element={<AfiliacionPage />} />
             <Route path="aseguradoras">

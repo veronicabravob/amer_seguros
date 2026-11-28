@@ -28,6 +28,7 @@ const RUTAS = [
   '/configuracion/sedes',
   '/configuracion/vendedores',
   '/configuracion/vendedores/nuevo',
+  '/configuracion/comisiones',
   '/configuracion/afiliacion',
   '/configuracion/aseguradoras',
   '/configuracion/aseguradoras/nueva',

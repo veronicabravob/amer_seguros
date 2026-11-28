@@ -3,7 +3,9 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
+
+export { VENTANA_BLOQUEO_SEG } from './entorno';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const API = path.join(RAIZ, 'api');
@@ -33,14 +35,47 @@ export const CUENTAS = {
 
 export const PASSWORD = 'Amer2026*demo';
 
-/** Segundos que dura el bloqueo de RN-2 en el entorno de pruebas (ver playwright.config.ts). */
-export const VENTANA_BLOQUEO_SEG = Number(process.env.AMER_VENTANA_BLOQUEO_SEGUNDOS ?? 20);
+/** ¿Es la respuesta de `POST /api/auth/login`? */
+function esRespuestaDeLogin(respuesta: Response): boolean {
+  return (
+    new URL(respuesta.url()).pathname === '/api/auth/login' &&
+    respuesta.request().method() === 'POST'
+  );
+}
 
-/** Rellena y envía el formulario de ingreso. */
-export async function ingresar(page: Page, correo: string, password: string = PASSWORD) {
+/**
+ * Rellena y envía el formulario de ingreso, y espera la respuesta del API.
+ *
+ * Devuelve esa respuesta para que la prueba compruebe el código (401, 403, 429…) sin
+ * depender sólo del texto en pantalla, y para que el siguiente paso no corra antes de que
+ * el API haya contestado.
+ */
+export async function ingresar(
+  page: Page,
+  correo: string,
+  password: string = PASSWORD,
+): Promise<Response> {
   await page.getByTestId('login-correo').fill(correo);
   await page.getByTestId('login-password').fill(password);
-  await page.getByTestId('login-enviar').click();
+  const [respuesta] = await Promise.all([
+    page.waitForResponse(esRespuestaDeLogin),
+    page.getByTestId('login-enviar').click(),
+  ]);
+  return respuesta;
+}
+
+/** ¿Es la respuesta de `GET /api/auth/me` (la revalidación de la sesión)? */
+export function esRespuestaDeMe(respuesta: Response): boolean {
+  return (
+    new URL(respuesta.url()).pathname === '/api/auth/me' &&
+    respuesta.request().method() === 'GET'
+  );
+}
+
+/** ¿Hay cookie de sesión en el navegador de la página? */
+export async function hayCookieDeSesion(page: Page): Promise<boolean> {
+  const cookies = await page.context().cookies();
+  return cookies.some((c) => c.name === 'sesion');
 }
 
 /**
