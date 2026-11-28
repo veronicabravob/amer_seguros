@@ -1,4 +1,4 @@
-"""Indicadores del tablero (HU-021, design D1–D4 de `hu-021-kpis`).
+"""Indicadores (HU-021) y bandeja "Requiere tu atención" (HU-022) del tablero.
 
 Todo parte de `cartera(usuario)`, que a su vez parte de `polizas.services.polizas_visibles`: el
 tablero no decide por su cuenta qué pólizas ve cada perfil ni cada sede. Encima de eso sólo
@@ -183,3 +183,112 @@ def kpis(usuario) -> dict:
             vencidas=datos["renovaciones_vencidas"],
         ),
     }
+
+
+# --- bandeja "Requiere tu atención" (HU-022) ------------------------------------------------
+
+MAX_ATENCION = 10  # RN-2
+
+# Tipos de la bandeja en orden de urgencia (RN-1) y su color del semáforo (CA-2).
+VENCIDA = "vencida"
+POR_VENCER = "por_vencer"
+RENOVACION = "renovacion"
+COBRO = "cobro"
+TIPOS = (VENCIDA, POR_VENCER, RENOVACION, COBRO)
+ETIQUETAS = {
+    VENCIDA: "Vencida",
+    POR_VENCER: "Por vencer",
+    RENOVACION: "Renovación",
+    COBRO: "Cobro",
+}
+COLORES = {VENCIDA: "red", POR_VENCER: "amb", RENOVACION: "teal", COBRO: "amb"}
+ACCIONES = {
+    "renovar": "Renovar",
+    "contactar": "Contactar",
+    "gestionar": "Gestionar",
+    "recordar": "Recordar",
+}
+
+
+def _detalle(poliza: Poliza, calculo) -> str:
+    """ "AUT-4451-08 · Autos · vencida hace 26 días" (el texto de la fila del prototipo)."""
+    etiqueta = calculo.etiqueta
+    return f"{poliza.numero} · {poliza.ramo.ramo_principal} · {etiqueta[0].lower()}{etiqueta[1:]}"
+
+
+def _accion(usuario, poliza: Poliza, tipo: str) -> str:
+    """CA-3: "Renovar" si la póliza es renovable y el usuario puede editarla (HU-020)."""
+    if poliza.renovable and polizas_services.puede_editar(usuario, poliza):
+        return "renovar"
+    return "gestionar" if tipo == VENCIDA else "contactar"
+
+
+def _elemento(usuario, poliza: Poliza, tipo: str, dia: date) -> dict:
+    calculo = vigencia.calcular(poliza, dia)
+    accion = _accion(usuario, poliza, tipo)
+    return {
+        "poliza_id": poliza.pk,
+        "numero": poliza.numero,
+        "cliente_id": poliza.cliente_id,
+        "cliente": poliza.cliente.nombre,
+        "ramo": polizas_services.nombre_ramo(poliza.ramo),
+        "tipo": tipo,
+        "etiqueta_tipo": ETIQUETAS[tipo],
+        "color": COLORES[tipo],
+        "dias_restantes": calculo.dias_restantes,
+        "detalle": _detalle(poliza, calculo),
+        "accion": accion,
+        "etiqueta_accion": ACCIONES[accion],
+    }
+
+
+def renovaciones_en_curso(polizas: QuerySet) -> QuerySet:
+    """Punto de extensión (HU-016): renovaciones iniciadas y sin emitir. Hoy no existen."""
+    return polizas.none()
+
+
+def cobros_pendientes(polizas: QuerySet) -> QuerySet:
+    """Punto de extensión (HU-029): cuotas vencidas o por vencer de la bitácora de cobro."""
+    return polizas.none()
+
+
+def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
+    """`GET /api/dashboard/atencion`: hasta 10 elementos priorizados y el total por tipo."""
+    dia = hoy()
+    base = cartera(usuario).filter(estado=Poliza.Estado.VIGENTE)
+    limite_por_vencer = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
+    grupos = {
+        VENCIDA: base.filter(fecha_fin__lt=dia),
+        POR_VENCER: base.filter(fecha_fin__gte=dia, fecha_fin__lte=limite_por_vencer),
+        RENOVACION: renovaciones_en_curso(base),
+        COBRO: cobros_pendientes(base),
+    }
+    por_tipo = {tipo: grupos[tipo].count() for tipo in TIPOS}
+    elementos = []
+    for tipo in TIPOS:
+        faltan = limite - len(elementos)
+        if faltan <= 0:
+            break
+        polizas = grupos[tipo].select_related("cliente", "ramo").order_by("fecha_fin", "id")
+        elementos += [_elemento(usuario, p, tipo, dia) for p in polizas[:faltan]]
+    return {
+        "total": sum(por_tipo.values()),
+        "por_tipo": por_tipo,
+        "elementos": elementos,
+        "ver_todo": ver_todo(por_tipo, limite),
+    }
+
+
+def ver_todo(por_tipo: dict, limite: int) -> str | None:
+    """CA-6: el filtro del listado para "Ver todo".
+
+    El del primer tipo que no cupo completo en la bandeja (el resto se consulta allí, RN-2); si
+    todo cupo, el del tipo más urgente presente. Sólo vencidas y por vencer tienen chip.
+    """
+    acumulado = 0
+    presentes = [t for t in (VENCIDA, POR_VENCER) if por_tipo[t]]
+    for tipo in TIPOS:
+        acumulado += por_tipo[tipo]
+        if acumulado > limite and tipo in (VENCIDA, POR_VENCER):
+            return tipo
+    return presentes[0] if presentes else None
