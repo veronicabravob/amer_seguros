@@ -233,7 +233,8 @@ test.describe('Requirement · Alcance del listado: todas las sedes para todo per
       expect(numerosAsesor).toEqual(expect.arrayContaining(['100-0575-31', 'AUT-4451-08', '994-0024-14']));
       expect(asesor.total_agencia).toBe(admin.total_agencia);
       await otra.goto('/polizas');
-      await expect(filas(otra)).toHaveCount(asesor.total);
+      // La pantalla pagina de a 25 (RN-4): con más pólizas sembradas por otras pruebas, una página.
+      await expect(filas(otra)).toHaveCount(Math.min(asesor.total, 25));
     } finally {
       await contexto.close();
     }
