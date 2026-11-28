@@ -3,11 +3,11 @@
 Variables de entorno:
 
 - `DJANGO_SECRET_KEY` (obligatoria, ≥ 32 bytes) y `DJANGO_ALLOWED_HOSTS` (separados por coma).
-- Base de datos: `DJANGO_DB_ENGINE`, `DJANGO_DB_NAME`, `DJANGO_DB_USER`, `DJANGO_DB_PASSWORD`,
-  `DJANGO_DB_HOST`, `DJANGO_DB_PORT`, `DJANGO_DB_CONN_MAX_AGE`. Sin `DJANGO_DB_ENGINE` se usa
-  SQLite (`DJANGO_DB_NAME` o `db.sqlite3`). Para PostgreSQL
-  (`django.db.backends.postgresql`) hay que instalar además el controlador `psycopg[binary]`,
-  que no está en `pyproject.toml` todavía.
+- Base de datos: `DATABASE_URL` (`postgres://usuario:clave@host:5432/nombre`) o, si no está,
+  `DJANGO_DB_ENGINE`, `DJANGO_DB_NAME`, `DJANGO_DB_USER`, `DJANGO_DB_PASSWORD`,
+  `DJANGO_DB_HOST`, `DJANGO_DB_PORT`; además `DJANGO_DB_CONN_MAX_AGE`. Sin ninguna se usa
+  SQLite (`DJANGO_DB_NAME` o `db.sqlite3`). El controlador de PostgreSQL (`psycopg[binary]`)
+  ya es dependencia del proyecto. Detalle en `config/settings/bd.py` y `docs/despliegue.md`.
 - `DJANGO_LOG_LEVEL` (por omisión `INFO`).
 - Correo de los avisos al cliente (HU-026): `DJANGO_EMAIL_BACKEND` (por omisión SMTP,
   `django.core.mail.backends.smtp.EmailBackend`), `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`
@@ -24,34 +24,15 @@ import os
 
 from .base import *  # noqa: F403
 from .base import BASE_DIR
+from .bd import configuracion_bd
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 DEBUG = False
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h]
 
 # --- Base de datos -----------------------------------------------------------
-_MOTOR = os.environ.get("DJANGO_DB_ENGINE", "django.db.backends.sqlite3")
-if _MOTOR == "django.db.backends.sqlite3":
-    DATABASES = {
-        "default": {
-            "ENGINE": _MOTOR,
-            "NAME": os.environ.get("DJANGO_DB_NAME") or BASE_DIR / "db.sqlite3",
-            # Mismo motivo que en base.py: hace atómico el bloqueo por intentos (RN-2).
-            "OPTIONS": {"transaction_mode": "IMMEDIATE"},
-        }
-    }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": _MOTOR,
-            "NAME": os.environ.get("DJANGO_DB_NAME", ""),
-            "USER": os.environ.get("DJANGO_DB_USER", ""),
-            "PASSWORD": os.environ.get("DJANGO_DB_PASSWORD", ""),
-            "HOST": os.environ.get("DJANGO_DB_HOST", ""),
-            "PORT": os.environ.get("DJANGO_DB_PORT", ""),
-            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
-        }
-    }
+# `DATABASE_URL` o `DJANGO_DB_*` (ver config/settings/bd.py). Sin ninguna, SQLite.
+DATABASES = {"default": configuracion_bd(os.environ, BASE_DIR)}
 
 # --- Correo (HU-026) ---------------------------------------------------------
 EMAIL_BACKEND = os.environ.get(
@@ -86,6 +67,10 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = True
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+# Directiva `preload` (check --deploy W021). Por sí sola no inscribe el dominio en la lista de
+# precarga de los navegadores: eso se pide a mano en hstspreload.org y es difícil de revertir.
+# DJANGO_HSTS_PRELOAD=0 la quita si algún subdominio todavía no sirve HTTPS.
+SECURE_HSTS_PRELOAD = os.environ.get("DJANGO_HSTS_PRELOAD", "1") != "0"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

@@ -7,11 +7,13 @@ Las pruebas del `seed` (tarea 4.7) viven ahora con el orquestador, en
 from datetime import timedelta
 from io import StringIO
 
+import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.utils import timezone
 
 from apps.usuarios import services
-from apps.usuarios.models import ControlIngreso, IntentoIngreso, SesionToken
+from apps.usuarios.models import ControlIngreso, IntentoIngreso, SesionToken, Usuario
 
 # --- 4.8 purgar_sesiones ------------------------------------------------------
 
@@ -88,3 +90,42 @@ def test_informa_cuantas_borro(usuario):
     call_command("purgar_sesiones", stdout=salida)
 
     assert "Sesiones borradas: 1" in salida.getvalue()
+
+
+# --- Despliegue: primer Administrador con `createsuperuser` ---------------------------------
+
+
+def test_createsuperuser_crea_el_primer_administrador(db, monkeypatch):
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "Ficticia2026x")
+
+    call_command(
+        "createsuperuser",
+        "--noinput",
+        "--correo",
+        "Admin.Inicial@Ejemplo.test",
+        "--nombre",
+        "Administración",
+        stdout=StringIO(),
+    )
+
+    admin = Usuario.objects.get(correo="admin.inicial@ejemplo.test")
+    assert admin.rol == Usuario.Rol.ADMINISTRADOR
+    assert admin.estado == Usuario.Estado.ACTIVO
+    assert admin.is_superuser and admin.check_password("Ficticia2026x")
+    assert services.autenticar("ADMIN.inicial@ejemplo.test", "Ficticia2026x") == admin
+
+
+def test_createsuperuser_no_duplica_un_correo_existente(usuario, monkeypatch):
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "Ficticia2026x")
+
+    with pytest.raises(CommandError):
+        call_command(
+            "createsuperuser",
+            "--noinput",
+            "--correo",
+            usuario.correo.upper(),
+            "--nombre",
+            "Otro",
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
