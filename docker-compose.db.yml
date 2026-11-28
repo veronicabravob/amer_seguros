@@ -1,0 +1,58 @@
+# Optional override: PostgreSQL in a container + scheduled backups into a volume.
+# Use it together with the main file (the API then talks to the "db" container, not the host):
+#   docker compose -f docker-compose.yml -f docker-compose.db.yml up -d --build
+# Credentials come from the same .env (DJANGO_DB_NAME, DJANGO_DB_USER, DJANGO_DB_PASSWORD).
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${DJANGO_DB_NAME:-poliza_bd}
+      POSTGRES_USER: ${DJANGO_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DJANGO_DB_PASSWORD:?Set DJANGO_DB_PASSWORD in .env}
+    volumes:
+      # PostgreSQL 18 images keep the cluster in a versioned subfolder of /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DJANGO_DB_HOST: db
+      DJANGO_DB_PORT: "5432"
+
+  # Runs pg_dump right away and then every 24 h; keeps BACKUP_RETENTION_DAYS (default 30).
+  # Dumps use the custom format: restore them with pg_restore.
+  backup:
+    image: postgres:18-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DJANGO_DB_PASSWORD}
+      POSTGRES_DB: ${DJANGO_DB_NAME:-poliza_bd}
+      POSTGRES_USER: ${DJANGO_DB_USER:-postgres}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - backups:/backups
+    command: >
+      sh -c 'while true; do
+      f=/backups/amer-$$(date +%Y-%m-%d-%H%M).dump;
+      if pg_dump -h db -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --format=custom --file="$$f.part"; then
+      mv "$$f.part" "$$f"; echo "backup ok: $$f";
+      else rm -f "$$f.part"; echo "backup FAILED"; fi;
+      find /backups -name "amer-*.dump" -mtime +$$BACKUP_RETENTION_DAYS -delete;
+      sleep 86400;
+      done'
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  backups:
