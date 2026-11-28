@@ -11,7 +11,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { entrarComo, llamarApi } from '../apoyo/catalogos';
-import { abrirPestana, detallePorApi, emitirPolizaPropia, masDias, pesos } from '../apoyo/expediente';
+import { abrirPestana, detallePorApi, emitirPolizaPropia, masDias, pesos, valor } from '../apoyo/expediente';
 import { crearClientePorApi, crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 
 type MotivoApi = { id: number; nombre: string; anexo: boolean };
@@ -87,7 +87,7 @@ test.describe('Requirement · Anexo que modifica valores', () => {
   test('@regresion CA-3 · cambio de prima o valor asegurado', async ({ page }, testInfo) => {
     await entrarComo(page, 'asesor');
     const poliza = await emitirPolizaPropia(page);
-    const anterior = pesos(poliza.liquidacion.prima_total);
+    const anterior = valor(poliza.liquidacion.prima_total);
     await abrirAnexos(page, poliza.id);
 
     await llenarAnexo(page, 'Cambio valor asegurado', masDias(0), 'Sube la prima y el valor asegurado');
@@ -99,15 +99,15 @@ test.describe('Requirement · Anexo que modifica valores', () => {
     await expect(valores).toContainText('Prima anual');
     await expect(valores).toContainText('Valor asegurado: $ 50.000.000 → $ 80.000.000');
     const nuevo = await detallePorApi(page, poliza.id);
-    expect(pesos(nuevo.liquidacion.prima_total)).toBeGreaterThan(anterior);
+    expect(valor(nuevo.liquidacion.prima_total)).toBeGreaterThan(anterior);
     await expect(valores).toContainText(`$ ${anterior.toLocaleString('es-CO')}`);
     await page.screenshot({ path: testInfo.outputPath('hu-027-ca3-valores.png'), fullPage: true });
 
     await abrirPestana(page, 'resumen');
     await expect(page.getByTestId('poliza-prima-neta')).toContainText('$ 2.000.000');
     await expect(page.getByTestId('poliza-valor-asegurado')).toContainText('$ 80.000.000');
-    expect(pesos(await page.getByTestId('poliza-prima-anual').textContent())).toBe(pesos(nuevo.liquidacion.prima_total));
-    expect(pesos(await page.getByTestId('poliza-total').locator('.v').textContent())).toBe(pesos(nuevo.liquidacion.total_pagar));
+    expect(pesos(await page.getByTestId('poliza-prima-anual').textContent())).toBe(valor(nuevo.liquidacion.prima_total));
+    expect(pesos(await page.getByTestId('poliza-total').locator('.v').textContent())).toBe(valor(nuevo.liquidacion.total_pagar));
   });
 
   test('@regresion Liquidación · anexo que sube la prima neta', async ({ page }) => {
@@ -125,11 +125,11 @@ test.describe('Requirement · Anexo que modifica valores', () => {
       },
     );
     expect(estado, JSON.stringify(cuerpo)).toBe(201);
-    expect(pesos(cuerpo.anterior.prima_neta)).toBe(1_000_000);
+    expect(valor(cuerpo.anterior.prima_neta)).toBe(1_000_000);
     const nuevo = await detallePorApi(page, poliza.id);
-    expect(pesos(nuevo.liquidacion.prima_neta)).toBe(1_200_000);
-    expect(pesos(nuevo.liquidacion.valor_iva)).toBe(228_000);
-    expect(pesos(nuevo.liquidacion.prima_total)).toBe(1_428_000);
+    expect(valor(nuevo.liquidacion.prima_neta)).toBe(1_200_000);
+    expect(valor(nuevo.liquidacion.valor_iva)).toBe(228_000);
+    expect(valor(nuevo.liquidacion.prima_total)).toBe(1_428_000);
   });
 });
 

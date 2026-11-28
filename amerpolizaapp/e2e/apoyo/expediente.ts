@@ -24,8 +24,11 @@ export const masDias = (dias: number, desde = new Date()) => {
   return iso(d);
 };
 
-/** "$ 14.880.000" → 14880000 */
+/** Texto de la pantalla: "$ 14.880.000" → 14880000 */
 export const pesos = (texto: string | null) => Number((texto ?? '').replace(/[^\d]/g, ''));
+
+/** Decimal del API: "1190000.00" → 1190000 */
+export const valor = (decimal: string | null | undefined) => Math.round(Number(decimal ?? 0));
 
 /**
  * Emite por el API una póliza vigente propia de quien tiene la sesión (asesor o administradora),
