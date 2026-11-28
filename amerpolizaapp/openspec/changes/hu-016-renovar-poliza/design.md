@@ -49,7 +49,7 @@ o edición de póliza); hoy se registra por la base o la semilla.
 5. Vencida hace más de 30 días → "Venció hace más de 30 días: requiere una emisión nueva".
 
 Una Vigente, Por vencer o Vencida hace 30 días o menos se puede renovar. El detalle trae
-`renovacion: {disponible, motivo}`; la acción "Renovar" sólo aparece a quien puede editar la
+`renovar: {disponible, motivo}` (no `renovacion`, que ya es la marca RENOV); la acción "Renovar" sólo aparece a quien puede editar la
 póliza (HU-020) y, si no está disponible, se muestra deshabilitada con el motivo.
 
 ### D5 — Vigencia propuesta (RN-1)

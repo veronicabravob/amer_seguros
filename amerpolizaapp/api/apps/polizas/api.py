@@ -14,7 +14,7 @@ from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import emision, services
+from . import emision, renovacion, services
 from .schemas import (
     BorradorIn,
     BorradorOut,
@@ -26,6 +26,7 @@ from .schemas import (
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
+    PropuestaRenovacionOut,
     VendedorAsignableOut,
 )
 
@@ -179,3 +180,29 @@ def actividad(request, poliza_id: int):
 def comision(request, poliza_id: int):
     """Lee la comisión congelada al emitir (CA-5); sin vendedor, todo en 0 (CA-3)."""
     return comisiones.comision_de_poliza(services.obtener_poliza(request.auth, poliza_id))
+
+
+# --- HU-016: renovación ---------------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/renovacion",
+    response={200: PropuestaRenovacionOut, **ERRORES_LECTURA},
+    summary="Propuesta de renovación (HU-016)",
+)
+@requiere_permiso("polizas.editar")
+def propuesta_renovacion(request, poliza_id: int):
+    """Datos heredados y vigencia siguiente; 403 si el usuario no puede editar esa póliza."""
+    return renovacion.propuesta(request.auth, poliza_id, request)
+
+
+@router.post(
+    "/{poliza_id}/renovar",
+    response={201: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Renovar una póliza (HU-016)",
+)
+@requiere_permiso("polizas.editar")
+def renovar(request, poliza_id: int, data: PolizaIn):
+    """Emite la renovación enlazada y deja la anterior Renovada. No renovable → 409."""
+    nueva = renovacion.renovar(request.auth, poliza_id, data.dict(), request)
+    return Status(201, services.detalle(request.auth, nueva.pk))

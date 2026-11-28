@@ -197,6 +197,16 @@ class Poliza(ModeloAuditable):
     fecha_inicio = models.DateField("fecha de inicio")
     fecha_fin = models.DateField("fecha de fin", db_index=True)
     renovable = models.BooleanField("es renovable", default=True)
+    # HU-016 D3: motivo del catálogo (HU-006) por el que no se renueva; bloquea "Renovar".
+    motivo_no_renovacion = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo de no renovación",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"no_renovacion": True},
+        related_name="polizas_no_renovadas",
+    )
 
     # --- ciclo de vida y renovación ---------------------------------------------------------
     estado = models.CharField(
