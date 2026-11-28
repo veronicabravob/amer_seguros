@@ -60,6 +60,8 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("POST", "/polizas"): "polizas.crear",
     ("GET", "/polizas/validar-numero"): "polizas.crear",
     ("GET", "/polizas/vendedores"): "polizas.crear",
+    ("GET", "/polizas/{poliza_id}/comision"): "comisiones.ver",
+    ("GET", "/comisiones"): "comisiones.ver",
     ("GET", "/polizas/borrador"): "polizas.crear",
     ("POST", "/polizas/borrador"): "polizas.crear",
     ("DELETE", "/polizas/borrador"): "polizas.crear",
@@ -111,7 +113,10 @@ CUERPOS_PATCH = {
 }
 
 # Parámetros obligatorios de algunos GET: sin ellos responderían 422 antes del permiso.
-CONSULTAS = {"/clientes/validar-documento": "?tipo_documento=C.C.&doc=1234567"}
+CONSULTAS = {
+    "/clientes/validar-documento": "?tipo_documento=C.C.&doc=1234567",
+    "/comisiones": "?vendedor=1&desde=2026-01-01&hasta=2026-12-31",
+}
 
 ROLES = [
     Usuario.Rol.ADMINISTRADOR,
