@@ -8,12 +8,13 @@ from django.db import IntegrityError
 
 from apps.catalogos import services
 from apps.catalogos.models import MENSAJE_PORCENTAJE, ComisionRamo, Ramo
+from apps.catalogos.tests.lineas import Linea, linea
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 
 from .conftest import nit_con_dv
 
-AUTOS = Ramo.Principal.AUTOS
+AUTOS = Linea.AUTOS
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def test_hu005_ca1_crea_ramo_activo_con_ramo_principal_y_subramo(usuario_admin, 
     ramo = crear_ramo(subramo="  Livianos  ")
 
     assert ramo.activo is True
-    assert ramo.ramo_principal == "Autos/Vehículos"
+    assert ramo.ramo_principal.nombre == "Autos/Vehículos"
     assert ramo.subramo == "Livianos"
     assert ramo.creado_por == usuario_admin
     assert ramo.creado_en is not None
@@ -180,9 +181,9 @@ def test_hu005_ca3_combinacion_repetida(crear_ramo):
 
 
 def test_hu005_ca3_mismo_subramo_en_otro_ramo_principal_si_se_permite(crear_ramo):
-    crear_ramo(subramo="General", principal=Ramo.Principal.AUTOS)
+    crear_ramo(subramo="General", principal=Linea.AUTOS)
 
-    otro = crear_ramo(subramo="General", principal=Ramo.Principal.RESPONSABILIDAD_CIVIL)
+    otro = crear_ramo(subramo="General", principal=Linea.RESPONSABILIDAD_CIVIL)
 
     assert otro.pk is not None
 
@@ -191,7 +192,7 @@ def test_hu005_ca3_la_base_tambien_lo_impide(crear_ramo):
     crear_ramo(subramo="Livianos")
 
     with pytest.raises(IntegrityError):
-        Ramo.objects.create(ramo_principal=AUTOS, subramo="livianos")
+        Ramo.objects.create(ramo_principal=linea(AUTOS), subramo="livianos")
 
 
 def test_hu005_ca3_editar_sin_cambiar_la_combinacion(usuario_admin, crear_ramo):
@@ -239,7 +240,7 @@ def test_editar_reemplaza_las_comisiones_y_su_orden(usuario_admin, crear_ramo, a
 def ramos_de_busqueda(crear_ramo, axa, hdi):
     crear_ramo(subramo="Livianos", comisiones=[comision(axa)])
     crear_ramo(subramo="Pesados", comisiones=[comision(hdi), comision(axa)])
-    crear_ramo(subramo="Seriedad", principal=Ramo.Principal.CUMPLIMIENTO)
+    crear_ramo(subramo="Seriedad", principal=Linea.CUMPLIMIENTO)
 
 
 def _subramos(consulta):

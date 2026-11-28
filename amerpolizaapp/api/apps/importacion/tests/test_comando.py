@@ -1,5 +1,6 @@
 """`manage.py importar_excel` de punta a punta con libros sintéticos (nunca los reales)."""
 
+import re
 from decimal import Decimal
 from io import StringIO
 
@@ -7,7 +8,9 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
+from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo, RamoPrincipal
+from apps.catalogos.seed import LINEAS
+from apps.catalogos.tests.lineas import Linea, linea
 from apps.clientes.models import Cliente
 from apps.comisiones.models import Vendedor
 from apps.core.models import Bitacora
@@ -118,16 +121,81 @@ def test_aplicar_importa_cada_entidad(admin, tmp_path, reportes):
     assert Aseguradora.objects.count() == 2
     assert Aseguradora.objects.get(nit=f.NIT_ALFA).pct_retencion == Decimal("11.00")
     assert Ramo.objects.count() == 2
-    cumplimiento = Ramo.objects.get(ramo_principal=Ramo.Principal.CUMPLIMIENTO)
+    cumplimiento = Ramo.objects.get(ramo_principal__nombre="Cumplimiento de Contrato")
     assert {c.pct for c in ComisionRamo.objects.filter(ramo=cumplimiento)} == {
         Decimal("20.00"),
         Decimal("30.00"),
     }
-    assert Ramo.objects.filter(ramo_principal=Ramo.Principal.TODO_RIESGO, subramo="PYME").exists()
+    assert Ramo.objects.filter(ramo_principal__nombre="PYME", subramo="PYME").exists()
     assert Vendedor.objects.get().documento.startswith("IMP-")
     assert Cliente.objects.count() == 2
     assert Poliza.objects.count() == 2
     assert Anexo.objects.count() == 1
+
+
+# --- ramos principales (HU-005 D13) ------------------------------------------------------------
+
+RAMOS_CON_AUTOS = [
+    f.ramo(10, "CUMPLIMIENTO DE CONTRATO", "CUMPLIMIENTO", "ALFA SEGUROS"),
+    f.ramo(11, "PYME", "PYME", "ALFA SEGUROS", comision=0.125),
+    f.ramo(12, "AUTOS/VEHÍCULOS", "LIVIANOS", "ALFA SEGUROS"),
+    f.ramo(13, "SEGUROS DE ACCIDENTES", "MANEJO SECTOR OFICIAL", "ALFA SEGUROS"),
+]
+
+
+def test_hu005_d13_cada_ramo_principal_del_origen_es_una_linea_de_la_app(admin, tmp_path, reportes):
+    antes = RamoPrincipal.objects.count()
+
+    salida = _importar(_carpeta_basica(tmp_path, ramos=RAMOS_CON_AUTOS), reportes, "--aplicar")
+
+    nuevas = RamoPrincipal.objects.exclude(nombre__in=[n for n, _ in LINEAS])
+    assert {(r.nombre, r.admite_beneficiario_oneroso) for r in nuevas} == {
+        ("Cumplimiento de Contrato", True),
+        ("PYME", False),
+        ("Seguros de Accidentes", False),
+    }
+    assert RamoPrincipal.objects.count() == antes + 3
+    # El subramo conserva el texto del origen aunque «hable» de otra línea.
+    assert Ramo.objects.filter(
+        ramo_principal__nombre="Seguros de Accidentes", subramo="MANEJO SECTOR OFICIAL"
+    ).exists()
+    assert "con beneficiario oneroso: Autos/Vehículos, Cumplimiento de Contrato" in salida
+
+
+def test_hu005_d13_reutiliza_la_linea_existente_sin_mayusculas_ni_acentos(
+    admin, tmp_path, reportes
+):
+    autos = linea(Linea.AUTOS)
+    autos.admite_beneficiario_oneroso = False  # lo configuró el administrador: no se pisa
+    autos.save()
+
+    _importar(_carpeta_basica(tmp_path, ramos=RAMOS_CON_AUTOS), reportes, "--aplicar")
+
+    ramo = Ramo.objects.get(subramo="LIVIANOS")
+    assert ramo.ramo_principal == autos
+    autos.refresh_from_db()
+    assert autos.nombre == "Autos/Vehículos"
+    assert autos.admite_beneficiario_oneroso is False
+
+
+def test_hu005_d13_el_reporte_anota_las_lineas_creadas(admin, tmp_path, reportes):
+    import openpyxl
+
+    _importar(_carpeta_basica(tmp_path), reportes)
+
+    libro = openpyxl.load_workbook(next(reportes.glob("*.xlsx")))
+    creadas = [
+        (r[6], r[7])
+        for r in libro["Incidencias"].iter_rows(values_only=True)
+        if r[1] == "ramos principales"
+    ]
+    assert (
+        "Cumplimiento de Contrato",
+        "Ramo principal creado (admite beneficiario oneroso: sí)",
+    ) in (creadas)
+    assert ("PYME", "Ramo principal creado (admite beneficiario oneroso: no)") in creadas
+    resumen = {r[0]: r[1] for r in libro["Resumen"].iter_rows(values_only=True) if r}
+    assert resumen["ramos principales"] == 2  # creados
 
 
 def test_la_poliza_conserva_los_valores_del_origen(admin, tmp_path, reportes):
@@ -196,9 +264,9 @@ def test_una_segunda_corrida_no_crea_ni_cambia_nada(admin, tmp_path, reportes):
 
     salida = _importar(carpeta, reportes, "--aplicar")
 
-    for entidad in ("aseguradoras", "ramos", "clientes", "polizas", "anexos"):
-        fila = next(l for l in salida.splitlines() if l.startswith(entidad))  # noqa: E741
-        creados, actualizados = fila.split()[1:3]
+    for entidad in ("aseguradoras", "ramos principales", "ramos", "clientes", "polizas", "anexos"):
+        fila = next(l for l in salida.splitlines() if re.match(rf"{entidad}\s+\d", l))  # noqa: E741
+        creados, actualizados = fila[len(entidad) :].split()[0:2]
         assert (creados, actualizados) == ("0", "0"), fila
     assert Poliza.objects.count() == 2 and Anexo.objects.count() == 1
     assert list(Cliente.objects.values("id", "actualizado_en")) == antes["clientes"]
@@ -400,6 +468,11 @@ def test_limpiar_borra_los_datos_de_negocio_y_conserva_las_cuentas(
     assert not Cliente.objects.filter(documento="1.012.345.678").exists()
     assert Poliza.objects.count() == 2
     assert Usuario.objects.count() == cuentas
+    # HU-005 D13: los ramos principales también se reconstruyen desde el origen.
+    assert set(RamoPrincipal.objects.values_list("nombre", flat=True)) == {
+        "Cumplimiento de Contrato",
+        "PYME",
+    }
     assert RegistroImportado.objects.filter(fuente="polizas").count() == 2
 
 

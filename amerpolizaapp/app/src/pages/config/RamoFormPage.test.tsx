@@ -15,8 +15,16 @@ const ASEGURADORAS = [
   { id: 2, nombre: 'HDI Seguros', pct_iva: '16.00', activa: true },
 ];
 
+/** HU-005 D13: el catálogo configurable de ramos principales (sólo activos). */
+const PRINCIPALES = [
+  { id: 1, nombre: 'Autos/Vehículos', activo: true, admite_beneficiario_oneroso: true, ramos: 2 },
+  { id: 4, nombre: 'Vida', activo: true, admite_beneficiario_oneroso: false, ramos: 1 },
+  { id: 30, nombre: 'Hogar', activo: true, admite_beneficiario_oneroso: false, ramos: 0 },
+];
+
 const RAMO = {
   id: 9,
+  ramo_principal_id: 1,
   ramo_principal: 'Autos/Vehículos',
   subramo: 'Pesados',
   calcular_iva_gastos: false,
@@ -47,13 +55,23 @@ const RAMO = {
 };
 
 /** Responde según la URL: aseguradoras activas, el ramo y lo que se envíe. */
-function api(envio: (url: string, init: RequestInit) => Response = () => respuesta(201, RAMO)) {
+function api(
+  envio: (url: string, init: RequestInit) => Response = () => respuesta(201, RAMO),
+  ramo: typeof RAMO = RAMO,
+) {
   vi.mocked(fetch).mockImplementation(async (entrada, init) => {
     const url = String(entrada);
     if (url.startsWith('/api/aseguradoras')) return respuesta(200, ASEGURADORAS);
-    if (url === '/api/ramos/9' && (init?.method ?? 'GET') === 'GET') return respuesta(200, RAMO);
+    if (url.startsWith('/api/parametros/ramos-principales')) return respuesta(200, PRINCIPALES);
+    if (url === '/api/ramos/9' && (init?.method ?? 'GET') === 'GET') return respuesta(200, ramo);
     return envio(url, init ?? {});
   });
+}
+
+/** Elige el ramo principal por su nombre cuando el catálogo ya cargó. */
+async function elegirPrincipal(nombre: string) {
+  await screen.findByRole('option', { name: nombre });
+  await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), nombre);
 }
 
 function montar(ruta = '/configuracion/ramos/nuevo') {
@@ -93,7 +111,7 @@ describe('alta', () => {
   it('una fila sin aseguradora tampoco se envía', async () => {
     api();
     montar();
-    await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), 'Vida');
+    await elegirPrincipal('Vida');
     await userEvent.type(screen.getByTestId('campo-subramo'), 'Grupo');
 
     await userEvent.click(screen.getByTestId('btn-agregar-comision'));
@@ -109,7 +127,7 @@ describe('alta', () => {
     api();
     montar();
 
-    await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), 'Autos/Vehículos');
+    await elegirPrincipal('Autos/Vehículos');
     await userEvent.type(screen.getByTestId('campo-subramo'), 'Livianos');
     await userEvent.click(within(screen.getByTestId('switch-iva-gastos')).getByRole('switch'));
     // HU-015 CA-2: un ramo exento de IVA.
@@ -134,7 +152,7 @@ describe('alta', () => {
     const [url, init] = envios()[0];
     expect(url).toBe('/api/ramos');
     expect(JSON.parse(init!.body as string)).toEqual({
-      ramo_principal: 'Autos/Vehículos',
+      ramo_principal_id: 1,
       subramo: 'Livianos',
       calcular_iva_gastos: true,
       aplica_iva: false,
@@ -155,7 +173,7 @@ describe('alta', () => {
       }),
     );
     montar();
-    await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), 'Vida');
+    await elegirPrincipal('Vida');
     await userEvent.type(screen.getByTestId('campo-subramo'), 'Grupo');
 
     await userEvent.click(screen.getByTestId('btn-guardar-ramo'));
@@ -173,6 +191,53 @@ describe('alta', () => {
     await userEvent.click(screen.getByTestId('comision-quitar'));
 
     expect(screen.queryByTestId('comision-fila')).not.toBeInTheDocument();
+  });
+});
+
+describe('ramo principal desde el catálogo (HU-005 D13)', () => {
+  it('ofrece sólo los ramos principales activos que devuelve el API', async () => {
+    api();
+    montar();
+
+    await screen.findByRole('option', { name: 'Hogar' });
+
+    const opciones = within(screen.getByTestId('campo-ramo_principal')).getAllByRole('option');
+    expect(opciones.map((o) => o.textContent)).toEqual([
+      'Seleccionar…',
+      'Autos/Vehículos',
+      'Vida',
+      'Hogar',
+    ]);
+    expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u))).toContain(
+      '/api/parametros/ramos-principales?activo=true',
+    );
+  });
+
+  it('una línea creada en Configuración se puede elegir y viaja por su id', async () => {
+    api();
+    montar();
+    await elegirPrincipal('Hogar');
+    await userEvent.type(screen.getByTestId('campo-subramo'), 'Vivienda');
+
+    await userEvent.click(screen.getByTestId('btn-guardar-ramo'));
+
+    await screen.findByText('listado');
+    expect(JSON.parse(envios()[0][1]!.body as string)).toMatchObject({
+      ramo_principal_id: 30,
+      subramo: 'Vivienda',
+    });
+  });
+
+  it('al editar conserva el ramo principal del ramo aunque esté inactivo', async () => {
+    api(() => respuesta(200, RAMO), { ...RAMO, ramo_principal_id: 99, ramo_principal: 'Mascotas' });
+    montar('/configuracion/ramos/nuevo?id=9');
+
+    await waitFor(() => expect(screen.getByTestId('campo-ramo_principal')).toHaveValue('99'));
+    expect(screen.getByRole('option', { name: 'Mascotas (inactivo)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('btn-guardar-ramo'));
+
+    await screen.findByText('listado');
+    expect(JSON.parse(envios()[0][1]!.body as string)).toMatchObject({ ramo_principal_id: 99 });
   });
 });
 

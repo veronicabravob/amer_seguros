@@ -216,14 +216,15 @@ ACCIONES = {
 def _detalle(poliza: Poliza, calculo) -> str:
     """ "AUT-4451-08 · Autos · vencida hace 26 días" (el texto de la fila del prototipo)."""
     etiqueta = calculo.etiqueta
-    return f"{poliza.numero} · {poliza.ramo.ramo_principal} · {etiqueta[0].lower()}{etiqueta[1:]}"
+    principal = poliza.ramo.ramo_principal.nombre
+    return f"{poliza.numero} · {principal} · {etiqueta[0].lower()}{etiqueta[1:]}"
 
 
 def _detalle_cobro(poliza: Poliza) -> str:
     """ "AUT-4451-08 · Autos · saldo $ 1.190.000" (HU-029 CA-5): lo que falta por cobrar."""
     saldo = max(CERO, poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO))
     pesos_saldo = "$ " + f"{saldo:,.0f}".replace(",", ".")
-    return f"{poliza.numero} · {poliza.ramo.ramo_principal} · saldo {pesos_saldo}"
+    return f"{poliza.numero} · {poliza.ramo.ramo_principal.nombre} · saldo {pesos_saldo}"
 
 
 def _accion(usuario, poliza: Poliza, tipo: str) -> str:
@@ -295,7 +296,7 @@ def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
             break
         polizas = (
             grupos[tipo]
-            .select_related("cliente", "ramo")
+            .select_related("cliente", "ramo__ramo_principal")
             .order_by(*orden.get(tipo, ("fecha_fin", "id")))
         )
         elementos += [_elemento(usuario, p, tipo, dia) for p in polizas[:faltan]]
@@ -399,7 +400,7 @@ def cartera_por_ramo(usuario) -> list[dict]:
         cartera(usuario)
         .filter(_vigentes_hoy(), fecha_fin__gte=hoy())
         .order_by()
-        .values("ramo__ramo_principal")
+        .values("ramo__ramo_principal__nombre")
         .annotate(
             polizas=Count("pk"),
             prima=_suma("prima_total", Q()),
@@ -408,7 +409,7 @@ def cartera_por_ramo(usuario) -> list[dict]:
     )
     ramos = [
         {
-            "ramo": f["ramo__ramo_principal"],
+            "ramo": f["ramo__ramo_principal__nombre"],
             "polizas": f["polizas"],
             "prima": pesos(f["prima"]),
             "comision": pesos(f["comision"]) if ve_comision else None,

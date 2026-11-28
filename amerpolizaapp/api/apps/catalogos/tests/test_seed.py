@@ -10,6 +10,7 @@ from apps.catalogos import seed
 from apps.catalogos.models import Aseguradora, ComisionRamo, Ramo
 from apps.catalogos.nit import normalizar_nit
 from apps.catalogos.seed import ASEGURADORAS, RAMOS
+from apps.catalogos.tests.lineas import Linea
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +92,7 @@ def test_siembra_los_diez_ramos_del_prototipo(db):
 def test_cada_ramo_tiene_su_principal_y_su_mas_n(db, principal, subramo, nit, mas, iva):
     _seed()
 
-    ramo = Ramo.objects.get(ramo_principal=principal, subramo=subramo)
+    ramo = Ramo.objects.get(ramo_principal__nombre=principal, subramo=subramo)
     comisiones = list(ramo.comisiones.all())
     assert comisiones[0].aseguradora.nit == nit
     assert len(comisiones) - 1 == min(mas, 9)
@@ -118,7 +119,7 @@ def test_limpiar_borra_los_ramos_y_respeta_aseguradoras_con_ramos_propios(db, us
     services.crear_ramo(
         usuario_admin,
         {
-            "ramo_principal": Ramo.Principal.SALUD,
+            "ramo_principal": Linea.SALUD,
             "subramo": "Propio",
             "comisiones": [{"aseguradora_id": allianz.pk, "pct": "10"}],
         },
@@ -133,7 +134,7 @@ def test_limpiar_borra_los_ramos_y_respeta_aseguradoras_con_ramos_propios(db, us
 def test_hu015_vida_no_aplica_iva_y_berkley_tiene_retenciones(db):
     seed.sembrar(StringIO())
 
-    assert not Ramo.objects.filter(ramo_principal=Ramo.Principal.VIDA, aplica_iva=True).exists()
+    assert not Ramo.objects.filter(ramo_principal__nombre=Linea.VIDA, aplica_iva=True).exists()
     assert Ramo.objects.filter(aplica_iva=True).exists()
     berkley = Aseguradora.objects.get(nit="900.814.916-1")
     assert (berkley.pct_retencion, berkley.pct_retencion_iva, berkley.pct_retencion_ica) == (

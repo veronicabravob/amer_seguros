@@ -54,7 +54,7 @@ def polizas_visibles(usuario) -> QuerySet:
 
 def _con_relaciones(queryset: QuerySet) -> QuerySet:
     return queryset.select_related(
-        "cliente", "asegurado", "aseguradora", "ramo", "asesor", "sede", "vendedor"
+        "cliente", "asegurado", "aseguradora", "ramo__ramo_principal", "asesor", "sede", "vendedor"
     )
 
 
@@ -63,9 +63,10 @@ def _con_relaciones(queryset: QuerySet) -> QuerySet:
 
 def nombre_ramo(ramo) -> str:
     """ "Ramo principal · Subramo", o sólo el principal si el subramo lo repite (D5)."""
-    if normalizar(ramo.subramo) == normalizar(ramo.ramo_principal):
-        return ramo.ramo_principal
-    return f"{ramo.ramo_principal} · {ramo.subramo}"
+    principal = ramo.ramo_principal.nombre
+    if normalizar(ramo.subramo) == normalizar(principal):
+        return principal
+    return f"{principal} · {ramo.subramo}"
 
 
 def fila(poliza: Poliza, dia: date) -> dict:
@@ -180,7 +181,10 @@ def _opciones(queryset: QuerySet, campo: str, etiqueta) -> list[dict]:
     """Aseguradoras o ramos distintos de `queryset`, ordenados por su etiqueta."""
     modelo = Poliza._meta.get_field(campo).related_model
     ids = queryset.order_by().values_list(f"{campo}_id", flat=True).distinct()
-    opciones = [{"id": o.pk, "nombre": etiqueta(o)} for o in modelo.objects.filter(pk__in=ids)]
+    consulta = modelo.objects.filter(pk__in=ids)
+    if modelo is Ramo:
+        consulta = consulta.select_related("ramo_principal")
+    opciones = [{"id": o.pk, "nombre": etiqueta(o)} for o in consulta]
     return sorted(opciones, key=lambda o: normalizar(o["nombre"]))
 
 
@@ -265,17 +269,17 @@ def registrar_alta(usuario, poliza: Poliza) -> Poliza:
 
 # --- detalle (HU-013) -----------------------------------------------------------------------
 
-# D5: ramos principales cuyo riesgo suele tener un acreedor (vehículo financiado, contrato
-# garantizado). Provisional hasta que el ramo tenga su propio atributo (HU-005).
-RAMOS_CON_BENEFICIARIO_ONEROSO = frozenset({Ramo.Principal.AUTOS, Ramo.Principal.CUMPLIMIENTO})
-
 LIMITE_ACTIVIDAD = 20
 ENTIDAD = Poliza._meta.label  # "polizas.Poliza", como la escribe `registrar_evento`
 
 
 def beneficiario_aplica(ramo) -> bool:
-    """CA-4: ¿el ramo exige beneficiario oneroso? (D5)."""
-    return ramo.ramo_principal in RAMOS_CON_BENEFICIARIO_ONEROSO
+    """CA-4: ¿el ramo exige beneficiario oneroso? Lo decide su ramo principal (HU-005 D13).
+
+    Reemplaza la lista fija de D5 (Autos/Vehículos y Cumplimiento): ahora es la marca
+    "Admite beneficiario oneroso" de cada línea, configurable en Configuración.
+    """
+    return ramo.ramo_principal.admite_beneficiario_oneroso
 
 
 def contadores(poliza: Poliza) -> dict:

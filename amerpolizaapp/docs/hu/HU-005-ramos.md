@@ -19,6 +19,12 @@
 Civil, Vida, Salud, Transporte, Todo Riesgo, Manejo), subramo, "Calcular IVA a gastos de expedición",
 "Mostrar en mapa de oportunidad" y comisiones por aseguradora.
 
+> **Actualización (2026-11-28, cambio `hu-005-ramo-principal-catalogo`):** el ramo principal ya no
+> es una lista fija. Es un catálogo configurable en **Configuración → Ramos principales**
+> (nombre único, activo/inactivo y la marca "Admite beneficiario oneroso"). Las ocho líneas del
+> prototipo se siembran al migrar (con beneficiario oneroso en Autos/Vehículos y Cumplimiento) y la
+> importación desde Excel trae las líneas reales del sistema anterior una a una.
+
 ## Criterios de aceptación
 
 ### CA-1 — Crear ramo con subramo
@@ -44,6 +50,10 @@ Civil, Vida, Salud, Transporte, Todo Riesgo, Manejo), subramo, "Calcular IVA a g
 ## Reglas de negocio
 
 - RN-1 — Un ramo pertenece a una línea de negocio (ramo principal) y puede tener varias aseguradoras.
+  Las líneas son configurables: el formulario ofrece sólo las activas; una línea con ramos no se
+  elimina, se inactiva (sus ramos siguen funcionando).
+- RN-4 — La marca "Admite beneficiario oneroso" de la línea decide si las pólizas de sus ramos piden
+  beneficiario oneroso (HU-013 CA-4).
 - RN-2 — La comisión por aseguradora se expresa en porcentaje con dos decimales.
 - RN-3 — No se puede eliminar un ramo con pólizas asociadas; sólo inactivarlo.
 
@@ -52,8 +62,10 @@ Civil, Vida, Salud, Transporte, Todo Riesgo, Manejo), subramo, "Calcular IVA a g
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/api/ramos?q=&activo=` | Listado |
-| POST | `/api/ramos` | Crear con `comisiones: [{aseguradora_id, pct}]` |
-| GET/PUT | `/api/ramos/{id}` | Detalle y edición |
+| POST | `/api/ramos` | Crear con `ramo_principal_id` y `comisiones: [{aseguradora_id, pct}]` |
+| GET/PUT | `/api/ramos/{id}` | Detalle y edición (responde `ramo_principal_id` y el nombre en `ramo_principal`) |
+| GET/POST | `/api/parametros/ramos-principales?q=&activo=` | Ramos principales (`ramos.ver` / `ramos.gestionar`) |
+| PUT/PATCH/DELETE | `/api/parametros/ramos-principales/{id}[/estado]` | Editar, activar o inactivar, eliminar sin ramos |
 
 ## Hecho cuando
 

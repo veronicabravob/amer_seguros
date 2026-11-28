@@ -1,13 +1,16 @@
-"""Catálogos maestros: aseguradoras (HU-004) y ramos con su comisión por aseguradora (HU-005)."""
+"""Catálogos maestros: aseguradoras (HU-004), ramos principales y ramos con su comisión por
+aseguradora (HU-005)."""
 
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Count, QuerySet
 from django.db.models.functions import Lower
 
 from apps.core.models import ModeloAuditable
+from apps.parametros.models import CatalogoSimple
 
 from .nit import normalizar_nit
 
@@ -68,6 +71,31 @@ class Aseguradora(ModeloAuditable):
                 raise ValidationError({"nit": error.messages}) from error
 
 
+class RamoPrincipal(CatalogoSimple):
+    """Línea de negocio de los ramos: catálogo configurable (HU-005, design D13).
+
+    Reemplaza la lista fija del prototipo (`Ramo.Principal`, design D1). Hereda de
+    `CatalogoSimple`: nombre único sin distinguir mayúsculas, acentos ni espacios sobrantes,
+    marca de activo y auditoría. Uno con ramos no se elimina (`apps.parametros.usos`): se
+    inactiva, y entonces deja de ofrecerse al crear ramos.
+    """
+
+    CAMPOS_PROPIOS = ("admite_beneficiario_oneroso",)
+
+    # HU-013 CA-4: los ramos de esta línea piden beneficiario oneroso (acreedor de un vehículo
+    # financiado, entidad de un contrato garantizado). Reemplaza la lista fija de D5.
+    admite_beneficiario_oneroso = models.BooleanField("admite beneficiario oneroso", default=False)
+
+    class Meta(CatalogoSimple.Meta):
+        verbose_name = "ramo principal"
+        verbose_name_plural = "ramos principales"
+
+    @classmethod
+    def anotar_listado(cls, consulta: QuerySet) -> QuerySet:
+        """El listado muestra cuántos ramos usa cada línea (aviso al inactivar)."""
+        return consulta.annotate(ramos_asociados=Count("ramos"))
+
+
 class Ramo(ModeloAuditable):
     """Ramo (línea de negocio + subramo) con sus comisiones por aseguradora (HU-005, D2).
 
@@ -75,19 +103,12 @@ class Ramo(ModeloAuditable):
     pólizas no se elimina: sólo se inactiva (RN-3, `services.eliminar_ramo`).
     """
 
-    class Principal(models.TextChoices):
-        """Líneas de negocio del prototipo (design.md D1): lista fija en código."""
-
-        AUTOS = "Autos/Vehículos", "Autos/Vehículos"
-        CUMPLIMIENTO = "Cumplimiento", "Cumplimiento"
-        RESPONSABILIDAD_CIVIL = "Responsabilidad Civil", "Responsabilidad Civil"
-        VIDA = "Vida", "Vida"
-        SALUD = "Salud", "Salud"
-        TRANSPORTE = "Transporte", "Transporte"
-        TODO_RIESGO = "Todo Riesgo", "Todo Riesgo"
-        MANEJO = "Manejo", "Manejo"
-
-    ramo_principal = models.CharField("ramo principal", max_length=40, choices=Principal.choices)
+    ramo_principal = models.ForeignKey(
+        RamoPrincipal,
+        verbose_name="ramo principal",
+        on_delete=models.PROTECT,
+        related_name="ramos",
+    )
     subramo = models.CharField("subramo", max_length=120)
     calcular_iva_gastos = models.BooleanField("calcular IVA a gastos de expedición", default=False)
     # HU-015 CA-2: un ramo exento (p. ej. Vida) liquida con IVA cero.
@@ -98,7 +119,7 @@ class Ramo(ModeloAuditable):
     class Meta:
         verbose_name = "ramo"
         verbose_name_plural = "ramos"
-        ordering = ["ramo_principal", "subramo", "id"]
+        ordering = ["ramo_principal__nombre", "subramo", "id"]
         constraints = [
             models.UniqueConstraint(
                 "ramo_principal",
@@ -109,7 +130,7 @@ class Ramo(ModeloAuditable):
         ]
 
     def __str__(self):
-        return f"{self.ramo_principal} · {self.subramo}"
+        return f"{self.ramo_principal.nombre} · {self.subramo}"
 
 
 class ComisionRamo(models.Model):

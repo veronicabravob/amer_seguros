@@ -69,7 +69,9 @@ def _filas_polizas(usuario, consulta: QuerySet) -> list[dict]:
     dia = polizas.hoy()
     con_comision = ve_comisiones(usuario)
     filas = []
-    for poliza in consulta.select_related("cliente", "aseguradora", "ramo", "asesor"):
+    for poliza in consulta.select_related(
+        "cliente", "aseguradora", "ramo__ramo_principal", "asesor"
+    ):
         fila = polizas.fila(poliza, dia)
         if con_comision:
             fila["pct_comision"] = poliza.pct_comision

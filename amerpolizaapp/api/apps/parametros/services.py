@@ -1,7 +1,8 @@
 """Servicio común de los cuatro catálogos simples (HU-006, design D5).
 
 Cada función recibe la clase del modelo (`Cobertura`, `MotivoPoliza`, `EstadoSiniestro`,
-`TipoAfiliacion`): las reglas son las mismas y sólo cambian los campos propios.
+`TipoAfiliacion` y, desde HU-005 D13, `catalogos.RamoPrincipal`): las reglas son las mismas y
+sólo cambian los campos propios.
 """
 
 from django.db import transaction
@@ -40,7 +41,7 @@ def listar(
 
     `accion` sólo aplica a `MotivoPoliza` (CA-4): `cancelacion`, `no_renovacion` o `anexo`.
     """
-    elementos = buscar(modelo.objects.all(), q, "nombre_normalizado")
+    elementos = buscar(modelo.anotar_listado(modelo.objects.all()), q, "nombre_normalizado")
     if activo is not None:
         elementos = elementos.filter(activo=activo)
     if accion is not None:

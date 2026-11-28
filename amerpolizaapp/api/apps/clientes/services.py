@@ -459,7 +459,7 @@ def polizas_del_cliente(cliente: Cliente, usuario=None) -> list[dict]:
     base = Poliza.objects.all() if usuario is None else polizas.polizas_visibles(usuario)
     consulta = (
         base.de_cliente(cliente)
-        .select_related("ramo", "aseguradora")
+        .select_related("ramo__ramo_principal", "aseguradora")
         .order_by("-fecha_expedicion", "-id")
     )
     return [

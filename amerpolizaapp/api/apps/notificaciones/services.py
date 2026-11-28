@@ -106,7 +106,7 @@ def hechos_de_vencimiento(dia: date, cliente_id: int | None = None) -> list[Hech
     consulta = (
         Poliza.objects.en_vigor(dia)
         .filter(fecha_fin__lte=limite)
-        .select_related("cliente", "aseguradora", "ramo", "asesor")
+        .select_related("cliente", "aseguradora", "ramo__ramo_principal", "asesor")
         .order_by("fecha_fin", "id")
     )
     if cliente_id is not None:

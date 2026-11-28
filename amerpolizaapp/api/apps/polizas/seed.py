@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora, Ramo
+from apps.catalogos.seed import Linea
 from apps.clientes.models import Cliente
 from apps.comisiones.models import Vendedor
 from apps.comisiones.services import congelar
@@ -30,7 +31,7 @@ CARLOS = "carlos.rincon@amerseguros.com"  # Asesor comercial, sede Tunja
 ALLIANZ, AXA, BERKLEY, HDI = "860.026.182-5", "860.002.184-6", "900.814.916-1", "860.004.875-6"
 EQUIDAD, PREVISORA = "860.028.415-5", "860.002.400-2"
 
-R = Ramo.Principal
+R = Linea
 F = Poliza.FormaPago
 
 BANCO = ("Banco de los Andes S.A.", "890.900.150-4")
@@ -207,7 +208,8 @@ def _cliente(documento: str) -> Cliente | None:
 def _valores(datos: dict, hoy) -> dict | None:
     """Los campos de una póliza de la semilla, o `None` si falta algún catálogo o cliente."""
     aseguradora = Aseguradora.objects.filter(nit=datos["aseguradora"]).first()
-    ramo = Ramo.objects.filter(ramo_principal=datos["ramo"][0], subramo=datos["ramo"][1]).first()
+    principal, subramo = datos["ramo"]
+    ramo = Ramo.objects.filter(ramo_principal__nombre=principal, subramo=subramo).first()
     tomador = _cliente(datos["tomador"])
     asesor = Usuario.objects.por_correo(datos["asesor"])
     if None in (aseguradora, ramo, tomador, asesor):

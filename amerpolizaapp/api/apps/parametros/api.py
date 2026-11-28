@@ -10,12 +10,16 @@ el mismo contrato:
     DELETE /api/parametros/<catalogo>/{id}
 
 Consultar: `parametros.ver` (todos los perfiles). Escribir: `parametros.gestionar` (HU-020).
+Los ramos principales (HU-005 D13, `/api/parametros/ramos-principales`) usan el mismo contrato
+pero los permisos de los ramos: `ramos.ver` y `ramos.gestionar`.
 """
 
 from dataclasses import dataclass
 
 from ninja import Router, Schema, Status
 
+from apps.catalogos.models import RamoPrincipal
+from apps.catalogos.schemas import RamoPrincipalIn, RamoPrincipalOut
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -40,6 +44,8 @@ class Catalogo:
     modelo: type[CatalogoSimple]
     entrada: type[Schema]
     salida: type[Schema]
+    # Prefijo de las acciones de HU-020: `<permiso>.ver` y `<permiso>.gestionar`.
+    permiso: str = "parametros"
 
 
 CATALOGOS = [
@@ -47,6 +53,7 @@ CATALOGOS = [
     Catalogo("motivos", MotivoPoliza, MotivoIn, MotivoOut),
     Catalogo("estados-siniestro", EstadoSiniestro, EstadoSiniestroIn, EstadoSiniestroOut),
     Catalogo("tipos-afiliacion", TipoAfiliacion, CatalogoIn, CatalogoOut),
+    Catalogo("ramos-principales", RamoPrincipal, RamoPrincipalIn, RamoPrincipalOut, "ramos"),
 ]
 
 
@@ -54,6 +61,7 @@ def _router_de(catalogo: Catalogo) -> Router:
     modelo, Entrada, Salida = catalogo.modelo, catalogo.entrada, catalogo.salida
     nombre = modelo._meta.verbose_name_plural
     op = catalogo.ruta.replace("-", "_")
+    ver, gestionar = f"{catalogo.permiso}.ver", f"{catalogo.permiso}.gestionar"
     router = Router(tags=[f"parámetros · {nombre}"])
 
     if modelo is MotivoPoliza:
@@ -77,7 +85,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         response={200: list[Salida], 422: ErrorOut},
         summary=f"Listar {nombre}",
         operation_id=f"{op}_listar",
-    )(requiere_permiso("parametros.ver")(listar))
+    )(requiere_permiso(ver)(listar))
 
     @router.post(
         "",
@@ -85,7 +93,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Crear en {nombre}",
         operation_id=f"{op}_crear",
     )
-    @requiere_permiso("parametros.gestionar")
+    @requiere_permiso(gestionar)
     def crear(request, data: Entrada):
         return Status(201, services.crear(modelo, request.auth, data.dict()))
 
@@ -95,7 +103,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Editar en {nombre}",
         operation_id=f"{op}_editar",
     )
-    @requiere_permiso("parametros.gestionar")
+    @requiere_permiso(gestionar)
     def editar(request, elemento_id: int, data: Entrada):
         return services.editar(modelo, request.auth, elemento_id, data.dict())
 
@@ -105,7 +113,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Activar o inactivar en {nombre}",
         operation_id=f"{op}_estado",
     )
-    @requiere_permiso("parametros.gestionar")
+    @requiere_permiso(gestionar)
     def cambiar_estado(request, elemento_id: int, data: EstadoIn):
         return services.cambiar_estado(modelo, request.auth, elemento_id, data.activo)
 
@@ -115,7 +123,7 @@ def _router_de(catalogo: Catalogo) -> Router:
         summary=f"Eliminar de {nombre}",
         operation_id=f"{op}_eliminar",
     )
-    @requiere_permiso("parametros.gestionar")
+    @requiere_permiso(gestionar)
     def eliminar(request, elemento_id: int):
         """Responde 409 `en_uso` si algún registro usa el elemento: hay que inactivarlo."""
         services.eliminar(modelo, request.auth, elemento_id)

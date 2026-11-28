@@ -34,6 +34,7 @@ const RUTAS = [
   '/configuracion/aseguradoras/nueva',
   '/configuracion/ramos',
   '/configuracion/ramos/nuevo',
+  '/configuracion/ramos-principales',
   '/configuracion/coberturas',
   '/configuracion/motivos',
   '/configuracion/siniestros',
