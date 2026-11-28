@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { attentionItems, policies, productionRaw } from '../data/mockData';
+import { Link, useNavigate } from 'react-router-dom';
+import { policies, productionRaw } from '../data/mockData';
 import { fmt, millones, productionChart, ramosCartera, variacionClase, variacionTexto } from '../data/helpers';
 import { usePuede } from '../components/auth/permisos';
-import { obtenerKpis, type Kpis } from '../api/tablero';
+import { destinoDeAccion, obtenerAtencion, obtenerKpis, rutaVerTodo, type Kpis } from '../api/tablero';
 import { useConsulta } from '../api/useConsulta';
 
 type TarjetaKpi = {
@@ -130,6 +130,59 @@ function Indicadores() {
   );
 }
 
+/** HU-022: bandeja "Requiere tu atención", con el marcado del prototipo (`.att-item`). */
+function Bandeja() {
+  const navigate = useNavigate();
+  const { datos, error, recargar } = useConsulta((signal) => obtenerAtencion(signal), []);
+
+  return (
+    <div className="card" data-testid="atencion">
+      <div className="sec-hd">
+        <div className="sec-t">Requiere tu atención</div>
+        <Link to={rutaVerTodo(datos?.ver_todo)} className="link-sm" data-testid="atencion-ver-todo">
+          Ver todo →
+        </Link>
+      </div>
+      {error !== null && (
+        <div className="empty" data-testid="atencion-error">
+          No se pudo cargar la bandeja: {error.message}
+          <div style={{ marginTop: 12 }}>
+            <button className="btn btn-sm" type="button" onClick={recargar}>
+              Reintentar
+            </button>
+          </div>
+        </div>
+      )}
+      {error === null && datos === null && <div className="empty">Cargando pendientes…</div>}
+      {datos !== null && datos.elementos.length === 0 && (
+        <div className="empty" data-testid="atencion-vacia">
+          No tienes pendientes por ahora
+        </div>
+      )}
+      {datos?.elementos.map((a) => (
+        <div className="att-item" key={`${a.tipo}-${a.poliza_id}`} data-testid="atencion-fila" data-tipo={a.tipo}>
+          <span className={`att-dot ${a.color}`} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="att-cli">{a.cliente}</div>
+            <div className="att-meta">{a.detalle}</div>
+          </div>
+          <span className={`att-type ${a.color}`} data-testid="atencion-tipo">
+            {a.etiqueta_tipo}
+          </span>
+          <button
+            className="btn btn-sm"
+            type="button"
+            data-testid="atencion-accion"
+            onClick={() => navigate(destinoDeAccion(a))}
+          >
+            {a.etiqueta_accion}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const puede = usePuede();
   const production = productionChart(productionRaw);
@@ -155,23 +208,7 @@ export default function DashboardPage() {
       <Indicadores />
 
       <div className="dash-grid">
-        <div className="card">
-          <div className="sec-hd">
-            <div className="sec-t">Requiere tu atención</div>
-            <Link to="/polizas" className="link-sm">Ver todo →</Link>
-          </div>
-          {attentionItems.map((a) => (
-            <div className="att-item" key={a.client + a.detail}>
-              <span className={`att-dot ${a.cls}`} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="att-cli">{a.client}</div>
-                <div className="att-meta">{a.detail}</div>
-              </div>
-              <span className={`att-type ${a.cls}`}>{a.type}</span>
-              <button className="btn btn-sm" type="button">{a.cta}</button>
-            </div>
-          ))}
-        </div>
+        <Bandeja />
         <div className="card">
           <div className="sec-hd">
             <div className="sec-t">Producción mensual</div>

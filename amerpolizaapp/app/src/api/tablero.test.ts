@@ -1,7 +1,7 @@
 /** HU-021 — módulo del API del tablero y formatos de los indicadores. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { obtenerKpis } from './tablero';
+import { obtenerAtencion, obtenerKpis, rutaVerTodo } from './tablero';
 import { millones, variacionClase, variacionTexto } from '../data/helpers';
 
 function respuesta(estado: number, cuerpo: unknown) {
@@ -22,6 +22,20 @@ describe('obtenerKpis', () => {
   it('consulta GET /api/dashboard/kpis', async () => {
     await obtenerKpis();
     expect(url()).toBe('/api/dashboard/kpis');
+  });
+});
+
+describe('HU-022 · bandeja', () => {
+  it('consulta GET /api/dashboard/atencion', async () => {
+    await obtenerAtencion();
+    expect(url()).toBe('/api/dashboard/atencion');
+  });
+
+  it('CA-6 "Ver todo" con el chip del API o el listado completo', () => {
+    expect(rutaVerTodo('vencida')).toBe('/polizas?estado=vencida');
+    expect(rutaVerTodo('por_vencer')).toBe('/polizas?estado=por_vencer');
+    expect(rutaVerTodo(null)).toBe('/polizas');
+    expect(rutaVerTodo(undefined)).toBe('/polizas');
   });
 });
 
