@@ -261,3 +261,8 @@ def test_cartera_ramo_sin_comision_para_el_asesor(cliente_asesor, usuario_asesor
 def test_produccion_y_cartera_sin_sesion_401(cliente_api):
     assert cliente_api.get("/api/dashboard/produccion").status_code == 401
     assert cliente_api.get("/api/dashboard/cartera-ramo").status_code == 401
+
+
+def test_hu023_ca3_sin_prima_mayor_las_barras_quedan_en_cero(admin, ramos, crear_poliza):
+    crear_poliza(ramo=ramos["vida"], fin=300, prima_total=Decimal("0"))
+    assert services.cartera_por_ramo(admin)[0]["porcentaje"] == 0
