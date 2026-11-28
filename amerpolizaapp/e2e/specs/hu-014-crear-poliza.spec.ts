@@ -6,10 +6,13 @@
  *
  * Usa la semilla: Allianz Seguros está asociada al ramo "Autos/Vehículos · Vehículos livianos"
  * (20 % de comisión, gastos $ 38.000, IVA a gastos) y Andina Construcciones SAS es un cliente.
+ * Desde HU-032 la línea Autos/Vehículos exige la póliza, la tarjeta de propiedad y la cédula: las
+ * emisiones de estas pruebas los cargan (PDF ficticio de `e2e/fixtures/`).
  */
 
 import { expect, test, type Page } from '@playwright/test';
 import { entrarComo, llamarApi } from '../apoyo/catalogos';
+import { cargarDocumentosEnAsistente, emitirConDocumentosPorApi } from '../apoyo/documentos';
 import { crearClientePorApi, numeroUnico } from '../apoyo/polizas';
 
 const ASEGURADORA = 'Allianz Seguros';
@@ -161,7 +164,7 @@ test.describe('Requirement · Número de póliza único', () => {
       ramo_id: ramos.cuerpo.find((r) => r.subramo === 'Vehículos livianos')!.id,
       cliente_id: clientes.cuerpo.resultados.find((c) => c.nombre === 'Andina Construcciones SAS')!.id,
     };
-    const alta = await llamarApi(page, 'POST', '/polizas', {
+    const alta = await emitirConDocumentosPorApi(page, {
       tipo: 'Individual',
       numero,
       ...primera,
@@ -172,6 +175,7 @@ test.describe('Requirement · Número de póliza único', () => {
     });
     expect(alta.estado).toBe(201);
 
+    await cargarDocumentosEnAsistente(page);
     await page.getByTestId('btn-confirmar-poliza').click();
 
     await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
@@ -237,6 +241,7 @@ test.describe('Requirement · Emisión de la póliza', () => {
     await expect(page.getByTestId('resumen-numero')).toHaveText(numero);
     await expect(page.getByTestId('resumen-total')).toHaveText('$ 1.235.220');
     await expect(page.getByTestId('resumen-comision')).toHaveCount(0);
+    await cargarDocumentosEnAsistente(page);
     await page.screenshot({ path: testInfo.outputPath('hu-014-ca7-resumen.png'), fullPage: true });
     await page.getByTestId('btn-confirmar-poliza').click();
 
