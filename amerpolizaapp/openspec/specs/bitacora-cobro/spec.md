@@ -60,3 +60,8 @@ consulta que alimenta la bandeja "Requiere tu atención".
 
 - **WHEN** la fecha de próximo contacto de la última gestión es hoy y la póliza tiene saldo
 - **THEN** la póliza figura como cobro pendiente ("Pendiente hoy") y deja de figurar cuando se salda
+
+#### Scenario: Cobro pendiente en la bandeja del tablero
+
+- **WHEN** un perfil con `cobros.ver` abre el tablero y una póliza de su cartera tiene un cobro pendiente
+- **THEN** la bandeja "Requiere tu atención" muestra una fila "Cobro" en ámbar con el saldo, después de vencidas y por vencer, y "Recordar" abre la bitácora de cobro de la póliza; un perfil sin `cobros.ver` no recibe filas de cobro

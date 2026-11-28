@@ -234,12 +234,39 @@ describe('HU-022 · bandeja "Requiere tu atención"', () => {
     expect(api.destinoDeAccion(elemento())).toBe('/polizas/7/renovar');
     expect(api.destinoDeAccion(elemento({ accion: 'contactar' }))).toBe('/clientes/3');
     expect(api.destinoDeAccion(elemento({ accion: 'gestionar' }))).toBe('/polizas/7');
-    expect(api.destinoDeAccion(elemento({ accion: 'recordar' }))).toBe('/polizas/7');
+    expect(api.destinoDeAccion(elemento({ accion: 'recordar' }))).toBe('/polizas/7?tab=cobros');
 
     vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()]));
     montar();
     await userEvent.click(await screen.findByRole('button', { name: 'Renovar' }));
     expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/7/renovar');
+  });
+
+  it('HU-029 CA-5 la fila de cobro en ámbar con su saldo y "Recordar" abre la bitácora de cobro', async () => {
+    const cobro = elemento({
+      poliza_id: 12,
+      numero: 'HOG-0091-22',
+      cliente: 'Marta Lucía Pineda',
+      tipo: 'cobro',
+      etiqueta_tipo: 'Cobro',
+      color: 'amb',
+      detalle: 'HOG-0091-22 · Hogar · saldo $ 1.000.000',
+      accion: 'recordar',
+      etiqueta_accion: 'Recordar',
+    });
+    vi.mocked(api.obtenerAtencion).mockResolvedValue(
+      bandeja([elemento(), cobro], { por_tipo: { vencida: 1, por_vencer: 0, renovacion: 0, cobro: 1 } }),
+    );
+    montar();
+
+    const filas = await screen.findAllByTestId('atencion-fila');
+    expect(filas[1]).toHaveAttribute('data-tipo', 'cobro');
+    expect(filas[1]).toHaveTextContent('Marta Lucía Pineda');
+    expect(filas[1]).toHaveTextContent('saldo $ 1.000.000');
+    expect(within(filas[1]).getByTestId('atencion-tipo')).toHaveTextContent('Cobro');
+    expect(within(filas[1]).getByTestId('atencion-tipo')).toHaveClass('amb');
+    await userEvent.click(within(filas[1]).getByRole('button', { name: 'Recordar' }));
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/12?tab=cobros');
   });
 
   it('CA-4 sin pendientes muestra "No tienes pendientes por ahora"', async () => {

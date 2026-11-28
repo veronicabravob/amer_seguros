@@ -103,7 +103,7 @@ def con_cobro_pendiente(polizas: QuerySet, dia: date | None = None) -> QuerySet:
     """Pólizas de `polizas` con saldo cuyo próximo contacto (de la última gestión) es hoy o antes.
 
     Punto de conexión de la bandeja "Requiere tu atención" (HU-022): en E7,
-    `apps.tablero.services.cobros_pendientes(polizas)` debe devolver
+    `apps.tablero.services.cobros_pendientes(polizas)` devuelve
     `cobros.con_cobro_pendiente(polizas, hoy())`.
     """
     dia = dia or services.hoy()

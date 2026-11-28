@@ -1,10 +1,16 @@
 """HU-022 — bandeja "Requiere tu atención", con `HOY` = 2026-06-15."""
 
+from datetime import timedelta
+from decimal import Decimal
+
 import pytest
 
+from apps.polizas import cobros
 from apps.polizas.models import Poliza
 from apps.tablero import services
 from apps.usuarios.models import Usuario
+
+from .conftest import HOY
 
 pytestmark = pytest.mark.usefixtures("hoy_fijo")
 
@@ -178,10 +184,101 @@ def test_hu022_rn3_una_poliza_renovada_sale_de_la_bandeja(admin, crear_poliza):
     assert numeros(services.atencion(admin)) == []
 
 
-def test_hu022_puntos_de_extension_devuelven_vacio(crear_poliza):
+def test_hu022_punto_de_extension_de_renovaciones_devuelve_vacio(crear_poliza):
     crear_poliza(fin=10)
     assert not services.renovaciones_en_curso(Poliza.objects.all()).exists()
-    assert not services.cobros_pendientes(Poliza.objects.all()).exists()
+
+
+# --- filas de cobro (HU-029 CA-5) -----------------------------------------------------------
+
+
+@pytest.fixture
+def cobrador(crear_usuario):
+    return crear_usuario(
+        correo="julian.castro@amerseguros.com", nombre="Julián Castro", rol=Usuario.Rol.COBROS
+    )
+
+
+def gestionar(cobrador, poliza, proximo):
+    datos = {
+        "canal": "whatsapp",
+        "resultado": "volver_a_llamar",
+        "observacion": "Habló con el tomador",
+        "proximo_contacto": proximo,
+    }
+    return cobros.registrar_gestion(cobrador, poliza.pk, datos)
+
+
+def test_hu029_ca5_cobros_pendientes_conecta_la_bitacora_de_cobro(cobrador, crear_poliza):
+    hoy_toca = crear_poliza(numero="COB-HOY", fin=200)
+    despues = crear_poliza(numero="COB-LUEGO", fin=200)
+    crear_poliza(numero="SIN-GESTION", fin=200)
+    gestionar(cobrador, hoy_toca, HOY)
+    gestionar(cobrador, despues, HOY + timedelta(days=3))
+    assert list(services.cobros_pendientes(Poliza.objects.all())) == [hoy_toca]
+
+
+def test_hu029_ca5_la_bandeja_muestra_la_fila_de_cobro_con_recordar(admin, cobrador, crear_poliza):
+    poliza = crear_poliza(numero="COB-1", fin=200)
+    gestionar(cobrador, poliza, HOY)
+    cobros.registrar_pago(cobrador, poliza.pk, {"valor": Decimal("190000"), "fecha": HOY})
+
+    datos = services.atencion(admin)
+    assert datos["por_tipo"]["cobro"] == 1
+    assert datos["total"] == 1
+    fila = datos["elementos"][0]
+    assert fila["tipo"] == "cobro"
+    assert fila["etiqueta_tipo"] == "Cobro"
+    assert fila["color"] == "amb"
+    assert fila["accion"] == "recordar"
+    assert fila["etiqueta_accion"] == "Recordar"
+    assert fila["detalle"].startswith("COB-1 · ")
+    assert fila["detalle"].endswith("saldo $ 1.000.000")
+
+
+def test_hu029_ca5_cobros_despues_de_vencidas_y_por_vencer(
+    admin, cobrador, crear_poliza, monkeypatch
+):
+    crear_poliza(numero="VEN", inicio=-400, fin=-5)
+    crear_poliza(numero="PV", inicio=-300, fin=8)
+    tarde = crear_poliza(numero="COB-B", fin=200)
+    temprano = crear_poliza(numero="COB-A", fin=250)
+    gestionar(cobrador, temprano, HOY)
+    gestionar(cobrador, tarde, HOY + timedelta(days=1))
+    assert numeros(services.atencion(admin)) == ["VEN", "PV", "COB-A"]
+
+    # Al día siguiente también toca la otra: se ordenan por próximo contacto, no por vigencia.
+    monkeypatch.setattr(services, "hoy", lambda: HOY + timedelta(days=1))
+    assert numeros(services.atencion(admin))[-2:] == ["COB-A", "COB-B"]
+
+
+@pytest.mark.parametrize(
+    ("rol", "ve_cobro"),
+    [
+        (Usuario.Rol.ADMINISTRADOR, True),
+        (Usuario.Rol.COBROS, True),
+        (Usuario.Rol.RECEPCION, False),
+    ],
+)
+def test_hu029_ca4_las_filas_de_cobro_solo_con_cobros_ver(
+    crear_usuario, cobrador, crear_poliza, rol, ve_cobro
+):
+    usuario = crear_usuario(correo=f"{rol}@amerseguros.com", rol=rol)
+    poliza = crear_poliza(numero="COB-1", fin=200)
+    gestionar(cobrador, poliza, HOY)
+    datos = services.atencion(usuario)
+    assert (datos["por_tipo"]["cobro"] == 1) is ve_cobro
+    assert ("COB-1" in numeros(datos)) is ve_cobro
+
+
+def test_hu029_ca5_el_asesor_ve_los_cobros_de_su_cartera(
+    asesor, sede, admin, cobrador, crear_poliza
+):
+    suya = crear_poliza(numero="COB-CARLOS", fin=200, asesor=asesor, sede=sede)
+    ajena = crear_poliza(numero="COB-LAURA", fin=200, asesor=admin, sede=sede)
+    gestionar(cobrador, suya, HOY)
+    gestionar(cobrador, ajena, HOY)
+    assert numeros(services.atencion(asesor)) == ["COB-CARLOS"]
 
 
 # --- alcance (CA-5) -------------------------------------------------------------------------

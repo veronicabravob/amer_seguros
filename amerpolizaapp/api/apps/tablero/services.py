@@ -19,8 +19,8 @@ from django.db.models import Count, DecimalField, Exists, OuterRef, Q, QuerySet,
 from django.db.models.functions import Coalesce, TruncMonth
 
 from apps.core.busqueda import normalizar
+from apps.polizas import cobros, vigencia
 from apps.polizas import services as polizas_services
-from apps.polizas import vigencia
 from apps.polizas.models import Poliza
 from apps.usuarios.permisos import Alcance, alcance, puede
 
@@ -219,8 +219,20 @@ def _detalle(poliza: Poliza, calculo) -> str:
     return f"{poliza.numero} · {poliza.ramo.ramo_principal} · {etiqueta[0].lower()}{etiqueta[1:]}"
 
 
+def _detalle_cobro(poliza: Poliza) -> str:
+    """ "AUT-4451-08 · Autos · saldo $ 1.190.000" (HU-029 CA-5): lo que falta por cobrar."""
+    saldo = max(CERO, poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO))
+    pesos_saldo = "$ " + f"{saldo:,.0f}".replace(",", ".")
+    return f"{poliza.numero} · {poliza.ramo.ramo_principal} · saldo {pesos_saldo}"
+
+
 def _accion(usuario, poliza: Poliza, tipo: str) -> str:
-    """CA-3: "Renovar" si la póliza es renovable y el usuario puede editarla (HU-020)."""
+    """CA-3: "Renovar" si la póliza es renovable y el usuario puede editarla (HU-020).
+
+    Las filas de cobro (HU-029 CA-5) siempre llevan "Recordar": abren la bitácora de cobro.
+    """
+    if tipo == COBRO:
+        return "recordar"
     if poliza.renovable and polizas_services.puede_editar(usuario, poliza):
         return "renovar"
     return "gestionar" if tipo == VENCIDA else "contactar"
@@ -239,7 +251,7 @@ def _elemento(usuario, poliza: Poliza, tipo: str, dia: date) -> dict:
         "etiqueta_tipo": ETIQUETAS[tipo],
         "color": COLORES[tipo],
         "dias_restantes": calculo.dias_restantes,
-        "detalle": _detalle(poliza, calculo),
+        "detalle": _detalle_cobro(poliza) if tipo == COBRO else _detalle(poliza, calculo),
         "accion": accion,
         "etiqueta_accion": ACCIONES[accion],
     }
@@ -256,8 +268,8 @@ def renovaciones_en_curso(polizas: QuerySet) -> QuerySet:
 
 
 def cobros_pendientes(polizas: QuerySet) -> QuerySet:
-    """Punto de extensión (HU-029): cuotas vencidas o por vencer de la bitácora de cobro."""
-    return polizas.none()
+    """HU-029 CA-5: pólizas con saldo cuyo próximo contacto de cobro ya llegó (hoy o antes)."""
+    return cobros.con_cobro_pendiente(polizas, hoy())
 
 
 def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
@@ -269,15 +281,23 @@ def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
         VENCIDA: base.filter(fecha_fin__lt=dia),
         POR_VENCER: base.filter(fecha_fin__gte=dia, fecha_fin__lte=limite_por_vencer),
         RENOVACION: renovaciones_en_curso(base),
+        # HU-029 CA-4: las filas de cobro sólo para quien ve la bitácora de cobro.
         COBRO: cobros_pendientes(base),
     }
+    if not puede(usuario, "cobros.ver"):
+        grupos[COBRO] = grupos[COBRO].none()
+    orden = {COBRO: ("proximo_cobro", "fecha_fin", "id")}
     por_tipo = {tipo: grupos[tipo].count() for tipo in TIPOS}
     elementos = []
     for tipo in TIPOS:
         faltan = limite - len(elementos)
         if faltan <= 0:
             break
-        polizas = grupos[tipo].select_related("cliente", "ramo").order_by("fecha_fin", "id")
+        polizas = (
+            grupos[tipo]
+            .select_related("cliente", "ramo")
+            .order_by(*orden.get(tipo, ("fecha_fin", "id")))
+        )
         elementos += [_elemento(usuario, p, tipo, dia) for p in polizas[:faltan]]
     return {
         "total": sum(por_tipo.values()),

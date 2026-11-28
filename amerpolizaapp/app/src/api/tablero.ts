@@ -73,10 +73,14 @@ export function rutaRenovacion(polizaId: number): string {
   return `/polizas/${polizaId}/renovar`;
 }
 
-/** Pantalla que resuelve cada fila: renovar, la ficha del cliente o la póliza. */
+/**
+ * Pantalla que resuelve cada fila: renovar, la ficha del cliente, la póliza o, para un cobro
+ * pendiente (HU-029 CA-5), la bitácora de cobro de la póliza.
+ */
 export function destinoDeAccion(e: Pick<ElementoAtencion, 'accion' | 'poliza_id' | 'cliente_id'>): string {
   if (e.accion === 'renovar') return rutaRenovacion(e.poliza_id);
   if (e.accion === 'contactar') return `/clientes/${e.cliente_id}`;
+  if (e.accion === 'recordar') return `/polizas/${e.poliza_id}?tab=cobros`;
   return `/polizas/${e.poliza_id}`;
 }
 

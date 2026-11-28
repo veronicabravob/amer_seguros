@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { haceCuanto } from '../../api/clientes';
 import {
   actividadDePoliza,
@@ -40,6 +40,7 @@ function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
 
 const dinero = (valor: string) => pesos(valor);
 
+const PESTANAS = ['resumen', 'tomador', 'anexos', 'archivos', 'cobros', 'bitacora', 'siniestros', 'actividad'];
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -47,8 +48,14 @@ export default function PolizaDetailPage() {
   const { id } = useParams<{ id: string }>();
   const polizaId = Number(id);
   const valido = Number.isInteger(polizaId) && polizaId > 0;
-  const [tab, setTab] = useState('resumen');
   const puede = usePuede();
+  // `?tab=cobros` abre una pestaña concreta (p. ej. "Recordar" de la bandeja, HU-029 CA-5).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const pedida = params.get('tab');
+    if (pedida === null || !PESTANAS.includes(pedida)) return 'resumen';
+    return pedida === 'cobros' && !puede('cobros.ver') ? 'resumen' : pedida;
+  });
 
   const { datos: d, error, cargando, recargar } = useConsulta(
     (signal) => obtenerPoliza(polizaId, signal),

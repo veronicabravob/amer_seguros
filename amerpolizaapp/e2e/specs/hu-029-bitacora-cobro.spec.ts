@@ -10,7 +10,33 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { entrarComo, llamarApi } from '../apoyo/catalogos';
+import { sufijo } from '../apoyo/clientes';
 import { abrirPestana, emitirPolizaPropia, masDias, pesos, valor } from '../apoyo/expediente';
+import { numeroUnico } from '../apoyo/polizas';
+import { enLaBaseDePruebas, PASSWORD } from '../apoyo/sesion';
+import { crearAsesorEnBase, entrarCon, polizaDe } from '../apoyo/tablero';
+
+type Atencion = {
+  por_tipo: Record<string, number>;
+  elementos: { poliza_id: number; tipo: string; accion: string }[];
+};
+
+/** Una cuenta de Recepción activa (sin `cobros.ver`) en la base E2E. */
+function crearRecepcionEnBase(): string {
+  const correo = `recepcion.${sufijo()}@amerseguros.com`.toLowerCase();
+  enLaBaseDePruebas(
+    [
+      'from apps.sedes.models import Sede',
+      'from apps.usuarios.models import Usuario',
+      `Usuario.objects.create_user(correo="${correo}", password="${PASSWORD}",`,
+      '    nombre="Recepción E2E", rol=Usuario.Rol.RECEPCION,',
+      '    sede=Sede.objects.get(nombre="Duitama"), estado=Usuario.Estado.ACTIVO)',
+      'print("ok")',
+    ].join('
+'),
+  );
+  return correo;
+}
 
 type Bitacora = { saldo: string; total_pagar: string; estado: string; pendiente: boolean };
 
@@ -161,5 +187,48 @@ test.describe('Requirement · Próximo contacto en la bandeja', () => {
     await abrirBitacora(page, poliza.id);
     await expect(page.getByTestId('cobro-estado')).toHaveText('Pagada');
     await expect(page.getByTestId('cobro-pendiente')).toHaveCount(0);
+  });
+
+  test('@regresion CA-5 · cobro pendiente en la bandeja del tablero', async ({ page }, testInfo) => {
+    // Un asesor nuevo con una sola póliza vigente (sin vencidas ni por vencer): su bandeja sólo
+    // puede traer la fila de cobro.
+    const asesor = crearAsesorEnBase();
+    const numero = numeroUnico('COB');
+    const id = polizaDe(asesor, { numero, inicio: -30, fin: 335 });
+
+    await entrarComo(page, 'cobros');
+    const gestion = await llamarApi(page, 'POST', `/polizas/${id}/cobros`, {
+      canal: 'llamada',
+      resultado: 'volver_a_llamar',
+      observacion: 'Pide que lo llamen hoy',
+      proximo_contacto: masDias(0),
+    });
+    expect(gestion.estado).toBe(201);
+
+    await page.context().clearCookies();
+    await entrarCon(page, asesor);
+    const filas = page.getByTestId('atencion-fila');
+    await expect(filas).toHaveCount(1);
+    const fila = filas.first();
+    await expect(fila).toHaveAttribute('data-tipo', 'cobro');
+    await expect(fila).toContainText(numero);
+    await expect(fila).toContainText('saldo $ 1.190.000');
+    await expect(fila.getByTestId('atencion-tipo')).toHaveText('Cobro');
+    await expect(fila.getByTestId('atencion-tipo')).toHaveClass(/amb/);
+    await page.screenshot({ path: testInfo.outputPath('hu-029-ca5-bandeja.png'), fullPage: true });
+
+    // "Recordar" abre la bitácora de cobro de la póliza.
+    await fila.getByTestId('atencion-accion').filter({ hasText: 'Recordar' }).click();
+    await expect(page).toHaveURL(new RegExp(`/polizas/${id}\\?tab=cobros$`));
+    await expect(page.getByTestId('tab-cobros')).toHaveClass(/on/);
+    await expect(page.getByTestId('cobro-pendiente')).toHaveText('Pendiente hoy');
+
+    // HU-029 CA-4: sin `cobros.ver` (Recepción) la bandeja no trae filas de cobro.
+    await page.context().clearCookies();
+    await entrarCon(page, crearRecepcionEnBase());
+    const { cuerpo } = await llamarApi<Atencion>(page, 'GET', '/dashboard/atencion');
+    expect(cuerpo.por_tipo.cobro).toBe(0);
+    expect(cuerpo.elementos.some((e) => e.tipo === 'cobro')).toBe(false);
+    await expect(page.locator('[data-testid="atencion-fila"][data-tipo="cobro"]')).toHaveCount(0);
   });
 });

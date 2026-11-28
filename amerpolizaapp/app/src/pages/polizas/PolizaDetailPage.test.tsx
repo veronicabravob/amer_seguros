@@ -10,6 +10,9 @@ import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PolizaDetailPage from './PolizaDetailPage';
 
+// HU-029: la bitácora de cobro tiene sus propias pruebas (CobrosTab.test).
+vi.mock('./expediente/CobrosTab', () => ({ default: () => <div data-testid="cobros" /> }));
+
 // HU-018: la tarjeta de comisión del vendedor tiene sus propias pruebas.
 vi.mock('./ComisionVendedorCard', () => ({ default: () => <div data-testid="comision-vendedor" /> }));
 
@@ -276,6 +279,26 @@ describe('HU-013 · detalle de la póliza', () => {
     montar('/polizas/7', 'Asesor comercial');
     await screen.findByTestId('poliza-numero');
     expect(screen.getByTestId('tab-cobros')).toHaveTextContent('Bitácora de cobro');
+  });
+
+  it('HU-029 CA-5 · `?tab=cobros` (el "Recordar" de la bandeja) abre la bitácora de cobro', async () => {
+    montar('/polizas/7?tab=cobros', 'Cobros');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-cobros')).toHaveClass('on');
+    expect(screen.getByTestId('cobros')).toBeInTheDocument();
+  });
+
+  it('HU-029 CA-4 · sin `cobros.ver` `?tab=cobros` abre el resumen', async () => {
+    montar('/polizas/7?tab=cobros', 'Recepción');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-resumen')).toHaveClass('on');
+    expect(screen.queryByTestId('cobros')).not.toBeInTheDocument();
+  });
+
+  it('una pestaña desconocida en la URL abre el resumen', async () => {
+    montar('/polizas/7?tab=otra');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.getByTestId('tab-resumen')).toHaveClass('on');
   });
 
   it('CA-5 · actividad vacía y con error', async () => {
