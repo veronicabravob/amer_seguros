@@ -162,10 +162,8 @@ test.describe('Requirement · Bloqueo temporal por intentos fallidos', () => {
   });
 
   /**
-   * Falla 4 veces (401) y una quinta, que según la spec ya responde 429.
-   *
-   * NOTA: el backend de esta rama todavía devuelve 401 en el quinto fallo y 429 desde el
-   * sexto; el `toBe(429)` del quinto intento falla hasta integrar la corrección del API.
+   * Falla 4 veces (401) y una quinta, que según la spec ya responde 429
+   * (corrección `hu-001-correcciones-seguridad`, RN-2).
    */
   async function fallarCincoVeces(page: import('@playwright/test').Page) {
     for (let intento = 1; intento <= 4; intento += 1) {

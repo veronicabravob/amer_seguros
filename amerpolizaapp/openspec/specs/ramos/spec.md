@@ -10,7 +10,7 @@ cálculo de la póliza.
 
 ### Requirement: Registro de ramo con subramo
 
-El sistema DEBE permitir a un usuario con rol Administrador registrar un ramo eligiendo un ramo
+El sistema DEBE (MUST) permitir a un usuario con rol Administrador registrar un ramo eligiendo un ramo
 principal de la lista de líneas de negocio (Autos/Vehículos, Cumplimiento, Responsabilidad Civil,
 Vida, Salud, Transporte, Todo Riesgo, Manejo) y escribiendo un subramo. El ramo nuevo DEBE quedar
 activo y aparecer en el listado con su fecha de creación. Un ramo principal fuera de esa lista DEBE
@@ -29,7 +29,7 @@ rechazarse.
 
 ### Requirement: Comisión por aseguradora
 
-Un ramo DEBE poder asociar varias aseguradoras, cada una con su porcentaje de comisión (decimal con
+Un ramo DEBE (MUST) poder asociar varias aseguradoras, cada una con su porcentaje de comisión (decimal con
 dos decimales entre 0 y 100) y sus gastos de expedición por defecto. La primera aseguradora de la
 lista DEBE mostrarse como principal en el listado, acompañada del indicador "+N" con el número de
 aseguradoras adicionales. Una misma aseguradora NO DEBE aparecer dos veces en el mismo ramo, y
@@ -54,7 +54,7 @@ disponible para el cálculo de la póliza.
 
 ### Requirement: Unicidad de la combinación
 
-NO DEBEN existir dos ramos con el mismo ramo principal y el mismo subramo, sin distinguir
+NO DEBEN (MUST NOT) existir dos ramos con el mismo ramo principal y el mismo subramo, sin distinguir
 mayúsculas ni espacios sobrantes.
 
 #### Scenario: Ramo principal + subramo repetido
@@ -65,7 +65,7 @@ mayúsculas ni espacios sobrantes.
 
 ### Requirement: IVA sobre gastos de expedición
 
-El ramo DEBE guardar la marca "Calcular IVA a gastos de expedición" y la marca "Mostrar en mapa de
+El ramo DEBE (MUST) guardar la marca "Calcular IVA a gastos de expedición" y la marca "Mostrar en mapa de
 oportunidad". La primera DEBE quedar disponible para que la liquidación de las pólizas nuevas del
 ramo incluya el IVA sobre los gastos (el cálculo se especifica en HU-015).
 
@@ -77,7 +77,7 @@ ramo incluya el IVA sobre los gastos (el cálculo se especifica en HU-015).
 
 ### Requirement: Búsqueda del listado
 
-El listado DEBE poder filtrarse por texto contenido en el subramo, en el ramo principal o en el
+El listado DEBE (MUST) poder filtrarse por texto contenido en el subramo, en el ramo principal o en el
 nombre de cualquiera de las aseguradoras asociadas, y DEBE separar los ramos activos de los
 inactivos.
 
@@ -88,7 +88,7 @@ inactivos.
 
 ### Requirement: Edición de un ramo
 
-El administrador DEBE poder modificar un ramo existente, incluida su lista de comisiones, con las
+El administrador DEBE (MUST) poder modificar un ramo existente, incluida su lista de comisiones, con las
 mismas validaciones del alta. La lista enviada reemplaza a la anterior.
 
 #### Scenario: Cambio del porcentaje de comisión
@@ -98,7 +98,7 @@ mismas validaciones del alta. La lista enviada reemplaza a la anterior.
 
 ### Requirement: Inactivación en lugar de borrado
 
-El sistema DEBE permitir activar e inactivar un ramo. NO DEBE permitir eliminar un ramo con pólizas
+El sistema DEBE (MUST) permitir activar e inactivar un ramo. NO DEBE permitir eliminar un ramo con pólizas
 asociadas; un ramo sin pólizas sí se puede eliminar.
 
 #### Scenario: Ramo con pólizas asociadas
@@ -118,7 +118,7 @@ asociadas; un ramo sin pólizas sí se puede eliminar.
 
 ### Requirement: Sólo el administrador modifica los ramos
 
-Consultar ramos DEBE requerir sesión. Crear, editar, cambiar el estado y eliminar DEBEN requerir el
+Consultar ramos DEBE (MUST) requerir sesión. Crear, editar, cambiar el estado y eliminar DEBEN requerir el
 rol Administrador.
 
 #### Scenario: Usuario sin rol administrador intenta crear un ramo

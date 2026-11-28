@@ -2,7 +2,7 @@
 
 ### Requirement: Ingreso con credenciales válidas
 
-El sistema DEBE permitir a un usuario en estado `Activo` iniciar sesión enviando su correo y su
+El sistema DEBE (MUST) permitir a un usuario en estado `Activo` iniciar sesión enviando su correo y su
 contraseña a `POST /api/auth/login`. En caso de éxito DEBE emitir un token de sesión en una cookie
 `HttpOnly` y devolver en el cuerpo los datos del usuario autenticado (nombre, correo, rol, sede y
 estado), y la interfaz DEBE llevarlo a `/dashboard` mostrando en la barra lateral el nombre y el
@@ -49,7 +49,7 @@ DEBE responder `422`.
 ### Requirement: Bloqueo temporal por intentos fallidos
 
 Cuando un correo acumula 5 intentos de ingreso fallidos dentro de una ventana de 15 minutos, el
-intento que completa los 5 fallos DEBE recibir ya la respuesta de bloqueo, y el sistema DEBE
+intento que completa los 5 fallos DEBE (MUST) recibir ya la respuesta de bloqueo, y el sistema DEBE
 bloquear nuevos intentos para ese correo durante 15 minutos contados desde ese 5.º fallo, incluso
 si la contraseña enviada es la correcta. Los intentos rechazados por el bloqueo NO DEBEN alargarlo.
 
@@ -101,7 +101,7 @@ contraseñas fallidas antes del bloqueo.
 
 ### Requirement: Protección de rutas y de endpoints
 
-Ninguna pantalla de la aplicación distinta de `/login` DEBE ser alcanzable sin una sesión válida:
+Ninguna pantalla de la aplicación distinta de `/login` DEBE (MUST) ser alcanzable sin una sesión válida:
 el sistema DEBE redirigir a `/login` y, tras un ingreso exitoso, llevar al usuario a la ruta que
 había pedido. Toda petición al API sin token válido —ausente, mal formado, caducado o invalidado—
 DEBE responder `401`, salvo `POST /api/auth/login` y `POST /api/auth/logout`.
@@ -149,7 +149,7 @@ la vigencia del token nunca termine antes que el plazo de inactividad.
 
 ### Requirement: Cierre de sesión
 
-El sistema DEBE permitir cerrar la sesión desde la interfaz mediante `POST /api/auth/logout`. El
+El sistema DEBE (MUST) permitir cerrar la sesión desde la interfaz mediante `POST /api/auth/logout`. El
 token usado DEBE quedar invalidado de inmediato, y volver atrás en el navegador NO DEBE mostrar
 datos de la agencia.
 
@@ -186,7 +186,7 @@ firma válida, aunque esté vencido, su sesión DEBE quedar revocada.
 
 ### Requirement: Protección contra peticiones de otros sitios (CSRF)
 
-Como la sesión viaja en una cookie que el navegador envía sola, el API DEBE rechazar las
+Como la sesión viaja en una cookie que el navegador envía sola, el API DEBE (MUST) rechazar las
 peticiones que un sitio ajeno podría disparar con ella. Toda petición a `/api/` con método
 distinto de `GET`, `HEAD` y `OPTIONS` que lleve la cookie de sesión, y siempre
 `POST /api/auth/login` (para impedir el *login CSRF*), DEBE traer el encabezado

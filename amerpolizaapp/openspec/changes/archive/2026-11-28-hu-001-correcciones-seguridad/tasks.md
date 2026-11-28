@@ -28,7 +28,7 @@
 
 ## 6. Fuera del alcance de `apps/usuarios` (pendiente)
 
-- [ ] 6.1 `config/api.py`: construir `NinjaAPI` con `docs_url`/`openapi_url` en `None` cuando `settings.API_DOCS_HABILITADOS` sea `False`
-- [ ] 6.2 `apps/core/tests/test_errores.py::test_entrada_invalida_desde_el_api_real`: enviar `X-AMER-Solicitud: 1`
-- [ ] 6.3 Frontend: enviar `X-AMER-Solicitud: 1` y dejar de leer `token` en la respuesta del login
-- [ ] 6.4 E2E de HU-001: el bloqueo se ve en el 5.º intento, no en el 6.º
+- [x] 6.1 `config/api.py`: construir `NinjaAPI` con `docs_url`/`openapi_url` en `None` cuando `settings.API_DOCS_HABILITADOS` sea `False`
+- [x] 6.2 `apps/core/tests/test_errores.py::test_entrada_invalida_desde_el_api_real`: enviar `X-AMER-Solicitud: 1`
+- [x] 6.3 Frontend: enviar `X-AMER-Solicitud: 1` y dejar de leer `token` en la respuesta del login
+- [x] 6.4 E2E de HU-001: el bloqueo se ve en el 5.º intento, no en el 6.º

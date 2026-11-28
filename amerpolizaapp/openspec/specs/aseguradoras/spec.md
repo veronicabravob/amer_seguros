@@ -9,7 +9,7 @@ de la póliza. Permite buscarlas, editarlas y activarlas o inactivarlas sin perd
 
 ### Requirement: Registro de una aseguradora
 
-El sistema DEBE permitir a un usuario con rol Administrador registrar una aseguradora con nombre y
+El sistema DEBE (MUST) permitir a un usuario con rol Administrador registrar una aseguradora con nombre y
 NIT, y opcionalmente email, teléfono, dirección, código de intermediario, cuenta bancaria, link de
 pago y los porcentajes de IVA, retención, retención de IVA y retención de ICA. La aseguradora
 recién creada DEBE quedar activa y DEBE aparecer en el listado con su conteo de ramos en cero.
@@ -36,7 +36,7 @@ DIAN.
 
 ### Requirement: Unicidad del NIT
 
-El sistema NO DEBE permitir dos aseguradoras con el mismo NIT, comparado ya normalizado (escribirlo
+El sistema NO DEBE (MUST NOT) permitir dos aseguradoras con el mismo NIT, comparado ya normalizado (escribirlo
 con o sin puntos no evita la duplicidad).
 
 #### Scenario: NIT ya registrado en la agencia
@@ -47,7 +47,7 @@ con o sin puntos no evita la duplicidad).
 
 ### Requirement: Campos obligatorios
 
-El nombre y el NIT DEBEN ser obligatorios. La interfaz NO DEBE enviar la petición mientras falte
+El nombre y el NIT DEBEN (MUST) ser obligatorios. La interfaz NO DEBE enviar la petición mientras falte
 alguno de los dos, y el API DEBE rechazarla igualmente si llega sin ellos.
 
 #### Scenario: Guardado sin nombre o sin NIT
@@ -58,7 +58,7 @@ alguno de los dos, y el API DEBE rechazarla igualmente si llega sin ellos.
 
 ### Requirement: Rango de los porcentajes
 
-Los porcentajes de IVA, retención, retención de IVA y retención de ICA DEBEN ser decimales con a lo
+Los porcentajes de IVA, retención, retención de IVA y retención de ICA DEBEN (MUST) ser decimales con a lo
 sumo dos decimales y DEBEN estar entre 0 y 100, ambos incluidos.
 
 #### Scenario: Porcentaje fuera de 0–100
@@ -69,7 +69,7 @@ sumo dos decimales y DEBEN estar entre 0 y 100, ambos incluidos.
 
 ### Requirement: Búsqueda en el listado
 
-El listado DEBE poder filtrarse por texto contenido en el nombre o en el NIT, sin distinguir
+El listado DEBE (MUST) poder filtrarse por texto contenido en el nombre o en el NIT, sin distinguir
 mayúsculas y aceptando el NIT con o sin puntos. Las aseguradoras DEBEN separarse en las pestañas
 "Activas" e "Inactivas", cada una con su conteo.
 
@@ -85,7 +85,7 @@ mayúsculas y aceptando el NIT con o sin puntos. Las aseguradoras DEBEN separars
 
 ### Requirement: Edición de una aseguradora
 
-El sistema DEBE permitir al administrador consultar y modificar los datos de una aseguradora
+El sistema DEBE (MUST) permitir al administrador consultar y modificar los datos de una aseguradora
 existente, aplicando las mismas validaciones que en el alta.
 
 #### Scenario: Edición de datos de contacto
@@ -95,7 +95,7 @@ existente, aplicando las mismas validaciones que en el alta.
 
 ### Requirement: Inactivación protegida
 
-El sistema DEBE permitir activar e inactivar una aseguradora, y NO DEBE permitir inactivar una que
+El sistema DEBE (MUST) permitir activar e inactivar una aseguradora, y NO DEBE permitir inactivar una que
 tenga pólizas vigentes. Una aseguradora inactiva NO DEBE ofrecerse en los selectores de creación de
 póliza (`GET /api/aseguradoras?activa=true`), pero DEBE seguir consultable.
 
@@ -113,7 +113,7 @@ póliza (`GET /api/aseguradoras?activa=true`), pero DEBE seguir consultable.
 
 ### Requirement: Sólo el administrador modifica el catálogo
 
-Consultar aseguradoras DEBE requerir sesión. Crear, editar y cambiar el estado DEBEN requerir el
+Consultar aseguradoras DEBE (MUST) requerir sesión. Crear, editar y cambiar el estado DEBEN requerir el
 rol Administrador.
 
 #### Scenario: Usuario sin rol administrador intenta crear
