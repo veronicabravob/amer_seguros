@@ -48,6 +48,10 @@ function App() {
               <Route path="nueva" element={<PolizaCreatePage />} />
             </Route>
             <Route path=":id" element={<PolizaDetailPage />} />
+            {/* HU-016: renovar exige poder editar (el backend lo verifica sobre esa póliza). */}
+            <Route element={<RutaConPermiso accion="polizas.editar" />}>
+              <Route path=":id/renovar" element={<PolizaCreatePage />} />
+            </Route>
           </Route>
 
           <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
