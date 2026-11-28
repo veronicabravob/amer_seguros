@@ -77,9 +77,11 @@ comisión sólo DEBE mostrarse a quien tiene `comisiones.ver`.
 ### Requirement: Emisión de la póliza
 
 Al confirmar en el paso 4, el sistema DEBE (MUST) crear la póliza en estado Vigente con la
-liquidación calculada, asignada al asesor elegido (el Asesor comercial sólo puede asignarse a sí
-mismo), registrar el evento y, si queda en vigor, convertir al Prospecto en Cliente. La póliza
-DEBE aparecer en el listado con la etiqueta NUEVA y el asistente DEBE navegar a `/polizas`.
+liquidación calculada, asignada al **vendedor activo** elegido (HU-017: el Administrador puede
+elegir cualquier vendedor activo; el Asesor comercial sólo el vendedor enlazado a su cuenta),
+registrar el evento y, si queda en vigor, convertir al Prospecto en Cliente. La cuenta dueña de la
+póliza es la enlazada al vendedor o, si no tiene, quien emite. La póliza DEBE aparecer en el
+listado con la etiqueta NUEVA y el asistente DEBE navegar a `/polizas`.
 
 #### Scenario: Confirmación en el paso 4
 
