@@ -70,8 +70,20 @@ class ArchivoOut(Schema):
     nombre: str
     tamano: int = Field(..., description="Bytes")
     tipo_contenido: str
+    tipo_documento: str | None = Field(
+        None, description="HU-032: poliza, tarjeta_propiedad, cedula u otro (vacío: sin tipo)"
+    )
+    tipo_documento_texto: str | None = None
     subido_por: str | None
     subido_en: datetime
+
+    @staticmethod
+    def resolve_tipo_documento(obj) -> str | None:
+        return obj.tipo_documento or None
+
+    @staticmethod
+    def resolve_tipo_documento_texto(obj) -> str | None:
+        return obj.get_tipo_documento_display() if obj.tipo_documento else None
 
     @staticmethod
     def resolve_subido_por(obj) -> str | None:

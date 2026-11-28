@@ -16,6 +16,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.catalogos.models import TipoDocumentoPoliza
 from apps.core.busqueda import normalizar
 from apps.core.models import ModeloAuditable
 
@@ -409,10 +410,20 @@ class ArchivoPoliza(ModeloAuditable):
 
     El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
     se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
+    `tipo_documento` (HU-032 D1) es opcional: vacío en los archivos anteriores.
     """
+
+    TipoDocumento = TipoDocumentoPoliza
 
     poliza = models.ForeignKey(
         Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="archivos"
+    )
+    tipo_documento = models.CharField(
+        "tipo de documento",
+        max_length=20,
+        choices=TipoDocumentoPoliza.choices,
+        blank=True,
+        default="",
     )
     archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
     nombre = models.CharField("nombre original", max_length=255)

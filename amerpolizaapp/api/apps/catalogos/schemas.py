@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from ninja import Schema
 from pydantic import Field
@@ -53,15 +54,24 @@ class EstadoAseguradoraIn(Schema):
 # --- ramos principales (HU-005 D13) -------------------------------------------------------
 
 
+DocumentoExigible = Literal["poliza", "tarjeta_propiedad", "cedula"]
+
+
 class RamoPrincipalIn(CatalogoIn):
     nombre: str = Field(..., max_length=120, examples=["Hogar"])
     admite_beneficiario_oneroso: bool = Field(
         False, description="Los ramos de esta línea piden beneficiario oneroso (HU-013 CA-4)"
     )
+    documentos_obligatorios: list[DocumentoExigible] = Field(
+        default_factory=list,
+        description="HU-032: documentos que se cargan al emitir una póliza de la línea",
+        examples=[["poliza", "tarjeta_propiedad", "cedula"]],
+    )
 
 
 class RamoPrincipalOut(CatalogoOut):
     admite_beneficiario_oneroso: bool
+    documentos_obligatorios: list[str]
     ramos: int = Field(0, description="Ramos que usan la línea (con alguno no se elimina)")
 
     @staticmethod

@@ -7,6 +7,29 @@ from typing import Annotated, Literal
 from ninja import Field, Schema
 
 EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
+DocumentoFiltro = Literal["pendientes"]
+
+
+class DocumentoOut(Schema):
+    """Un tipo de documento de la póliza (HU-032): `poliza`, `tarjeta_propiedad`, `cedula`."""
+
+    tipo: str
+    etiqueta: str
+
+
+class DocumentoRequeridoOut(DocumentoOut):
+    origen: Literal["cargar", "cliente", "poliza_anterior"] = Field(
+        ...,
+        description="Cómo se cumple: cargándolo, con la cédula de la ficha del cliente o con el "
+        "de la póliza anterior (renovación)",
+    )
+
+
+class DocumentosPolizaOut(Schema):
+    exigidos: list[DocumentoOut] = Field(..., description="Los que exige la línea del ramo")
+    pendientes: list[DocumentoOut] = Field(..., description="Los que le faltan a la póliza")
+
+
 EstadoVigencia = Literal["Vigente", "Por vencer", "Vencida", "Cancelada", "Renovada"]
 
 
@@ -35,6 +58,9 @@ class PolizaFilaOut(Schema):
     nueva: bool
     renovacion: bool
     asesor: str | None
+    documentos_pendientes: list[DocumentoOut] = Field(
+        default_factory=list, description="HU-032: documentos obligatorios que le faltan"
+    )
 
 
 class ConteosOut(Schema):
@@ -159,6 +185,7 @@ class PolizaDetalleOut(PolizaFilaOut):
     )
     poliza_origen: "PolizaRefOut | None" = None
     renovaciones: list["PolizaRefOut"] = []
+    documentos: DocumentosPolizaOut = Field(..., description="HU-032 D6")
 
 
 class RenovacionDisponibleOut(Schema):

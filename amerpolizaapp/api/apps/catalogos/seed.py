@@ -73,6 +73,9 @@ LINEAS = [
     (Linea.MANEJO, False),
 ]
 
+# HU-032 D2: documentos obligatorios de la demostración (los mismos que deja la migración 0008).
+DOCUMENTOS_POR_LINEA = {Linea.AUTOS: ["poliza", "tarjeta_propiedad", "cedula"]}
+
 P = Linea
 AXA, BERKLEY, HDI, PREVISORA = "860.002.184-6", "900.814.916-1", "860.004.875-6", "860.002.400-2"
 
@@ -131,7 +134,12 @@ def sembrar_lineas(stdout=None) -> dict[str, RamoPrincipal]:
     for nombre, oneroso in LINEAS:
         elemento, creada = RamoPrincipal.objects.update_or_create(
             nombre_normalizado=normalizar(nombre),
-            defaults={"nombre": nombre, "admite_beneficiario_oneroso": oneroso, "activo": True},
+            defaults={
+                "nombre": nombre,
+                "admite_beneficiario_oneroso": oneroso,
+                "documentos_obligatorios": DOCUMENTOS_POR_LINEA.get(nombre, []),
+                "activo": True,
+            },
         )
         lineas[elemento.nombre_normalizado] = elemento
         creadas += int(creada)

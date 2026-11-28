@@ -12,7 +12,7 @@ from ninja import Field, Router, Schema
 from apps.clientes.schemas import EstadoCliente, TipoCliente
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
-from apps.polizas.schemas import EstadoFiltro
+from apps.polizas.schemas import DocumentoFiltro, EstadoFiltro
 
 from . import services
 
@@ -36,6 +36,7 @@ class FiltrosPolizasIn(Schema):
     estado: EstadoFiltro | None = None
     aseguradora: int | None = None
     ramo: int | None = None
+    documentos: DocumentoFiltro | None = Field(None, description="HU-032: `pendientes`")
 
 
 class FiltrosClientesIn(Schema):

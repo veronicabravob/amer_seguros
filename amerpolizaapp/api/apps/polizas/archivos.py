@@ -9,8 +9,11 @@ comparte con los archivos del cliente (HU-031).
 - `para_descargar(usuario, archivo_id)`: el archivo original, sólo si el usuario ve la póliza y
   el archivo no está eliminado (CA-4, D5).
 - `eliminar(usuario, archivo_id)`: eliminación lógica con permiso de edición (CA-5, RN-3, D6).
+
+HU-032 D1: la carga admite un tipo de documento opcional de la lista fija (`TipoDocumento`).
 """
 
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 
@@ -34,6 +37,17 @@ from apps.core.services import guardar, registrar_evento
 from . import services
 from .models import ArchivoPoliza
 
+TIPOS = ArchivoPoliza.TipoDocumento
+MENSAJE_TIPO_DOCUMENTO = "Elige un tipo de documento de la lista"
+
+
+def _tipo_documento(valor: str | None) -> str:
+    """HU-032 D1: vacío o uno de la lista fija; si no, 422 en `tipo_documento`."""
+    valor = (valor or "").strip()
+    if valor and valor not in TIPOS.values:
+        raise ValidationError({"tipo_documento": MENSAJE_TIPO_DOCUMENTO})
+    return valor
+
 
 def visibles(poliza):
     """Archivos no eliminados de la póliza (RN-3), del más reciente al más antiguo."""
@@ -45,20 +59,30 @@ def listar(usuario, poliza_id: int):
     return list(visibles(poliza).select_related("creado_por"))
 
 
-@transaction.atomic
-def subir(usuario, poliza_id: int, archivo: UploadedFile | None, request=None) -> ArchivoPoliza:
-    """`POST /api/polizas/{id}/archivos` (CA-1): 403 sin edición, 422 formato o tamaño."""
+@adjuntos.atomico()
+def subir(
+    usuario,
+    poliza_id: int,
+    archivo: UploadedFile | None,
+    request=None,
+    tipo_documento: str | None = None,
+) -> ArchivoPoliza:
+    """`POST /api/polizas/{id}/archivos` (CA-1): 403 sin edición, 422 formato, tamaño o tipo."""
     poliza = services.obtener_poliza(usuario, poliza_id)
     services.exigir_edicion(usuario, poliza, request)
-    registro = adjuntos.preparar(ArchivoPoliza(poliza=poliza), archivo)
+    tipo = _tipo_documento(tipo_documento)
+    registro = adjuntos.preparar(ArchivoPoliza(poliza=poliza, tipo_documento=tipo), archivo)
     nombre = registro.nombre
     guardar(registro, usuario)
+    datos = {"tipo": "archivo", "archivo_id": registro.pk, "nombre": nombre}
+    if tipo:
+        datos["tipo_documento"] = tipo
     registrar_evento(
         usuario,
         Bitacora.Accion.CREAR,
         poliza,
         resumen=f"Cargó el archivo {nombre}",
-        datos={"tipo": "archivo", "archivo_id": registro.pk, "nombre": nombre},
+        datos=datos,
     )
     return registro
 
