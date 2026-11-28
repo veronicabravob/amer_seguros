@@ -80,7 +80,9 @@ test.describe('Requirement · Alcance del perfil Administrador', () => {
     expect(lista).toContain('configuracion.ver');
     expect(lista).toContain('comisiones.ver');
     expect(lista).toContain('usuarios.gestionar');
-    expect(lista).toHaveLength(21);
+    // HU-017 sumó `vendedores.ver` y `vendedores.gestionar` (sólo Administrador).
+    expect(lista).toContain('vendedores.gestionar');
+    expect(lista).toHaveLength(23);
     await expect(menu(page).getByRole('link')).toHaveText([
       'Inicio',
       'Clientes',
