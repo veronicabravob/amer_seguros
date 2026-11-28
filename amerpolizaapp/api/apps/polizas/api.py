@@ -14,7 +14,6 @@ from apps.core.schemas import ErrorOut
 
 from . import emision, services
 from .schemas import (
-    AsesorOut,
     BorradorIn,
     BorradorOut,
     ConteosOut,
@@ -25,6 +24,7 @@ from .schemas import (
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
+    VendedorAsignableOut,
 )
 
 router = Router(tags=["polizas"])
@@ -71,7 +71,7 @@ def crear(request, data: PolizaIn):
     """Crea la póliza en estado Vigente con su liquidación (HU-014 D3).
 
     Obligatorios por tipo y vigencia → 422; número repetido en la aseguradora → 409
-    `numero_duplicado`; el Asesor que asigna a otro asesor → 403.
+    `numero_duplicado`; vendedor inactivo o ajeno al Asesor → 422 en `vendedor_id`.
     """
     poliza = emision.crear_poliza(request.auth, data.dict(), request)
     return Status(201, services.detalle(request.auth, poliza.pk))
@@ -93,14 +93,14 @@ def validar_numero(request, filtros: Query[ValidarNumeroIn]):
 
 
 @router.get(
-    "/asesores",
-    response={200: list[AsesorOut], **ERRORES_LECTURA},
+    "/vendedores",
+    response={200: list[VendedorAsignableOut], **ERRORES_LECTURA},
     summary="Vendedores que el usuario puede asignar",
 )
 @requiere_permiso("polizas.crear")
-def asesores(request):
-    """El Administrador ve todos los vendedores activos; el Asesor, sólo a sí mismo (D1)."""
-    return list(emision.asesores_asignables(request.auth))
+def vendedores(request):
+    """El Administrador ve todos los vendedores activos; el Asesor, sólo el de su cuenta."""
+    return list(emision.vendedores_asignables(request.auth))
 
 
 @router.get(

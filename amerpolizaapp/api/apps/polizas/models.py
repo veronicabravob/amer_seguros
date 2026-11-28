@@ -165,6 +165,16 @@ class Poliza(ModeloAuditable):
         blank=True,
         related_name="polizas_asignadas",
     )
+    # HU-017 D1: el vendedor (con su esquema de comisión). `asesor` sigue siendo la cuenta dueña
+    # que decide "sus pólizas" en HU-020. Nulo en pólizas heredadas (HU-018 CA-3).
+    vendedor = models.ForeignKey(
+        "comisiones.Vendedor",
+        verbose_name="vendedor",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="polizas",
+    )
     forma_pago = models.CharField(
         "forma de pago", max_length=12, choices=FormaPago.choices, default=FormaPago.CONTADO
     )

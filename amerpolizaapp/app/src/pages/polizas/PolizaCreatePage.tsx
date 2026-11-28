@@ -13,7 +13,7 @@ import {
   formularioVacio,
   guardarBorrador,
   hoyIso,
-  listarAsesores,
+  listarVendedoresAsignables,
   obtenerBorrador,
   porcentajeDe,
   soloDigitos,
@@ -84,7 +84,7 @@ export default function PolizaCreatePage() {
   // --- catálogos ------------------------------------------------------------------------------
   const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
   const ramos = useConsulta((signal) => listarRamos({ activo: true }, signal), []);
-  const asesores = useConsulta((signal) => listarAsesores(signal), []);
+  const vendedores = useConsulta((signal) => listarVendedoresAsignables(signal), []);
 
   // Ramos asociados a la aseguradora elegida (tienen comisión configurada).
   const ramosDeAseguradora = useMemo(
@@ -96,14 +96,14 @@ export default function PolizaCreatePage() {
   );
   const ramoElegido = (ramos.datos ?? []).find((r) => r.id === form.ramo_id) ?? null;
   const aseguradoraElegida = (aseguradoras.datos ?? []).find((a) => a.id === form.aseguradora_id) ?? null;
-  const asesorElegido = (asesores.datos ?? []).find((a) => a.id === form.asesor_id) ?? null;
+  const vendedorElegido = (vendedores.datos ?? []).find((a) => a.id === form.vendedor_id) ?? null;
 
-  // El asesor por defecto es quien emite (o el único que puede asignar).
+  // HU-017 D1: el vendedor por defecto es el primero que puede asignar (el Asesor, el suyo).
   useEffect(() => {
-    const lista = asesores.datos;
-    if (lista === null || lista.length === 0 || form.asesor_id !== null) return;
-    setForm((f) => ({ ...f, asesor_id: lista[0].id }));
-  }, [asesores.datos, form.asesor_id]);
+    const lista = vendedores.datos;
+    if (lista === null || lista.length === 0 || form.vendedor_id !== null) return;
+    setForm((f) => ({ ...f, vendedor_id: lista[0].id }));
+  }, [vendedores.datos, form.vendedor_id]);
 
   // --- borrador (CA-8) ------------------------------------------------------------------------
   useEffect(() => {
@@ -709,18 +709,19 @@ export default function PolizaCreatePage() {
               {step === 4 && (
                 <>
                   <h2 className="form-h">Vendedor y resumen</h2>
-                  <p className="form-hd">Asigna el asesor y revisa antes de guardar.</p>
+                  <p className="form-hd">Asigna el vendedor y revisa antes de guardar.</p>
                   <div className="fgrid" style={{ marginBottom: 22 }}>
-                    <Campo id="asesor" label="Asesor asignado" requerido error={errores.asesor_id} testError="asesor_id">
+                    <Campo id="vendedor" label="Vendedor asignado" requerido error={errores.vendedor_id} testError="vendedor_id">
                       <select
-                        id="asesor"
-                        className={`inp${errores.asesor_id ? ' err' : ''}`}
-                        value={form.asesor_id ?? ''}
-                        onChange={(e) => cambiar('asesor_id', e.target.value === '' ? null : Number(e.target.value))}
-                        disabled={(asesores.datos ?? []).length <= 1}
-                        data-testid="campo-asesor_id"
+                        id="vendedor"
+                        className={`inp${errores.vendedor_id ? ' err' : ''}`}
+                        value={form.vendedor_id ?? ''}
+                        onChange={(e) => cambiar('vendedor_id', e.target.value === '' ? null : Number(e.target.value))}
+                        disabled={(vendedores.datos ?? []).length <= 1}
+                        data-testid="campo-vendedor_id"
                       >
-                        {(asesores.datos ?? []).map((a) => (
+                        {(vendedores.datos ?? []).length === 0 && <option value="">Sin vendedor enlazado a tu cuenta</option>}
+                        {(vendedores.datos ?? []).map((a) => (
                           <option key={a.id} value={a.id}>{a.nombre}{a.sede ? ` · ${a.sede}` : ''}</option>
                         ))}
                       </select>
@@ -754,7 +755,7 @@ export default function PolizaCreatePage() {
                       </Fila>
                     )}
                     <Fila etiqueta="Total a pagar" dato="total">{pesos(liquidacion?.total_pagar)}</Fila>
-                    <Fila etiqueta="Asesor" dato="asesor">{asesorElegido?.nombre ?? ''}</Fila>
+                    <Fila etiqueta="Vendedor" dato="vendedor">{vendedorElegido?.nombre ?? ''}</Fila>
                   </div>
                 </>
               )}

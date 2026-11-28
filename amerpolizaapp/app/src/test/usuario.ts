@@ -33,6 +33,8 @@ export const ACCIONES_POR_ROL: Record<string, Accion[]> = {
     'parametros.gestionar',
     'usuarios.ver',
     'usuarios.gestionar',
+    'vendedores.ver',
+    'vendedores.gestionar',
   ],
   'Asesor comercial': [...LECTURA, 'clientes.crear', 'clientes.editar', 'polizas.crear', 'polizas.editar'],
   Cobros: [...LECTURA, 'cobros.ver', 'cobros.registrar'],
