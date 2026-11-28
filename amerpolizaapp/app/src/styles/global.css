@@ -343,3 +343,26 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .side-quien{min-width:0;flex:1}
 .side-nom{font-size:12.5px;font-weight:600;color:var(--side-hi)}
 .side-rol{font-size:11px;color:var(--side-txt2)}
+
+/* Archivos adjuntos (HU-028, HU-031): zona de carga y filas con icono por formato */
+.upz{display:flex;align-items:center;gap:14px;margin:16px 18px 4px;padding:16px 18px;border:1.5px dashed var(--line);border-radius:12px;background:var(--bg);transition:border-color .15s,background .15s}
+.upz.on{border-color:var(--brand);background:var(--brand-t)}
+.upz.busy{opacity:.7}
+.upz-ic{width:40px;height:40px;border-radius:11px;background:var(--brand-t);color:var(--brand);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.upz.on .upz-ic{background:var(--card)}
+.upz-txt{flex:1;min-width:0}
+.upz-tt{font-size:13px;font-weight:700;color:var(--ink)}
+.upz-link{border:0;background:none;padding:0;font:inherit;color:var(--brand);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.upz-acc{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.upz-err{margin:10px 18px 0}
+.fnm{display:flex;align-items:center;gap:11px;min-width:0}
+.fic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;letter-spacing:.3px;flex-shrink:0;background:var(--brand-t);color:var(--brand)}
+.fic.pdf{background:var(--red-t);color:var(--red)}
+.fic.img{background:var(--teal-t);color:var(--teal)}
+.fnm-t{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.fnm-s{font-size:11.5px;color:var(--mut);margin-top:2px}
+.ftag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.fempty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:34px 20px 38px;color:var(--mut);font-size:13px}
+.fempty .upz-ic{background:var(--bg);color:var(--mut)}
+.actbtn.del:hover{background:var(--red-t);color:var(--red);border-color:var(--red-t)}
+@media (max-width:720px){.upz{flex-wrap:wrap}.upz-acc{width:100%}.upz-acc .sel{flex:1}.fnm-t{max-width:180px}}
