@@ -140,14 +140,19 @@ def contar_por_estado(queryset: QuerySet) -> dict:
 
 def ciudades_registradas() -> list[str]:
     """Ciudades distintas de los clientes (una por ciudad normalizada), para el selector."""
+    # De las variantes de una misma ciudad ("Bogotá", "bogota") se muestra la menor por punto de
+    # código (las mayúsculas primero). Se elige en Python y no con `ORDER BY ciudad`, porque ese
+    # orden depende de la intercalación de la base: en SQLite y en PostgreSQL con `C` es binario,
+    # pero con `es_CO.UTF-8` las minúsculas van antes.
     vistas: dict[str, str] = {}
     for ciudad, normalizada in (
         _base()
         .exclude(ciudad_normalizada="")
-        .order_by("ciudad")
+        .order_by()
         .values_list("ciudad", "ciudad_normalizada")
+        .distinct()
     ):
-        vistas.setdefault(normalizada, ciudad)
+        vistas[normalizada] = min(vistas.get(normalizada, ciudad), ciudad)
     return sorted(vistas.values(), key=normalizar)
 
 
