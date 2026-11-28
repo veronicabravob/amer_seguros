@@ -60,6 +60,11 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("DELETE", "/polizas/borrador"): "polizas.crear",
     ("GET", "/polizas/{poliza_id}"): "polizas.ver",
     ("GET", "/polizas/{poliza_id}/actividad"): "polizas.ver",
+    # Tablero (HU-021, HU-022, HU-023): el alcance de la cartera lo decide `tablero.services`.
+    ("GET", "/dashboard/kpis"): "dashboard.ver",
+    ("GET", "/dashboard/atencion"): "dashboard.ver",
+    ("GET", "/dashboard/produccion"): "dashboard.ver",
+    ("GET", "/dashboard/cartera-ramo"): "dashboard.ver",
 }
 for _c in CATALOGOS:
     ESPERADA |= {
