@@ -73,6 +73,13 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-031 — Archivos del cliente](HU-031-archivos-cliente.md)
 - [HU-032 — Documentos obligatorios por ramo principal](HU-032-documentos-obligatorios.md)
 
+### E10 — Cobros
+- [HU-033 — Cuotas y cartera de la póliza](HU-033-cuotas-cartera.md)
+- [HU-034 — Recibos de caja y cuadre de caja](HU-034-recibos-cuadre-caja.md) *(pendiente)*
+- [HU-035 — Por pagar a aseguradoras](HU-035-por-pagar-aseguradoras.md) *(pendiente)*
+- [HU-036 — Comisiones por cobrar a las aseguradoras](HU-036-comisiones-por-cobrar.md) *(pendiente)*
+- [HU-037 — Liquidación de vendedores configurable](HU-037-liquidacion-vendedores-configurable.md) *(pendiente)*
+
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y
 > nombres de personas naturales son ficticios. Ver `docs/DATOS.md`.
