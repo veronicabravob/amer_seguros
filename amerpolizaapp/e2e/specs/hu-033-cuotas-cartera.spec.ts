@@ -151,6 +151,8 @@ test.describe('Requirement · Pago aplicado a cuotas', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-033-modal-pago.png'), fullPage: true });
     await page.getByTestId('btn-guardar-pago').click();
     await expect(page.getByTestId('btn-guardar-pago')).toHaveCount(0);
+    // HU-034: el pago recibido por AMER emite su recibo; se cierra la confirmación.
+    await page.getByTestId('pago-recibo-cerrar').click();
 
     const filas = filasCuota(page);
     await expect(filas.nth(0).getByTestId('cuota-estado')).toHaveText('Pagada');
