@@ -4,6 +4,7 @@ Funciones puras: reciben `hoy` y no tocan la base de datos. Nada de esto se alma
 en cada consulta contra `timezone.localdate()` (hora de Colombia, `TIME_ZONE`).
 """
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -77,3 +78,22 @@ def calcular(poliza, hoy: date) -> Vigencia:
         avance=avance(poliza.fecha_inicio, poliza.fecha_fin, hoy),
         etiqueta=etiqueta_dias(dias),
     )
+
+
+# --- meses calendario (HU-016 RN-1, HU-033 D2) --------------------------------------------
+
+
+def sumar_meses(dia: date, meses: int) -> date:
+    """`dia` + `meses`; si el día no existe en el mes de llegada, el último.
+
+    29-feb-2024 + 12 meses → 28-feb-2025.
+    """
+    total = dia.month - 1 + meses
+    anio, mes = dia.year + total // 12, total % 12 + 1
+    return date(anio, mes, min(dia.day, calendar.monthrange(anio, mes)[1]))
+
+
+def meses_de_vigencia(inicio: date, fin: date) -> int:
+    """Meses calendario entre inicio y fin (al menos 1): 12 en una póliza anual."""
+    meses = (fin.year - inicio.year) * 12 + fin.month - inicio.month
+    return max(1, meses)

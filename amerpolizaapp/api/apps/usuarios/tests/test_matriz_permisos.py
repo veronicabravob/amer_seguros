@@ -109,9 +109,11 @@ def test_validar_accion_rechaza_las_desconocidas():
 
 
 def test_hu020_las_secciones_salen_de_las_acciones_ver_en_el_orden_del_menu():
-    assert secciones_del_rol(A) == ["dashboard", "clientes", "polizas", "configuracion"]
-    for rol in (S, C, R):
-        assert secciones_del_rol(rol) == ["dashboard", "clientes", "polizas"]
+    assert secciones_del_rol(A) == ["dashboard", "clientes", "polizas", "cobros", "configuracion"]
+    # HU-033: Cobros sale de `cobros.ver`; Recepción no lo tiene.
+    for rol in (S, C):
+        assert secciones_del_rol(rol) == ["dashboard", "clientes", "polizas", "cobros"]
+    assert secciones_del_rol(R) == ["dashboard", "clientes", "polizas"]
 
 
 def test_cada_seccion_tiene_su_accion_ver():

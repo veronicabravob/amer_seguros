@@ -168,6 +168,7 @@ class PolizaDetalleOut(PolizaFilaOut):
     fecha_expedicion: date | None
     renovable: bool
     forma_pago: str
+    periodicidad: str | None = Field(None, description="HU-033: periodicidad del pago (texto)")
     asesor_id: int | None
     vendedor_id: int | None = Field(None, description="HU-017")
     vendedor: str | None = Field(None, description="Nombre del vendedor (HU-017)")
@@ -203,6 +204,7 @@ class PolizaRefOut(Schema):
 # --- HU-014: emisión ------------------------------------------------------------------------
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
+Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
 
 
 class PolizaIn(Schema):
@@ -230,6 +232,10 @@ class PolizaIn(Schema):
         None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
     )
     fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
+    periodicidad: Periodicidad | None = Field(
+        None,
+        description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",
+    )
 
 
 class NumeroDisponibleOut(Schema):
@@ -280,6 +286,7 @@ class DatosRenovacionOut(Schema):
     prima_neta: Decimal
     valor_asegurado: Decimal
     vendedor_id: int | None
+    periodicidad: str = Field(..., description="HU-033: la de la póliza de origen")
 
 
 class PropuestaRenovacionOut(Schema):

@@ -15,6 +15,8 @@ SESION_COOKIE_SECURE = False
 
 # HU-026: el correo de las pruebas queda en memoria (`django.core.mail.outbox`).
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+# HU-033: sin avisos de cobro salvo en las pruebas que los activan (`settings` de pytest-django).
+NOTIFICACIONES_VENTANAS_COBRO_DIAS = ()
 # Las pruebas de integración se autentican también con `Authorization: Bearer`.
 SESION_ACEPTAR_BEARER = True
 

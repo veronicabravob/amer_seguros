@@ -1,0 +1,423 @@
+"""Plan de cuotas y cartera de la póliza (HU-033, design D1–D9).
+
+- Periodicidad (D1): `periodicidad_inicial` (la del origen importado o la de la forma de pago),
+  `periodicidad_de_texto` (texto del origen → valor) y `forma_para`.
+- Plan (D2, D3): `numero_de_cuotas`, `fechas_de_vencimiento`, `repartir` y `plan`. Funciones puras.
+- Estado (D4): `estado_de_cuota`, `dias_de_mora` y `condicion_estado` (la misma regla en SQL).
+- Escritura (D5, D6, D8): `sincronizar` (genera o regenera sin tocar lo pagado), `aplicar` (reparte
+  un pago entre las cuotas) y `asegurar` (materializa las cuotas de una póliza anterior y aplica sus
+  pagos). `valor_pagado` sólo lo escribe este módulo.
+"""
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+
+from django.apps import apps
+from django.db import transaction
+from django.db.models import DecimalField, F, Q, Sum, Value
+from django.db.models.functions import Coalesce
+
+from apps.core.busqueda import normalizar
+
+from .models import AplicacionPago, Cuota, PagoCobro, Poliza
+from .vigencia import meses_de_vigencia, sumar_meses
+
+P = Poliza.Periodicidad
+F_PAGO = Poliza.FormaPago
+
+CERO = Decimal("0")
+PESO = Decimal("1")
+CENTAVO = Decimal("0.01")
+
+# D2: art. 1066 del Código de Comercio, la prima se paga dentro del mes siguiente.
+DIAS_PLAZO_PAGO = 30
+MESES_POR_PERIODO = {
+    P.ANUAL: 12,
+    P.SEMESTRAL: 6,
+    P.TRIMESTRAL: 3,
+    P.BIMESTRAL: 2,
+    P.MENSUAL: 1,
+}
+# D1: supuesto para pólizas sin periodicidad de origen; se corrige desde la cartera.
+PERIODICIDAD_POR_FORMA = {
+    F_PAGO.CONTADO: P.UNICA,
+    F_PAGO.FINANCIADO: P.MENSUAL,
+    F_PAGO.FRACCIONADO: P.MENSUAL,
+}
+# Texto normalizado del origen (`PERIODICIDAD DEL PAGO`) → periodicidad.
+TEXTOS_PERIODICIDAD = {
+    "unica": P.UNICA,
+    "pago unico": P.UNICA,
+    "contado": P.UNICA,
+    "anual": P.ANUAL,
+    "semestral": P.SEMESTRAL,
+    "trimestral": P.TRIMESTRAL,
+    "bimestral": P.BIMESTRAL,
+    "mensual": P.MENSUAL,
+}
+COLUMNA_PERIODICIDAD = "periodicidad del pago"
+COLUMNA_ESTADO_CARTERA = "estado cartera"
+
+ORIGEN_IMPORTADO = "origen"
+ORIGEN_FORMA_PAGO = "forma de pago"
+
+ESTADO_PAGADA = "Pagada"
+ESTADO_VENCIDA = "Vencida"
+ESTADO_PARCIAL = "Parcial"
+ESTADO_PENDIENTE = "Pendiente"
+# Claves del filtro `estado` del listado Por cobrar (sólo cuotas con saldo).
+ESTADOS_POR_COBRAR = {
+    "vencida": ESTADO_VENCIDA,
+    "parcial": ESTADO_PARCIAL,
+    "pendiente": ESTADO_PENDIENTE,
+}
+
+# Desplazamiento temporal al renumerar (la pareja póliza-número es única).
+_DESPLAZAMIENTO = 10_000
+
+
+# --- periodicidad (D1) ----------------------------------------------------------------------
+
+
+def periodicidad_de_texto(texto) -> str | None:
+    """`"Anual"`, `"MENSUAL "`, `"Pago único"` → su valor; vacío o desconocido → `None`."""
+    return TEXTOS_PERIODICIDAD.get(normalizar(str(texto or "")))
+
+
+def datos_de_origen(poliza: Poliza) -> dict:
+    """Las columnas sin lugar de la fila de origen de la póliza (`RegistroImportado.datos`),
+    con el encabezado normalizado. Vacío si la póliza no se importó."""
+    registro_importado = apps.get_model("importacion", "RegistroImportado")
+    registro = (
+        registro_importado.objects.filter(
+            fuente="polizas", entidad=Poliza._meta.label, objeto_id=poliza.pk
+        )
+        .order_by("-id")
+        .first()
+    )
+    if registro is None:
+        return {}
+    return {normalizar(clave): valor for clave, valor in (registro.datos or {}).items()}
+
+
+def periodicidad_inicial(poliza: Poliza) -> tuple[str, str]:
+    """(periodicidad, de dónde salió): la del origen importado si se reconoce; si no, la que
+    corresponde a la forma de pago (Contado → Única; Financiado y Fraccionado → Mensual)."""
+    if poliza.pk:
+        texto = datos_de_origen(poliza).get(COLUMNA_PERIODICIDAD)
+        desde_origen = periodicidad_de_texto(texto)
+        if desde_origen:
+            return desde_origen, ORIGEN_IMPORTADO
+    return PERIODICIDAD_POR_FORMA.get(poliza.forma_pago, P.UNICA), ORIGEN_FORMA_PAGO
+
+
+def forma_para(periodicidad: str, inicio: date, fin: date, actual: str | None = None) -> str:
+    """D1: Única (una cuota) → Contado; varias cuotas → Fraccionado. Financiado se conserva."""
+    if actual == F_PAGO.FINANCIADO:
+        return actual
+    return F_PAGO.FRACCIONADO if numero_de_cuotas(periodicidad, inicio, fin) > 1 else F_PAGO.CONTADO
+
+
+# --- plan (D2, D3) --------------------------------------------------------------------------
+
+
+def numero_de_cuotas(periodicidad: str, inicio: date, fin: date) -> int:
+    """Única → 1; si no, meses de vigencia entre meses del periodo, redondeado (mínimo 1)."""
+    meses = MESES_POR_PERIODO.get(periodicidad)
+    if meses is None:
+        return 1
+    cociente = Decimal(meses_de_vigencia(inicio, fin)) / Decimal(meses)
+    return max(1, int(cociente.quantize(PESO, ROUND_HALF_UP)))
+
+
+def fechas_de_vencimiento(periodicidad: str, inicio: date, fin: date) -> list[date]:
+    """La cuota k vence 30 días después del inicio de su periodo (D2)."""
+    meses = MESES_POR_PERIODO.get(periodicidad, 0)
+    plazo = timedelta(days=DIAS_PLAZO_PAGO)
+    return [
+        sumar_meses(inicio, k * meses) + plazo
+        for k in range(numero_de_cuotas(periodicidad, inicio, fin))
+    ]
+
+
+def repartir(total: Decimal, n: int) -> list[Decimal]:
+    """D3: `n` valores al peso (mitad hacia arriba) que suman exactamente `total`.
+
+    El residuo (y los centavos del total) van en la última. Si la base redondeada deja la última
+    negativa se trunca; si el total no alcanza un peso por cuota, una sola cuota. Total ≤ 0 → [].
+    """
+    total = Decimal(total).quantize(CENTAVO)
+    if total <= CERO or n < 1:
+        return []
+    if n == 1 or total < n:
+        return [total]
+    base = (total / n).quantize(PESO, ROUND_HALF_UP)
+    if base * (n - 1) > total:
+        base = (total / n).quantize(PESO, ROUND_DOWN)
+    base = base.quantize(CENTAVO)
+    return [base] * (n - 1) + [total - base * (n - 1)]
+
+
+def plan(total: Decimal, periodicidad: str, inicio: date, fin: date) -> list[tuple[date, Decimal]]:
+    """El plan ideal sin pagos: [(vencimiento, valor)] de la primera a la última cuota."""
+    fechas = fechas_de_vencimiento(periodicidad, inicio, fin)
+    valores = repartir(total, len(fechas))
+    return list(zip(fechas, valores, strict=False))
+
+
+# --- estado (D4) ----------------------------------------------------------------------------
+
+
+def estado_de_cuota(valor: Decimal, pagado: Decimal, vencimiento: date, hoy: date) -> str:
+    """Pagada (sin saldo) → Vencida (saldo y ya venció) → Parcial (con abonos) → Pendiente."""
+    if valor - pagado <= CERO:
+        return ESTADO_PAGADA
+    if vencimiento < hoy:
+        return ESTADO_VENCIDA
+    if pagado > CERO:
+        return ESTADO_PARCIAL
+    return ESTADO_PENDIENTE
+
+
+def dias_de_mora(vencimiento: date, hoy: date, saldo: Decimal) -> int:
+    """Días desde el vencimiento de una cuota con saldo; 0 si no está vencida."""
+    if saldo <= CERO or vencimiento >= hoy:
+        return 0
+    return (hoy - vencimiento).days
+
+
+CON_SALDO = Q(valor_pagado__lt=F("valor"))
+
+
+def condicion_estado(estado: str, dia: date) -> Q:
+    """`estado_de_cuota` como condición SQL sobre `Cuota` (claves de `ESTADOS_POR_COBRAR`)."""
+    if estado == "vencida":
+        return CON_SALDO & Q(fecha_vencimiento__lt=dia)
+    if estado == "parcial":
+        return CON_SALDO & Q(fecha_vencimiento__gte=dia, valor_pagado__gt=0)
+    if estado == "pendiente":
+        return CON_SALDO & Q(fecha_vencimiento__gte=dia, valor_pagado=0)
+    if estado == "pagada":
+        return ~CON_SALDO
+    raise ValueError(f"Estado de cuota desconocido: {estado!r}")
+
+
+def se_cobra(poliza: Poliza) -> bool:
+    """D4: las cuotas de una póliza Cancelada no se cobran."""
+    return poliza.estado != Poliza.Estado.CANCELADA
+
+
+def filas(poliza: Poliza, hoy: date) -> list[dict]:
+    """Las cuotas de la póliza para la cartera (`CuotaOut`), de la primera a la última."""
+    cuotas = list(poliza.cuotas.order_by("numero"))
+    total = len(cuotas)
+    return [
+        {
+            "id": c.pk,
+            "numero": c.numero,
+            "total_cuotas": total,
+            "etiqueta": f"{c.numero}/{total}",
+            "fecha_vencimiento": c.fecha_vencimiento,
+            "valor": c.valor,
+            "pagado": c.valor_pagado,
+            "saldo": c.saldo,
+            "estado": estado_de_cuota(c.valor, c.valor_pagado, c.fecha_vencimiento, hoy),
+            "dias_mora": dias_de_mora(c.fecha_vencimiento, hoy, c.saldo),
+        }
+        for c in cuotas
+    ]
+
+
+# --- regeneración (D5) ----------------------------------------------------------------------
+
+
+@dataclass
+class Cambio:
+    """Lo que hizo `sincronizar`: cuotas creadas y borradas, rebajas y saldo a favor."""
+
+    creadas: int = 0
+    borradas: int = 0
+    rebajadas: int = 0
+    saldo_a_favor: Decimal = CERO
+    periodicidad_fijada: str = ""
+
+    @property
+    def hubo_cambios(self) -> bool:
+        return bool(self.creadas or self.borradas or self.rebajadas or self.periodicidad_fijada)
+
+
+def _fijar_periodicidad(poliza: Poliza) -> str:
+    """Pólizas anteriores a HU-033: toma la periodicidad inicial y la guarda. Devuelve el origen."""
+    if poliza.periodicidad:
+        return ""
+    poliza.periodicidad, origen = periodicidad_inicial(poliza)
+    Poliza.objects.filter(pk=poliza.pk).update(periodicidad=poliza.periodicidad)
+    return origen
+
+
+def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> list[tuple]:
+    """D5.2 y D5.4: el pendiente repartido en las fechas del plan que no ocupa una conservada."""
+    if pendiente <= CERO:
+        return []
+    ideales = fechas_de_vencimiento(poliza.periodicidad, poliza.fecha_inicio, poliza.fecha_fin)
+    ocupadas = {c.fecha_vencimiento for c in conservadas}
+    fechas = [f for f in ideales if f not in ocupadas]
+    if not fechas:
+        fechas = [max([ideales[-1], *ocupadas])]
+    valores = repartir(pendiente, len(fechas))
+    return list(zip(fechas, valores, strict=False))
+
+
+@transaction.atomic
+def sincronizar(poliza: Poliza, usuario=None) -> Cambio:
+    """Genera o regenera el plan de la póliza sin tocar lo pagado (D5).
+
+    Conserva las cuotas con abonos; borra las demás y reparte `total_pagar − Σ conservadas` en
+    las fechas libres del plan. Si el total bajó por debajo de lo planeado, rebaja las parciales
+    hasta lo pagado y lo que sobre queda como saldo a favor. Si nada cambia, no escribe.
+    """
+    cambio = Cambio(periodicidad_fijada=_fijar_periodicidad(poliza))
+    actuales = list(Cuota.objects.filter(poliza=poliza).order_by("fecha_vencimiento", "numero"))
+    conservadas = [c for c in actuales if c.valor_pagado > CERO]
+    libres = [c for c in actuales if c.valor_pagado <= CERO]
+    pendiente = Decimal(poliza.total_pagar).quantize(CENTAVO) - sum(
+        (c.valor for c in conservadas), CERO
+    )
+    rebajas: dict[int, Decimal] = {}
+    for cuota in reversed(conservadas):
+        if pendiente >= CERO:
+            break
+        holgura = cuota.valor - cuota.valor_pagado
+        if holgura > CERO:
+            rebaja = min(holgura, -pendiente)
+            rebajas[cuota.pk] = cuota.valor - rebaja
+            pendiente += rebaja
+    if pendiente < CERO:
+        cambio.saldo_a_favor, pendiente = -pendiente, CERO
+    objetivo = _objetivo(poliza, conservadas, pendiente)
+
+    actuales_libres = [(c.fecha_vencimiento, c.valor.quantize(CENTAVO)) for c in libres]
+    orden = sorted(
+        [(c.fecha_vencimiento, 0, c.numero, c) for c in conservadas]
+        + [(f, 1, i, None) for i, (f, _v) in enumerate(objetivo)],
+        key=lambda t: t[:3],
+    )
+    # Con las libres iguales al objetivo no hay empates de fecha entre libres y conservadas: la
+    # numeración correcta es la posición por (vencimiento, número), que es el orden de `actuales`.
+    numeracion_ok = [c.numero for c in actuales] == list(range(1, len(actuales) + 1))
+    if not rebajas and actuales_libres == objetivo and numeracion_ok:
+        return cambio
+
+    for pk, valor in rebajas.items():
+        Cuota.objects.filter(pk=pk).update(valor=valor)
+    cambio.rebajadas = len(rebajas)
+    if libres:
+        Cuota.objects.filter(pk__in=[c.pk for c in libres]).delete()
+        cambio.borradas = len(libres)
+    if conservadas:
+        Cuota.objects.filter(pk__in=[c.pk for c in conservadas]).update(
+            numero=F("numero") + _DESPLAZAMIENTO
+        )
+    nuevas = []
+    for posicion, (fecha, _grupo, indice, cuota) in enumerate(orden, start=1):
+        if cuota is not None:
+            Cuota.objects.filter(pk=cuota.pk).update(numero=posicion)
+            continue
+        nuevas.append(
+            Cuota(
+                poliza=poliza,
+                numero=posicion,
+                fecha_vencimiento=fecha,
+                valor=objetivo[indice][1],
+                creado_por=usuario,
+                actualizado_por=usuario,
+            )
+        )
+    Cuota.objects.bulk_create(nuevas)
+    cambio.creadas = len(nuevas)
+    return cambio
+
+
+# --- pagos (D6) -----------------------------------------------------------------------------
+
+
+def saldo(poliza: Poliza) -> Decimal:
+    """Σ saldos de las cuotas de la póliza."""
+    agregado = Cuota.objects.filter(poliza=poliza).aggregate(
+        t=Sum(F("valor") - F("valor_pagado"), filter=CON_SALDO)
+    )
+    return agregado["t"] or CERO
+
+
+def aplicar(pago: PagoCobro, monto: Decimal, cuota_objetivo: Cuota | None = None) -> list:
+    """Reparte `monto` del pago entre las cuotas con saldo: primero `cuota_objetivo` (si se
+    eligió) y luego de la más antigua a la más nueva. Lo que no quepa queda sin aplicar."""
+    cuotas = list(
+        Cuota.objects.filter(poliza_id=pago.poliza_id)
+        .filter(CON_SALDO)
+        .order_by("fecha_vencimiento", "numero")
+    )
+    if cuota_objetivo is not None:
+        cuotas.sort(key=lambda c: c.pk != cuota_objetivo.pk)
+    aplicaciones = []
+    restante = Decimal(monto)
+    for cuota in cuotas:
+        if restante <= CERO:
+            break
+        abono = min(restante, cuota.saldo)
+        aplicacion = AplicacionPago.objects.filter(pago=pago, cuota=cuota).first()
+        if aplicacion is None:
+            aplicacion = AplicacionPago.objects.create(pago=pago, cuota=cuota, valor=abono)
+        else:
+            aplicacion.valor += abono
+            aplicacion.save(update_fields=["valor"])
+        Cuota.objects.filter(pk=cuota.pk).update(valor_pagado=F("valor_pagado") + abono)
+        aplicaciones.append(aplicacion)
+        restante -= abono
+    return aplicaciones
+
+
+def pagos_sin_aplicar(poliza: Poliza):
+    """Pagos de la póliza con una parte aún no aplicada a cuotas, del más antiguo al más nuevo."""
+    dinero = DecimalField(max_digits=14, decimal_places=2)
+    return (
+        PagoCobro.objects.filter(poliza=poliza)
+        .annotate(aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero))
+        .filter(valor__gt=F("aplicado"))
+        .order_by("fecha", "creado_en", "id")
+    )
+
+
+def polizas_con_pagos_sin_aplicar():
+    """Ids de las pólizas con algún pago aún no aplicado del todo (para `generar_cuotas`)."""
+    dinero = DecimalField(max_digits=14, decimal_places=2)
+    return (
+        PagoCobro.objects.annotate(
+            aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero)
+        )
+        .filter(valor__gt=F("aplicado"))
+        .values("poliza_id")
+    )
+
+
+@dataclass
+class Aseguramiento:
+    cambio: Cambio
+    pagos_aplicados: int = 0
+
+
+@transaction.atomic
+def asegurar(poliza: Poliza, usuario=None) -> Aseguramiento:
+    """D8: materializa las cuotas de una póliza anterior a HU-033 y aplica sus pagos.
+
+    Sólo escribe si faltan la periodicidad o las cuotas, o si hay pagos sin aplicar.
+    """
+    cambio = Cambio()
+    if not poliza.periodicidad or not Cuota.objects.filter(poliza=poliza).exists():
+        cambio = sincronizar(poliza, usuario)
+    aplicados = 0
+    for pago in pagos_sin_aplicar(poliza):
+        if aplicar(pago, pago.valor - pago.aplicado):
+            aplicados += 1
+    return Aseguramiento(cambio, aplicados)

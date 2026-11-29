@@ -23,6 +23,7 @@ from .schemas_expediente import (
     GestionOut,
     PagoIn,
     PagoOut,
+    PeriodicidadIn,
     SiniestroIn,
     SiniestroOut,
 )
@@ -130,7 +131,8 @@ def eliminar_archivo(request, archivo_id: int):
 )
 @requiere_permiso("cobros.ver")
 def bitacora_cobro(request, poliza_id: int):
-    """Estado de cobro, saldo, gestiones y pagos, de lo más reciente a lo más antiguo."""
+    """Estado de cobro, saldo, cuotas (HU-033), gestiones y pagos, de lo más reciente a lo más
+    antiguo."""
     return cobros.bitacora(request.auth, poliza_id)
 
 
@@ -152,8 +154,25 @@ def registrar_gestion(request, poliza_id: int, data: GestionIn):
 )
 @requiere_permiso("cobros.registrar")
 def registrar_pago(request, poliza_id: int, data: PagoIn):
-    """El valor no puede exceder el saldo pendiente (RN-3) → 422 en `valor`."""
+    """El valor no puede exceder el saldo pendiente (RN-3) → 422 en `valor`.
+
+    HU-033: `recibido_por` (`amer` o `aseguradora`) y `medio`; se aplica a las cuotas más
+    antiguas o primero a `cuota_id`. Otro valor → 422 en su campo.
+    """
     return Status(201, cobros.registrar_pago(request.auth, poliza_id, data.dict(), request))
+
+
+@router.put(
+    "/{poliza_id}/periodicidad",
+    response={200: BitacoraCobroOut, **ERRORES_ESCRITURA},
+    summary="Cambiar la periodicidad de pago (HU-033)",
+)
+@requiere_permiso("polizas.editar")
+def cambiar_periodicidad(request, poliza_id: int, data: PeriodicidadIn):
+    """Regenera sólo las cuotas sin abonos. Sin edición sobre la póliza → 403; cancelada → 409
+    `poliza_cancelada`; periodicidad desconocida → 422. Devuelve la cartera actualizada."""
+    cobros.cambiar_periodicidad(request.auth, poliza_id, data.periodicidad, request)
+    return cobros.bitacora(request.auth, poliza_id)
 
 
 # --- HU-030: siniestros e historial ---------------------------------------------------------

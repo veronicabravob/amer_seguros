@@ -13,8 +13,10 @@ from apps.usuarios.permisos import (
     secciones_del_rol,
 )
 
-TODAS = ["dashboard", "clientes", "polizas", "configuracion"]
-SIN_CONFIGURACION = ["dashboard", "clientes", "polizas"]
+TODAS = ["dashboard", "clientes", "polizas", "cobros", "configuracion"]
+# HU-033: la sección Cobros sale de `cobros.ver` (Asesor comercial y Cobros sí, Recepción no).
+SIN_CONFIGURACION = ["dashboard", "clientes", "polizas", "cobros"]
+RECEPCION = ["dashboard", "clientes", "polizas"]
 
 
 # --- 1.1 matriz provisional ---------------------------------------------------
@@ -28,9 +30,16 @@ def test_hu002_ca5_administrador_ve_todas_las_secciones():
     assert secciones_del_rol(Usuario.Rol.ADMINISTRADOR) == TODAS
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
-def test_hu002_ca5_los_demas_roles_no_ven_configuracion(rol):
-    assert secciones_del_rol(rol) == SIN_CONFIGURACION
+@pytest.mark.parametrize(
+    ("rol", "secciones"),
+    [
+        (Usuario.Rol.ASESOR, SIN_CONFIGURACION),
+        (Usuario.Rol.COBROS, SIN_CONFIGURACION),
+        (Usuario.Rol.RECEPCION, RECEPCION),
+    ],
+)
+def test_hu002_ca5_los_demas_roles_no_ven_configuracion(rol, secciones):
+    assert secciones_del_rol(rol) == secciones
 
 
 def test_el_rol_se_acepta_tambien_como_texto():
