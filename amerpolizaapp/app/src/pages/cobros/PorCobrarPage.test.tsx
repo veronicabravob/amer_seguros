@@ -6,6 +6,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import * as api from '../../api/cobros';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
 import PorCobrarPage from './PorCobrarPage';
 
 vi.mock('../../api/cobros', async (importOriginal) => ({
@@ -62,14 +64,17 @@ function Ubicacion() {
 }
 
 function montar(ruta = '/cobros') {
+  // HU-035: las pestañas dependen de las acciones de la sesión (Por pagar a aseguradoras).
   return render(
-    <MemoryRouter initialEntries={[ruta]}>
-      <Routes>
-        <Route path="/cobros" element={<PorCobrarPage />} />
-        <Route path="/polizas/:id" element={<div>cartera de la póliza</div>} />
-      </Routes>
-      <Ubicacion />
-    </MemoryRouter>,
+    <ConSesion usuario={usuarioDePrueba('Cobros', ['dashboard', 'cobros'])}>
+      <MemoryRouter initialEntries={[ruta]}>
+        <Routes>
+          <Route path="/cobros" element={<PorCobrarPage />} />
+          <Route path="/polizas/:id" element={<div>cartera de la póliza</div>} />
+        </Routes>
+        <Ubicacion />
+      </MemoryRouter>
+    </ConSesion>,
   );
 }
 

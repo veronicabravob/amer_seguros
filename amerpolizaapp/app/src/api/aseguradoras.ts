@@ -18,6 +18,8 @@ export type Aseguradora = {
   pct_retencion_iva: string;
   pct_retencion_ica: string;
   activa: boolean;
+  /** HU-035 D4: AMER descuenta su comisión al girarle las primas. */
+  gira_neto: boolean;
   ramos: number;
   creado_en: string;
 };
@@ -88,11 +90,14 @@ export function obtenerAseguradora(id: number, signal?: AbortSignal): Promise<As
   return pedir<Aseguradora>(`/aseguradoras/${id}`, { signal });
 }
 
-export function crearAseguradora(datos: AseguradoraEntrada): Promise<Aseguradora> {
+/** HU-035: la opción «Gira neto de comisión» viaja aparte de los campos de texto. */
+export type AseguradoraEnvio = AseguradoraEntrada & { gira_neto?: boolean };
+
+export function crearAseguradora(datos: AseguradoraEnvio): Promise<Aseguradora> {
   return pedir<Aseguradora>('/aseguradoras', { metodo: 'POST', cuerpo: datos });
 }
 
-export function actualizarAseguradora(id: number, datos: AseguradoraEntrada): Promise<Aseguradora> {
+export function actualizarAseguradora(id: number, datos: AseguradoraEnvio): Promise<Aseguradora> {
   return pedir<Aseguradora>(`/aseguradoras/${id}`, { metodo: 'PUT', cuerpo: datos });
 }
 
