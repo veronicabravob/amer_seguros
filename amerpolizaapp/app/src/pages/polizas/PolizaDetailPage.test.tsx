@@ -61,6 +61,7 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     fecha_expedicion: '2026-11-09',
     renovable: true,
     forma_pago: 'Financiado',
+    periodicidad: 'Mensual',
     asesor_id: 1,
     sede: 'Duitama',
     tomador: parte(),
@@ -148,6 +149,7 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(dato('fin')).toHaveTextContent('17 Nov 2027');
     expect(dato('renovable')).toHaveTextContent('Sí');
     expect(dato('forma-pago')).toHaveTextContent('Financiado');
+    expect(dato('periodicidad')).toHaveTextContent('Mensual'); // HU-033
     expect(dato('asesor')).toHaveTextContent('Laura Gómez');
     expect(screen.getByText('NUEVA')).toBeInTheDocument();
   });
@@ -281,7 +283,8 @@ describe('HU-013 · detalle de la póliza', () => {
   it('HU-029 CA-4 · el asesor comercial ve la pestaña de la bitácora', async () => {
     montar('/polizas/7', 'Asesor comercial');
     await screen.findByTestId('poliza-numero');
-    expect(screen.getByTestId('tab-cobros')).toHaveTextContent('Bitácora de cobro');
+    // HU-033: la pestaña pasa a llamarse "Cartera y cobro" (cuotas + bitácora).
+    expect(screen.getByTestId('tab-cobros')).toHaveTextContent('Cartera y cobro');
   });
 
   it('HU-029 CA-5 · `?tab=cobros` (el "Recordar" de la bandeja) abre la bitácora de cobro', async () => {

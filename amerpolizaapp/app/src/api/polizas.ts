@@ -246,6 +246,8 @@ export type PolizaDetalle = PolizaFila & {
   fecha_expedicion: string | null;
   renovable: boolean;
   forma_pago: string;
+  /** HU-033: texto de la periodicidad del pago. */
+  periodicidad: string | null;
   asesor_id: number | null;
   sede: string | null;
   tomador: ParteApi;

@@ -1,22 +1,32 @@
-/** HU-029 — pestaña "Bitácora de cobro" del detalle de la póliza. */
+/** HU-029 + HU-033 — pestaña "Cartera y cobro" del detalle de la póliza. */
 
 import { useState } from 'react';
 import { haceCuanto } from '../../../api/clientes';
 import {
+  cambiarPeriodicidad,
   CANALES_COBRO,
   claseDeEstadoCobro,
+  claseDeEstadoCuota,
   entradasDeBitacora,
   erroresDe,
   fechaIso,
   hoyIso,
+  MEDIOS_PAGO,
   montoDeEntrada,
   obtenerBitacoraCobro,
+  PERIODICIDADES,
+  RECIBIDO_POR,
   registrarGestion,
   registrarPago,
   RESULTADOS_COBRO,
   SIN_ERRORES,
+  textoDeEstadoCuota,
+  type BitacoraCobro,
+  type CuotaCartera,
   type EntradaGestion,
+  type EntradaPago,
   type ErroresFormulario,
+  type Periodicidad,
 } from '../../../api/expediente';
 import { useConsulta } from '../../../api/useConsulta';
 import Modal from '../../../components/ui/Modal';
@@ -32,7 +42,7 @@ export default function CobrosTab({ polizaId }: Props) {
   const b = consulta.datos;
 
   if (consulta.error !== null) return <div className="card empty">{consulta.error.message}</div>;
-  if (b === null) return <div className="card empty">Cargando bitácora de cobro…</div>;
+  if (b === null) return <div className="card empty">Cargando cartera y cobro…</div>;
 
   const entradas = entradasDeBitacora(b);
   const listo = () => {
@@ -41,87 +51,199 @@ export default function CobrosTab({ polizaId }: Props) {
   };
 
   return (
-    <div className="det-grid" data-testid="cobros">
-      <div className="card">
-        <EncabezadoPestana titulo="Bitácora de cobro">
-          {b.puede_registrar ? (
-            <>
-              <button className="btn btn-sm" type="button" onClick={() => setModal('pago')} disabled={Number(b.saldo) <= 0} data-testid="btn-registrar-pago">
-                Registrar pago
-              </button>
-              <button className="btn btn-pri btn-sm" type="button" onClick={() => setModal('gestion')} data-testid="btn-registrar-gestion">
-                Registrar gestión
-              </button>
-            </>
-          ) : (
-            <span className="hint" data-testid="cobros-solo-lectura">Sólo lectura</span>
-          )}
-        </EncabezadoPestana>
-        <div className="timeline" style={{ padding: '10px 20px 18px' }}>
-          {entradas.length === 0 ? (
-            <div className="empty" data-testid="cobros-vacio">Aún no hay gestiones de cobro</div>
-          ) : (
-            entradas.map((e) => (
-              <div className="tl-item" key={e.clave} data-testid="cobro-entrada">
-                <div className="tl-dot" />
-                <div style={{ minWidth: 0 }}>
-                  <div className="tl-t">
-                    {e.titulo}
-                    {e.etiqueta && (
-                      <span className="badge st-off" style={{ marginLeft: 8 }} data-testid="cobro-resultado">
-                        {e.etiqueta}
-                      </span>
-                    )}
-                  </div>
-                  {e.detalle && <div style={{ fontSize: 12.5, marginTop: 2 }}>{e.detalle}</div>}
-                  <div className="tl-d">
-                    {haceCuanto(e.fecha)}
-                    {e.autor ? ` · ${e.autor}` : ''}
+    <div data-testid="cobros">
+      <Cartera polizaId={polizaId} bitacora={b} onCambio={consulta.recargar} />
+
+      <div className="det-grid">
+        <div className="card">
+          <EncabezadoPestana titulo="Bitácora de cobro">
+            {b.puede_registrar ? (
+              <>
+                <button className="btn btn-sm" type="button" onClick={() => setModal('pago')} disabled={Number(b.saldo) <= 0} data-testid="btn-registrar-pago">
+                  Registrar pago
+                </button>
+                <button className="btn btn-pri btn-sm" type="button" onClick={() => setModal('gestion')} data-testid="btn-registrar-gestion">
+                  Registrar gestión
+                </button>
+              </>
+            ) : (
+              <span className="hint" data-testid="cobros-solo-lectura">Sólo lectura</span>
+            )}
+          </EncabezadoPestana>
+          <div className="timeline" style={{ padding: '10px 20px 18px' }}>
+            {entradas.length === 0 ? (
+              <div className="empty" data-testid="cobros-vacio">Aún no hay gestiones de cobro</div>
+            ) : (
+              entradas.map((e) => (
+                <div className="tl-item" key={e.clave} data-testid="cobro-entrada">
+                  <div className="tl-dot" />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="tl-t">
+                      {e.titulo}
+                      {e.etiqueta && (
+                        <span className="badge st-off" style={{ marginLeft: 8 }} data-testid="cobro-resultado">
+                          {e.etiqueta}
+                        </span>
+                      )}
+                    </div>
+                    {e.detalle && <div style={{ fontSize: 12.5, marginTop: 2 }}>{e.detalle}</div>}
+                    <div className="tl-d">
+                      {haceCuanto(e.fecha)}
+                      {e.autor ? ` · ${e.autor}` : ''}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      <div className="card side-card" data-testid="cobro-estado-card">
-        <div className="sc-hd">Estado de cobro</div>
-        <div className="kv">
-          <span className="k">Estado</span>
-          <span className="v" data-testid="cobro-estado">
-            <StatusBadge label={b.estado} cls={claseDeEstadoCobro(b.estado)} />
-          </span>
-        </div>
-        {b.fecha_compromiso !== null && (
-          <div className="kv" data-testid="cobro-fecha-compromiso">
-            <span className="k">Fecha comprometida</span>
-            <span className="v">{fechaIso(b.fecha_compromiso)}</span>
+              ))
+            )}
           </div>
-        )}
-        <div className="kv" data-testid="cobro-proximo">
-          <span className="k">Próximo contacto</span>
-          <span className="v">
-            {b.proximo_contacto === null ? '—' : fechaIso(b.proximo_contacto)}
-            {b.pendiente && <span className="badge st-vencer" style={{ marginLeft: 6 }} data-testid="cobro-pendiente">Pendiente hoy</span>}
-          </span>
         </div>
-        <div className="kv">
-          <span className="k">Total a pagar</span>
-          <span className="v money">{pesos(b.total_pagar)}</span>
-        </div>
-        <div className="kv">
-          <span className="k">Pagado</span>
-          <span className="v money" data-testid="cobro-pagado">{pesos(b.pagado)}</span>
-        </div>
-        <div className="kv">
-          <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Saldo pendiente</span>
-          <span className="v money" style={{ color: 'var(--ink)' }} data-testid="cobro-saldo">{pesos(b.saldo)}</span>
+
+        <div className="card side-card" data-testid="cobro-estado-card">
+          <div className="sc-hd">Estado de cobro</div>
+          <div className="kv">
+            <span className="k">Estado</span>
+            <span className="v" data-testid="cobro-estado">
+              <StatusBadge label={b.estado} cls={claseDeEstadoCobro(b.estado)} />
+            </span>
+          </div>
+          {b.fecha_compromiso !== null && (
+            <div className="kv" data-testid="cobro-fecha-compromiso">
+              <span className="k">Fecha comprometida</span>
+              <span className="v">{fechaIso(b.fecha_compromiso)}</span>
+            </div>
+          )}
+          <div className="kv" data-testid="cobro-proximo">
+            <span className="k">Próximo contacto</span>
+            <span className="v">
+              {b.proximo_contacto === null ? '—' : fechaIso(b.proximo_contacto)}
+              {b.pendiente && <span className="badge st-vencer" style={{ marginLeft: 6 }} data-testid="cobro-pendiente">Pendiente hoy</span>}
+            </span>
+          </div>
+          <div className="kv">
+            <span className="k">Total a pagar</span>
+            <span className="v money">{pesos(b.total_pagar)}</span>
+          </div>
+          <div className="kv">
+            <span className="k">Pagado</span>
+            <span className="v money" data-testid="cobro-pagado">{pesos(b.pagado)}</span>
+          </div>
+          <div className="kv" data-testid="cobro-cuotas-vencidas">
+            <span className="k">Cuotas vencidas</span>
+            <span className="v">
+              {b.cuotas_vencidas === 0 ? 'Ninguna' : `${b.cuotas_vencidas} · ${pesos(b.saldo_vencido)}`}
+            </span>
+          </div>
+          <div className="kv">
+            <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Saldo pendiente</span>
+            <span className="v money" style={{ color: 'var(--ink)' }} data-testid="cobro-saldo">{pesos(b.saldo)}</span>
+          </div>
         </div>
       </div>
 
       {modal === 'gestion' && <ModalGestion polizaId={polizaId} onCerrar={() => setModal(null)} onListo={listo} />}
-      {modal === 'pago' && <ModalPago polizaId={polizaId} saldo={b.saldo} onCerrar={() => setModal(null)} onListo={listo} />}
+      {modal === 'pago' && <ModalPago polizaId={polizaId} saldo={b.saldo} cuotas={b.cuotas} onCerrar={() => setModal(null)} onListo={listo} />}
+    </div>
+  );
+}
+
+/** HU-033 — plan de cuotas: periodicidad, tabla de cuotas y totales. */
+function Cartera({ polizaId, bitacora: b, onCambio }: { polizaId: number; bitacora: BitacoraCobro; onCambio: () => void }) {
+  const [periodicidad, setPeriodicidad] = useState<Periodicidad | ''>(b.periodicidad_valor ?? '');
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cambio = periodicidad !== '' && periodicidad !== b.periodicidad_valor;
+  const suma = (campo: 'valor' | 'pagado' | 'saldo') => b.cuotas.reduce((t, c) => t + Number(c[campo]), 0);
+
+  async function aplicar() {
+    if (periodicidad === '') return;
+    setGuardando(true);
+    setError(null);
+    try {
+      await cambiarPeriodicidad(polizaId, periodicidad);
+      onCambio();
+    } catch (fallo) {
+      const e = erroresDe(fallo);
+      setError(e.general ?? Object.values(e.campos)[0] ?? 'No se pudo cambiar la periodicidad');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }} data-testid="cartera">
+      <EncabezadoPestana titulo="Cartera · plan de cuotas">
+        {b.puede_cambiar_periodicidad ? (
+          <>
+            <label className="hint" htmlFor="cartera-periodicidad">Periodicidad</label>
+            <select
+              id="cartera-periodicidad"
+              className="sel"
+              value={periodicidad}
+              onChange={(e) => setPeriodicidad(e.target.value as Periodicidad)}
+              data-testid="cartera-periodicidad"
+            >
+              {PERIODICIDADES.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}
+            </select>
+            {cambio && (
+              <button className="btn btn-sm" type="button" onClick={aplicar} disabled={guardando} data-testid="btn-cambiar-periodicidad">
+                {guardando ? 'Cambiando…' : 'Cambiar'}
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="hint" data-testid="cartera-periodicidad-texto">Periodicidad: {b.periodicidad ?? '—'}</span>
+        )}
+      </EncabezadoPestana>
+      {error !== null && (
+        <div style={{ padding: '0 20px' }}>
+          <AvisoError mensaje={error} testid="cartera-error" />
+        </div>
+      )}
+      {cambio && (
+        <p className="hint" style={{ padding: '0 20px' }}>Se rehacen sólo las cuotas sin abonos; lo pagado no cambia.</p>
+      )}
+      {b.cuotas.length === 0 ? (
+        <div className="empty" data-testid="cartera-vacia">Sin valor por cobrar</div>
+      ) : (
+        <div className="tblwrap">
+          <table className="tbl tbl-pol">
+            <thead>
+              <tr>
+                <th>Cuota</th>
+                <th>Vencimiento</th>
+                <th>Valor</th>
+                <th>Pagado</th>
+                <th>Saldo</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {b.cuotas.map((c) => (
+                <tr key={c.id} data-testid="cuota-fila">
+                  <td className="mono" data-testid="cuota-numero">{c.etiqueta}</td>
+                  <td>{fechaIso(c.fecha_vencimiento)}</td>
+                  <td className="money">{pesos(c.valor)}</td>
+                  <td className="money" data-testid="cuota-pagado">{pesos(c.pagado)}</td>
+                  <td className="money" data-testid="cuota-saldo">{pesos(c.saldo)}</td>
+                  <td data-testid="cuota-estado">
+                    <StatusBadge label={textoDeEstadoCuota(c)} cls={claseDeEstadoCuota(c.estado)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr data-testid="cartera-totales">
+                <td style={{ fontWeight: 700 }}>Total</td>
+                <td />
+                <td className="money" style={{ fontWeight: 700 }}>{pesos(suma('valor'))}</td>
+                <td className="money" style={{ fontWeight: 700 }}>{pesos(suma('pagado'))}</td>
+                <td className="money" style={{ fontWeight: 700 }}>{pesos(suma('saldo'))}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -222,18 +344,38 @@ function ModalGestion({ polizaId, onCerrar, onListo }: { polizaId: number; onCer
   );
 }
 
-function ModalPago({ polizaId, saldo, onCerrar, onListo }: { polizaId: number; saldo: string; onCerrar: () => void; onListo: () => void }) {
+type PropsPago = {
+  polizaId: number;
+  saldo: string;
+  cuotas: CuotaCartera[];
+  onCerrar: () => void;
+  onListo: () => void;
+};
+
+function ModalPago({ polizaId, saldo, cuotas, onCerrar, onListo }: PropsPago) {
   const [valor, setValor] = useState('');
   const [fecha, setFecha] = useState(hoyIso());
   const [referencia, setReferencia] = useState('');
+  // HU-033 D6: preselección del caso común (AMER, transferencia, cuotas más antiguas).
+  const [recibidoPor, setRecibidoPor] = useState<EntradaPago['recibido_por']>('amer');
+  const [medio, setMedio] = useState('transferencia');
+  const [cuotaId, setCuotaId] = useState<number | null>(null);
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [guardando, setGuardando] = useState(false);
+  const conSaldo = cuotas.filter((c) => Number(c.saldo) > 0);
 
   async function guardar() {
     setGuardando(true);
     setErrores(SIN_ERRORES);
     try {
-      await registrarPago(polizaId, { valor: montoDeEntrada(valor), fecha, referencia });
+      await registrarPago(polizaId, {
+        valor: montoDeEntrada(valor),
+        fecha,
+        referencia,
+        recibido_por: recibidoPor,
+        medio,
+        cuota_id: cuotaId,
+      });
       onListo();
     } catch (fallo) {
       setErrores(erroresDe(fallo));
@@ -276,6 +418,44 @@ function ModalPago({ polizaId, saldo, onCerrar, onListo }: { polizaId: number; s
             data-testid="pago-fecha"
           />
           <ErrorCampo id="pago-fecha" mensaje={e.fecha} />
+        </div>
+        <div className="field">
+          <label className="lbl" htmlFor="pago-recibido-por">¿Quién recibió el pago? <span className="req">*</span></label>
+          <select
+            id="pago-recibido-por"
+            className="sel"
+            value={recibidoPor}
+            onChange={(ev) => setRecibidoPor(ev.target.value as EntradaPago['recibido_por'])}
+            data-testid="pago-recibido-por"
+          >
+            {RECIBIDO_POR.map((r) => <option key={r.valor} value={r.valor}>{r.texto}</option>)}
+          </select>
+          <ErrorCampo id="pago-recibido-por" mensaje={e.recibido_por} />
+        </div>
+        <div className="field">
+          <label className="lbl" htmlFor="pago-medio">Medio de pago <span className="req">*</span></label>
+          <select id="pago-medio" className="sel" value={medio} onChange={(ev) => setMedio(ev.target.value)} data-testid="pago-medio">
+            {MEDIOS_PAGO.map((m) => <option key={m.valor} value={m.valor}>{m.texto}</option>)}
+          </select>
+          <ErrorCampo id="pago-medio" mensaje={e.medio} />
+        </div>
+        <div className="field full">
+          <label className="lbl" htmlFor="pago-cuota">Aplicar a</label>
+          <select
+            id="pago-cuota"
+            className="sel"
+            value={cuotaId ?? ''}
+            onChange={(ev) => setCuotaId(ev.target.value ? Number(ev.target.value) : null)}
+            data-testid="pago-cuota"
+          >
+            <option value="">Las cuotas más antiguas primero</option>
+            {conSaldo.map((c) => (
+              <option key={c.id} value={c.id}>
+                Cuota {c.etiqueta} · vence {fechaIso(c.fecha_vencimiento)} · saldo {pesos(c.saldo)}
+              </option>
+            ))}
+          </select>
+          <ErrorCampo id="pago-cuota" mensaje={e.cuota_id} />
         </div>
         <div className="field full">
           <label className="lbl" htmlFor="pago-referencia">Referencia</label>

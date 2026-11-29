@@ -12,6 +12,7 @@ vi.mock('../../../api/expediente', async (importOriginal) => ({
   obtenerBitacoraCobro: vi.fn(),
   registrarGestion: vi.fn(),
   registrarPago: vi.fn(),
+  cambiarPeriodicidad: vi.fn(),
 }));
 
 const gestion = (extra: Partial<api.GestionCobro> = {}): api.GestionCobro => ({
@@ -28,6 +29,21 @@ const gestion = (extra: Partial<api.GestionCobro> = {}): api.GestionCobro => ({
   ...extra,
 });
 
+const pago = (extra: Partial<api.PagoCobro> = {}): api.PagoCobro => ({
+  id: 2,
+  valor: '300000',
+  fecha: '2026-06-15',
+  referencia: 'TRX-1',
+  recibido_por: 'amer',
+  recibido_por_texto: 'AMER',
+  medio: 'transferencia',
+  medio_texto: 'Transferencia',
+  aplicaciones: [{ cuota_id: 11, numero: 1, valor: '300000' }],
+  registrado_por: 'Julián Castro',
+  registrado_en: '2026-06-15T11:00:00Z',
+  ...extra,
+});
+
 const bitacora = (extra: Partial<api.BitacoraCobro> = {}): api.BitacoraCobro => ({
   estado: 'Pendiente',
   total_pagar: '1190000.00',
@@ -39,6 +55,12 @@ const bitacora = (extra: Partial<api.BitacoraCobro> = {}): api.BitacoraCobro => 
   puede_registrar: true,
   gestiones: [],
   pagos: [],
+  periodicidad: 'Mensual',
+  periodicidad_valor: 'Mensual',
+  puede_cambiar_periodicidad: false,
+  cuotas_vencidas: 0,
+  saldo_vencido: '0',
+  cuotas: [],
   ...extra,
 });
 
@@ -109,6 +131,12 @@ describe('HU-029 · bitácora de cobro', () => {
     await usuario.click(screen.getByTestId('btn-guardar-pago'));
     expect(await screen.findByTestId('pago-valor-error')).toHaveTextContent('no puede exceder');
     expect(vi.mocked(api.registrarPago).mock.calls[0][1].valor).toBe('2000000');
+    // HU-033 D6: por omisión AMER, transferencia y las cuotas más antiguas.
+    expect(vi.mocked(api.registrarPago).mock.calls[0][1]).toMatchObject({
+      recibido_por: 'amer',
+      medio: 'transferencia',
+      cuota_id: null,
+    });
   });
 
   it('CA-3 · saldo y pagos en la línea de tiempo', async () => {
@@ -116,7 +144,7 @@ describe('HU-029 · bitácora de cobro', () => {
       bitacora({
         pagado: '300000',
         saldo: '890000',
-        pagos: [{ id: 2, valor: '300000', fecha: '2026-06-15', referencia: 'TRX-1', registrado_por: 'Julián Castro', registrado_en: '2026-06-15T11:00:00Z' }],
+        pagos: [pago()],
         gestiones: [gestion()],
       }),
     );
@@ -125,6 +153,8 @@ describe('HU-029 · bitácora de cobro', () => {
     const entradas = screen.getAllByTestId('cobro-entrada');
     expect(entradas[0]).toHaveTextContent('Pago de $ 300.000');
     expect(entradas[0]).toHaveTextContent('Ref. TRX-1');
+    expect(entradas[0]).toHaveTextContent('Recibió AMER · Transferencia');
+    expect(entradas[0]).toHaveTextContent('Cuota 1');
   });
 
   it('CA-4 · sin `cobros.registrar` es de sólo lectura', async () => {
@@ -152,7 +182,120 @@ describe('HU-029 · bitácora de cobro', () => {
   });
 });
 
+const cuota = (numero: number, extra: Partial<api.CuotaCartera> = {}): api.CuotaCartera => ({
+  id: 10 + numero,
+  numero,
+  total_cuotas: 3,
+  etiqueta: `${numero}/3`,
+  fecha_vencimiento: `2026-0${numero + 5}-15`,
+  valor: '100000.00',
+  pagado: '0',
+  saldo: '100000.00',
+  estado: 'Pendiente',
+  dias_mora: 0,
+  ...extra,
+});
+
+describe('HU-033 · cartera de la póliza', () => {
+  const plan = [
+    cuota(1, { pagado: '100000.00', saldo: '0', estado: 'Pagada' }),
+    cuota(2, { pagado: '40000.00', saldo: '60000.00', estado: 'Vencida', dias_mora: 10 }),
+    cuota(3),
+  ];
+
+  it('muestra las cuotas con su estado y los totales', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(
+      bitacora({ cuotas: plan, cuotas_vencidas: 1, saldo_vencido: '60000.00', estado: 'En mora' }),
+    );
+    render(<CobrosTab polizaId={7} />);
+    const filas = await screen.findAllByTestId('cuota-fila');
+    expect(filas.map((f) => within(f).getByTestId('cuota-numero').textContent)).toEqual(['1/3', '2/3', '3/3']);
+    expect(within(filas[1]).getByTestId('cuota-estado')).toHaveTextContent('Vencida · 10 días');
+    expect(within(filas[1]).getByTestId('cuota-saldo')).toHaveTextContent('$ 60.000');
+    expect(screen.getByTestId('cartera-totales')).toHaveTextContent('$ 300.000');
+    expect(screen.getByTestId('cartera-totales')).toHaveTextContent('$ 140.000');
+    expect(screen.getByTestId('cartera-totales')).toHaveTextContent('$ 160.000');
+    expect(screen.getByTestId('cobro-cuotas-vencidas')).toHaveTextContent('1 · $ 60.000');
+    expect(screen.getByTestId('cartera-periodicidad-texto')).toHaveTextContent('Periodicidad: Mensual');
+  });
+
+  it('sin valor por cobrar no hay tabla', async () => {
+    render(<CobrosTab polizaId={7} />);
+    expect(await screen.findByTestId('cartera-vacia')).toHaveTextContent('Sin valor por cobrar');
+    expect(screen.getByTestId('cobro-cuotas-vencidas')).toHaveTextContent('Ninguna');
+  });
+
+  it('el pago lleva quién recibió, el medio y la cuota elegida', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ cuotas: plan }));
+    vi.mocked(api.registrarPago).mockResolvedValue(pago());
+    render(<CobrosTab polizaId={7} />);
+    await usuario.click(await screen.findByTestId('btn-registrar-pago'));
+    // Sólo se ofrecen las cuotas con saldo.
+    const opciones = within(screen.getByTestId('pago-cuota')).getAllByRole('option');
+    expect(opciones.map((o) => o.textContent)).toEqual([
+      'Las cuotas más antiguas primero',
+      'Cuota 2/3 · vence 15/07/2026 · saldo $ 60.000',
+      'Cuota 3/3 · vence 15/08/2026 · saldo $ 100.000',
+    ]);
+    await usuario.type(screen.getByTestId('pago-valor'), '60.000');
+    await usuario.selectOptions(screen.getByTestId('pago-recibido-por'), 'aseguradora');
+    await usuario.selectOptions(screen.getByTestId('pago-medio'), 'link_aseguradora');
+    await usuario.selectOptions(screen.getByTestId('pago-cuota'), '12');
+    await usuario.click(screen.getByTestId('btn-guardar-pago'));
+
+    await waitFor(() =>
+      expect(api.registrarPago).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({
+          valor: '60000',
+          recibido_por: 'aseguradora',
+          medio: 'link_aseguradora',
+          cuota_id: 12,
+        }),
+      ),
+    );
+  });
+
+  it('quien edita la póliza cambia la periodicidad', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ cuotas: plan, puede_cambiar_periodicidad: true }));
+    vi.mocked(api.cambiarPeriodicidad).mockResolvedValue(bitacora());
+    render(<CobrosTab polizaId={7} />);
+    const selector = await screen.findByTestId('cartera-periodicidad');
+    expect(screen.queryByTestId('btn-cambiar-periodicidad')).not.toBeInTheDocument();
+    await usuario.selectOptions(selector, 'Trimestral');
+    await usuario.click(screen.getByTestId('btn-cambiar-periodicidad'));
+    await waitFor(() => expect(api.cambiarPeriodicidad).toHaveBeenCalledWith(7, 'Trimestral'));
+  });
+
+  it('un rechazo al cambiar la periodicidad se muestra', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ puede_cambiar_periodicidad: true }));
+    vi.mocked(api.cambiarPeriodicidad).mockRejectedValue(
+      new ApiError(409, { mensaje: 'La póliza está cancelada: su plan de cuotas no cambia' }),
+    );
+    render(<CobrosTab polizaId={7} />);
+    await usuario.selectOptions(await screen.findByTestId('cartera-periodicidad'), 'Anual');
+    await usuario.click(screen.getByTestId('btn-cambiar-periodicidad'));
+    expect(await screen.findByTestId('cartera-error')).toHaveTextContent('cancelada');
+  });
+});
+
 describe('ayudas de cobro', () => {
+  it('HU-033 · estado de la cuota, quién recibió y cuotas del pago', () => {
+    expect(api.claseDeEstadoCuota('Vencida')).toBe('st-vencida');
+    expect(api.claseDeEstadoCuota('Parcial')).toBe('st-vencer');
+    expect(api.claseDeEstadoCuota('Pagada')).toBe('st-vigente');
+    expect(api.claseDeEstadoCuota('Pendiente')).toBe('st-off');
+    expect(api.textoDeEstadoCuota({ estado: 'Vencida', dias_mora: 1 })).toBe('Vencida · 1 día');
+    expect(api.textoDeEstadoCuota({ estado: 'Parcial', dias_mora: 0 })).toBe('Parcial');
+    expect(api.recibidoDe({ recibido_por_texto: 'Sin dato', medio_texto: '' })).toBe('Recibió Sin dato');
+    const aplicaciones = [3, 1, 2].map((numero) => ({ cuota_id: numero, numero, valor: '1' }));
+    expect(api.cuotasDe({ aplicaciones })).toBe('Cuotas 1, 2 y 3');
+    expect(api.cuotasDe({ aplicaciones: [] })).toBe('');
+  });
+
   it('claseDeEstadoCobro', () => {
     expect(api.claseDeEstadoCobro('Pagada')).toBe('st-vigente');
     expect(api.claseDeEstadoCobro('En mora')).toBe('st-vencida');

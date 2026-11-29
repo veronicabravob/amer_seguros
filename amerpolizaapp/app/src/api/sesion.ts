@@ -6,7 +6,7 @@ import { pedir } from './client';
  * Secciones de la aplicación que un rol puede ver (HU-002). Las calcula el backend con la
  * matriz de permisos de `apps/usuarios/permisos.py` (HU-020).
  */
-export type Seccion = 'dashboard' | 'clientes' | 'polizas' | 'configuracion';
+export type Seccion = 'dashboard' | 'clientes' | 'polizas' | 'cobros' | 'configuracion';
 
 /** Acciones de la matriz de HU-020 (`"<modulo>.<accion>"`), tal como las entrega `/me`. */
 export type Accion =

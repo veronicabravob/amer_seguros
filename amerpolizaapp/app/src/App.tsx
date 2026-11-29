@@ -7,6 +7,7 @@ import DashboardPage from './pages/DashboardPage';
 import PolizasListPage from './pages/polizas/PolizasListPage';
 import PolizaDetailPage from './pages/polizas/PolizaDetailPage';
 import PolizaCreatePage from './pages/polizas/PolizaCreatePage';
+import PorCobrarPage from './pages/cobros/PorCobrarPage';
 import ClientesListPage from './pages/clientes/ClientesListPage';
 import ClienteFormPage from './pages/clientes/ClienteFormPage';
 import ClienteDetailPage from './pages/clientes/ClienteDetailPage';
@@ -53,6 +54,11 @@ function App() {
             <Route element={<RutaConPermiso accion="polizas.editar" />}>
               <Route path=":id/renovar" element={<PolizaCreatePage />} />
             </Route>
+          </Route>
+
+          {/* HU-033: módulo Cobros (Por cobrar; HU-034 a HU-037 agregan sus pestañas). */}
+          <Route path="cobros" element={<RutaConPermiso seccion="cobros" />}>
+            <Route index element={<PorCobrarPage />} />
           </Route>
 
           <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>
