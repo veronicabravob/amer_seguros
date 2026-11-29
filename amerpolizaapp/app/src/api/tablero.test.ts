@@ -1,7 +1,16 @@
-/** HU-021 — módulo del API del tablero y formatos de los indicadores. */
+/** HU-038 — módulo del API del tablero y formatos de sus textos. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { obtenerAtencion, obtenerCarteraRamo, obtenerKpis, obtenerProduccion, rutaVerTodo } from './tablero';
+import {
+  cierreAnterior,
+  fechaLarga,
+  marcasEje,
+  nombreDeMes,
+  obtenerResumen,
+  periodoAnterior,
+  rutaCompromiso,
+  RUTAS_PARA_HOY,
+} from './tablero';
 import { alturaBarra, millones, variacionClase, variacionTexto } from '../data/helpers';
 
 function respuesta(estado: number, cuerpo: unknown) {
@@ -16,26 +25,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const url = (n = 0) => String(vi.mocked(fetch).mock.calls[n][0]);
-
-describe('obtenerKpis', () => {
-  it('consulta GET /api/dashboard/kpis', async () => {
-    await obtenerKpis();
-    expect(url()).toBe('/api/dashboard/kpis');
+describe('obtenerResumen', () => {
+  it('consulta GET /api/dashboard/resumen', async () => {
+    await obtenerResumen();
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe('/api/dashboard/resumen');
   });
 });
 
-describe('HU-022 · bandeja', () => {
-  it('consulta GET /api/dashboard/atencion', async () => {
-    await obtenerAtencion();
-    expect(url()).toBe('/api/dashboard/atencion');
+describe('D7 · enlaces de «Para hoy»', () => {
+  it('llevan a los listados filtrados que ya existen', () => {
+    expect(RUTAS_PARA_HOY.vencidas).toBe('/polizas?estado=vencida');
+    expect(RUTAS_PARA_HOY.porVencer).toBe('/polizas?estado=por_vencer');
+    expect(RUTAS_PARA_HOY.cuotasVencidas).toBe('/cobros?estado=vencida');
+    expect(rutaCompromiso(42)).toBe('/polizas/42?tab=cobros');
+  });
+});
+
+describe('D2 · textos de fechas', () => {
+  it.each([
+    ['2026-11-29', '1–29 oct'],
+    ['2026-03-31', '1–28 feb'],
+    ['2024-03-31', '1–29 feb'],
+    ['2026-01-15', '1–15 dic'],
+  ])('periodoAnterior(%s) = %s', (fecha, esperado) => {
+    expect(periodoAnterior(fecha)).toBe(esperado);
   });
 
-  it('CA-6 "Ver todo" con el chip del API o el listado completo', () => {
-    expect(rutaVerTodo('vencida')).toBe('/polizas?estado=vencida');
-    expect(rutaVerTodo('por_vencer')).toBe('/polizas?estado=por_vencer');
-    expect(rutaVerTodo(null)).toBe('/polizas');
-    expect(rutaVerTodo(undefined)).toBe('/polizas');
+  it('cierre del mes anterior, fecha larga y nombre del mes', () => {
+    expect(cierreAnterior('2026-01-10')).toBe('dic');
+    expect(fechaLarga('2026-11-29')).toBe('29 de noviembre de 2026');
+    expect(nombreDeMes('2026-04')).toBe('abril 2026');
+  });
+});
+
+describe('D3 · marcas del eje', () => {
+  it.each([
+    [0, [0]],
+    [893_945_307, [0, 500_000_000, 1_000_000_000]],
+    [1_000_000_000, [0, 500_000_000, 1_000_000_000]],
+    [280_000_000, [0, 100_000_000, 200_000_000, 300_000_000]],
+    [7, [0, 5, 10]],
+  ])('marcasEje(%s)', (mayor, esperado) => {
+    expect(marcasEje(mayor)).toEqual(esperado);
   });
 });
 
@@ -53,7 +84,7 @@ describe('HU-021 CA-5 · millones', () => {
   });
 });
 
-describe('HU-021 CA-2/CA-3 · variación', () => {
+describe('variación', () => {
   it.each([
     [4.2, '▲ 4,2%'],
     [-12.5, '▼ 12,5%'],
@@ -76,23 +107,14 @@ describe('HU-021 CA-2/CA-3 · variación', () => {
   });
 });
 
-describe('HU-023 · producción y cartera', () => {
-  it('consulta la serie de seis meses y la cartera por ramo', async () => {
-    await obtenerProduccion();
-    await obtenerProduccion(12);
-    await obtenerCarteraRamo();
-    expect(url(0)).toBe('/api/dashboard/produccion?meses=6');
-    expect(url(1)).toBe('/api/dashboard/produccion?meses=12');
-    expect(url(2)).toBe('/api/dashboard/cartera-ramo');
-  });
-
+describe('alturaBarra', () => {
   it.each([
     [18, 18, '100%'],
     [9, 18, '50%'],
     [0, 18, '0%'],
     [0, 0, '0%'],
     [5, 0, '0%'],
-  ])('CA-4 alturaBarra(%s, %s) = %s', (valor, mayor, esperado) => {
+  ])('alturaBarra(%s, %s) = %s', (valor, mayor, esperado) => {
     expect(alturaBarra(valor, mayor)).toBe(esperado);
   });
 });

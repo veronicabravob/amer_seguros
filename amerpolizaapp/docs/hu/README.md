@@ -59,6 +59,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-021 — Indicadores del tablero](HU-021-kpis.md)
 - [HU-022 — Bandeja "Requiere tu atención"](HU-022-requiere-atencion.md)
 - [HU-023 — Producción mensual y cartera por ramo](HU-023-produccion-cartera.md)
+- [HU-038 — Tablero renovado](HU-038-tablero-renovado.md) *(reemplaza la bandeja de HU-022 y los bloques de HU-021 y HU-023)*
 
 ### E7 — Operación masiva y comunicaciones
 - [HU-024 — Selección múltiple y acciones masivas](HU-024-acciones-masivas.md)

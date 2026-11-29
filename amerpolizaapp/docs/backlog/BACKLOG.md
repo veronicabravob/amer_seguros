@@ -34,7 +34,7 @@ Una épica se da por cerrada sólo cuando:
 | E4 | Pólizas — consulta | HU-012, HU-013 | Listado con filtros, chips y vistas tabla/tarjetas, y detalle completo por pestañas, con datos reales | E1, E3 | L |
 | E5 | Pólizas — emisión | HU-014, HU-015 | Asistente de 4 pasos que emite una póliza y muestra su liquidación correcta | E4 | XL |
 | E6 | Vendedores y comisiones | HU-017, HU-018, HU-016 | Alta de vendedor con su esquema, renovación de una póliza y consulta de comisiones del periodo | E5 | L |
-| E7 | Tablero y alertas | HU-021, HU-022, HU-023 | Tablero con indicadores calculados y bandeja "Requiere tu atención" que lleva a la acción | E4, E5 | M |
+| E7 | Tablero y alertas | HU-021, HU-022, HU-023, HU-038 | Tablero de una pantalla con indicadores de negocio, producción, renovaciones, cartera por edades y «Para hoy» | E4, E5 | M |
 | E8 | Operación masiva y comunicaciones | HU-024, HU-025, HU-026 | Selección múltiple con exportación a Excel y aviso automático de vencimiento | E4, E3 | M |
 | E9 | Expediente de la póliza y del cliente | HU-027 … HU-032 | Pestañas de anexos, archivos, bitácora de cobro, siniestros e historial con datos reales, y archivos del cliente en su ficha | E5, E3 | L |
 | E10 | Cobros | HU-033 … HU-037, HU-039 | Cuotas por póliza, pagos con quién los recibió, listado Por cobrar; luego recibos y caja, por pagar a aseguradoras, comisiones por cobrar y liquidación de vendedores por lo pagado | E9, E6 | XL |
@@ -82,6 +82,9 @@ todo lo demás quedaría por rehacer.
 
 ### E7 — Tablero y alertas · *Should*
 **Demo:** el tablero deja de mostrar números fijos y la bandeja lleva a renovar en un clic.
+**HU-038 (Must, pedido del cliente):** el cliente rechazó la bandeja larga: el tablero se renueva
+con primas y comisiones del mes, cartera por cobrar y por edades, renovaciones a 30/60/90 días,
+composición de la cartera vigente y un resumen «Para hoy» de conteos con enlace al listado.
 
 ### E8 — Operación masiva y comunicaciones · *Should*
 **Demo:** seleccionar cinco pólizas por vencer, exportarlas y disparar el aviso al cliente.

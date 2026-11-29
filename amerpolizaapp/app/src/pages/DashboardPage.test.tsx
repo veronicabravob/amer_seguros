@@ -1,4 +1,4 @@
-/** HU-021, HU-022 y HU-023 — el tablero conectado al API. */
+/** HU-038 — el tablero renovado conectado al API. */
 
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,22 +12,107 @@ import DashboardPage from './DashboardPage';
 
 vi.mock('../api/tablero', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/tablero')>()),
-  obtenerKpis: vi.fn(),
-  obtenerAtencion: vi.fn(),
-  obtenerProduccion: vi.fn(),
-  obtenerCarteraRamo: vi.fn(),
+  obtenerResumen: vi.fn(),
 }));
 
-function kpis(extra: Partial<api.Kpis> = {}): api.Kpis {
+const MESES = ['Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov'];
+
+function serie(primas: number[] = [0, 1, 2, 3, 4, 9, 5, 2, 3, 3, 3, 5], conComision = true): api.MesProduccion[] {
+  return MESES.map((etiqueta, i) => {
+    const mes = i === 0 ? '2025-12' : `2026-${String(i).padStart(2, '0')}`;
+    return {
+      mes,
+      etiqueta,
+      polizas: primas[i] * 10,
+      renovaciones: 0,
+      prima: `${primas[i] * 100_000_000}.00`,
+      comision: conComision ? `${primas[i] * 15_000_000}.00` : null,
+      actual: i === 11,
+    };
+  });
+}
+
+function grupos(nombres: string[]): api.Grupo[] {
+  return nombres.map((nombre, i) => ({
+    nombre,
+    otros: nombre === 'Otros' ? 4 : 0,
+    polizas: 10 - i,
+    prima: `${(10 - i) * 100_000_000}.00`,
+    comision: '1000.00',
+    porcentaje: 30 - i * 4,
+  }));
+}
+
+function resumen(extra: Partial<api.Resumen> = {}): api.Resumen {
   return {
-    fecha_corte: '2026-11-27',
-    fecha_comparacion: '2026-10-31',
+    fecha_corte: '2026-11-29',
     alcance: 'agencia',
-    polizas_activas: { valor: 685, anterior: 657, variacion: 4.3 },
-    prima_cartera: { valor: '4812000000.00', anterior: '4505000000.00', variacion: 6.8 },
-    por_vencer: { valor: 23, anterior: 25, variacion: -8 },
-    renovaciones_abiertas: { valor: 11, anterior: 11, variacion: 0, vencidas: 3 },
+    indicadores: {
+      polizas_vigentes: { valor: 1047, anterior: 958, variacion: 9.3 },
+      primas_mes: { valor: '524817649.78', anterior: '288711885.82', variacion: 81.8, polizas: 99 },
+      comisiones_mes: { valor: '117992167.65', anterior: '43894508.68', variacion: -12.5 },
+      cartera: { saldo: '3962222203.87', vencido: '3254103316.09', cuotas_vencidas: 1184 },
+      renovaciones: { polizas: 58, prima: '80695735.91', vencidas_sin_renovar: 10 },
+    },
+    produccion: { serie: serie(), prima_total: '4000000000.00' },
+    renovaciones: {
+      ventanas: [
+        { desde: 0, hasta: 30, polizas: 58, prima: '80695735.91' },
+        { desde: 31, hasta: 60, polizas: 89, prima: '320008503.94' },
+        { desde: 61, hasta: 90, polizas: 116, prima: '272093450.92' },
+      ],
+      resultado: { dias: 90, renovadas: 1, sin_renovar: 1, no_renovables: 1, porcentaje_renovado: 33.3 },
+    },
+    cartera: {
+      saldo: '1000.00',
+      tramos: [
+        { clave: 'al_dia', etiqueta: 'Al día', saldo: '500.00', cuotas: 5, porcentaje: 50 },
+        { clave: 'd1_30', etiqueta: '1–30 días', saldo: '200.00', cuotas: 2, porcentaje: 20 },
+        { clave: 'd31_60', etiqueta: '31–60 días', saldo: '0.00', cuotas: 0, porcentaje: 0 },
+        { clave: 'd60', etiqueta: 'Más de 60 días', saldo: '300.00', cuotas: 1, porcentaje: 30 },
+      ],
+    },
+    composicion: {
+      aseguradoras: grupos(['Solidaria', 'Sura', 'Otros']),
+      ramos: grupos(['Autos', 'Cumplimiento']),
+      vendedores: grupos(['Agencia Norte']),
+    },
+    para_hoy: {
+      vencidas: 38,
+      por_vencer: 58,
+      cuotas_vencidas: { cuotas: 1184, saldo: '3254103316.09' },
+      compromisos: {
+        total: 5,
+        elementos: [
+          { poliza_id: 7, numero: 'AUT-1', cliente: 'Cliente Uno', saldo: '1190000.00', fecha: '2026-11-25' },
+          { poliza_id: 8, numero: 'AUT-2', cliente: 'Cliente Dos', saldo: '990000.00', fecha: '2026-11-26' },
+          { poliza_id: 9, numero: 'AUT-3', cliente: 'Cliente Tres', saldo: '90000.00', fecha: '2026-11-29' },
+        ],
+      },
+    },
     ...extra,
+  };
+}
+
+function vacio(): api.Resumen {
+  const base = resumen();
+  return {
+    ...base,
+    indicadores: {
+      polizas_vigentes: { valor: 0, anterior: 0, variacion: null },
+      primas_mes: { valor: '0.00', anterior: '0.00', variacion: null, polizas: 0 },
+      comisiones_mes: { valor: '0.00', anterior: '0.00', variacion: null },
+      cartera: { saldo: '0.00', vencido: '0.00', cuotas_vencidas: 0 },
+      renovaciones: { polizas: 0, prima: '0.00', vencidas_sin_renovar: 0 },
+    },
+    produccion: { serie: serie(Array(12).fill(0)), prima_total: '0.00' },
+    renovaciones: {
+      ventanas: base.renovaciones.ventanas.map((v) => ({ ...v, polizas: 0, prima: '0.00' })),
+      resultado: { dias: 90, renovadas: 0, sin_renovar: 0, no_renovables: 0, porcentaje_renovado: null },
+    },
+    cartera: { saldo: '0.00', tramos: base.cartera!.tramos.map((t) => ({ ...t, saldo: '0.00', cuotas: 0, porcentaje: 0 })) },
+    composicion: { aseguradoras: [], ramos: [], vendedores: [] },
+    para_hoy: { vencidas: 0, por_vencer: 0, cuotas_vencidas: { cuotas: 0, saldo: '0.00' }, compromisos: { total: 0, elementos: [] } },
   };
 }
 
@@ -36,9 +121,9 @@ function Ruta() {
   return <div data-testid="ruta">{pathname + search}</div>;
 }
 
-function montar() {
+function montar(rol = 'Administrador') {
   return render(
-    <ConSesion usuario={usuarioDePrueba('Administrador')}>
+    <ConSesion usuario={usuarioDePrueba(rol)}>
       <MemoryRouter initialEntries={['/dashboard']}>
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
@@ -49,373 +134,218 @@ function montar() {
   );
 }
 
-const tarjeta = (clave: string) => screen.getByTestId(`kpi-${clave}`);
-
 beforeEach(() => {
-  vi.mocked(api.obtenerKpis).mockReset();
-  vi.mocked(api.obtenerAtencion).mockReset();
-  vi.mocked(api.obtenerKpis).mockResolvedValue(kpis());
-  vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([]));
-  vi.mocked(api.obtenerProduccion).mockReset();
-  vi.mocked(api.obtenerCarteraRamo).mockReset();
-  vi.mocked(api.obtenerProduccion).mockResolvedValue(produccion());
-  vi.mocked(api.obtenerCarteraRamo).mockResolvedValue(CARTERA);
+  vi.mocked(api.obtenerResumen).mockReset();
+  vi.mocked(api.obtenerResumen).mockResolvedValue(resumen());
 });
 
-describe('HU-021 · indicadores del tablero', () => {
-  it('CA-1 muestra los valores del API, no valores fijos', async () => {
-    vi.mocked(api.obtenerKpis).mockResolvedValue(
-      kpis({ polizas_activas: { valor: 1234, anterior: 0, variacion: null } }),
-    );
+describe('HU-038 · indicadores', () => {
+  it('muestra los cinco indicadores del API con su comparación', async () => {
     montar();
-
-    expect(await screen.findByText('1.234')).toBeInTheDocument();
-    expect(screen.getByTestId('kpi-por-vencer-valor')).toHaveTextContent('23');
-    expect(screen.getByTestId('kpi-renovaciones-valor')).toHaveTextContent('11');
-    expect(screen.queryByText('685')).not.toBeInTheDocument();
-    expect(api.obtenerKpis).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('kpi-vigentes-valor')).toHaveTextContent('1.047');
+    expect(screen.getByTestId('kpi-vigentes-nota')).toHaveTextContent('▲ 9,3% vs cierre de oct');
+    expect(screen.getByTestId('kpi-vigentes-nota')).toHaveClass('up');
+    expect(screen.getByTestId('kpi-primas-valor')).toHaveTextContent('$524,8M');
+    expect(screen.getByTestId('kpi-primas-valor')).toHaveAttribute('title', '$ 524.817.650');
+    expect(screen.getByTestId('kpi-primas')).toHaveTextContent('99 pólizas');
+    expect(screen.getByTestId('kpi-primas-nota')).toHaveTextContent('▲ 81,8% vs 1–29 oct');
+    expect(screen.getByTestId('kpi-comisiones-nota')).toHaveTextContent('▼ 12,5% vs 1–29 oct');
+    expect(screen.getByTestId('kpi-comisiones-nota')).toHaveClass('dn');
+    expect(screen.getByTestId('kpi-cartera-valor')).toHaveTextContent('$3.962,2M');
+    expect(screen.getByTestId('kpi-cartera-nota')).toHaveTextContent('$3.254,1M vencido (82%)');
+    expect(screen.getByTestId('kpi-renovaciones-valor')).toHaveTextContent('58');
+    expect(screen.getByTestId('kpi-renovaciones')).toHaveTextContent('$80,7M en prima');
+    expect(screen.getByTestId('kpi-renovaciones-nota')).toHaveTextContent('10 vencidas sin renovar');
+    expect(api.obtenerResumen).toHaveBeenCalledTimes(1);
   });
 
   it('muestra "…" mientras carga', () => {
-    vi.mocked(api.obtenerKpis).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.obtenerResumen).mockReturnValue(new Promise(() => {}));
     montar();
-    expect(screen.getByTestId('kpi-activas-valor')).toHaveTextContent('…');
     expect(screen.getByTestId('kpis')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getAllByText('…')).toHaveLength(5);
+    expect(screen.getByTestId('tablero-alcance')).toHaveTextContent('Cargando…');
   });
 
-  it('CA-2 variación con signo y color: verde al alza, rojo a la baja, neutra sin cambio', async () => {
-    vi.mocked(api.obtenerKpis).mockResolvedValue(kpis());
-    montar();
-
-    const alza = await screen.findByTestId('kpi-activas-variacion');
-    expect(alza).toHaveTextContent('▲ 4,3% vs mes anterior');
-    expect(alza).toHaveClass('up');
-    const baja = screen.getByTestId('kpi-por-vencer-variacion');
-    expect(baja).toHaveTextContent('▼ 8% vs mes anterior');
-    expect(baja).toHaveClass('dn');
-    const igual = screen.getByTestId('kpi-renovaciones-variacion');
-    expect(igual).toHaveTextContent('= 0% vs mes anterior');
-    expect(igual).not.toHaveClass('up');
-    expect(igual).not.toHaveClass('dn');
+  it('sin permisos de comisiones ni de cobros no hay esas tarjetas ni la cartera', async () => {
+    const base = resumen();
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...base,
+      indicadores: { ...base.indicadores, comisiones_mes: null, cartera: null },
+      cartera: null,
+      produccion: { ...base.produccion, serie: serie(undefined, false) },
+      para_hoy: { ...base.para_hoy, cuotas_vencidas: null, compromisos: null },
+    });
+    montar('Recepción');
+    await screen.findByTestId('kpi-vigentes');
+    expect(screen.queryByTestId('kpi-comisiones')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kpi-cartera')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cartera')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hoy-cuotas')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hoy-compromisos')).not.toBeInTheDocument();
+    expect(screen.queryByText('Comisiones')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('btn-crear-poliza')).not.toBeInTheDocument();
   });
 
-  it('CA-3 sin historia omite la variación en lugar de mostrar 0 %', async () => {
-    vi.mocked(api.obtenerKpis).mockResolvedValue(
-      kpis({
-        polizas_activas: { valor: 2, anterior: 0, variacion: null },
-        prima_cartera: { valor: '2380000.00', anterior: '0.00', variacion: null },
-        por_vencer: { valor: 1, anterior: 0, variacion: null },
-        renovaciones_abiertas: { valor: 2, anterior: 0, variacion: null, vencidas: 1 },
-      }),
-    );
+  it('cartera sin vencido dice "Sin saldo vencido"; sin variación no hay nota', async () => {
+    const base = resumen();
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...base,
+      indicadores: {
+        ...base.indicadores,
+        polizas_vigentes: { valor: 3, anterior: 0, variacion: null },
+        cartera: { saldo: '1000.00', vencido: '0.00', cuotas_vencidas: 0 },
+        renovaciones: { polizas: 1, prima: '10.00', vencidas_sin_renovar: 0 },
+      },
+    });
     montar();
-
-    await screen.findByText('$2,4M');
-    expect(screen.queryByTestId('kpi-activas-variacion')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('kpi-prima-variacion')).not.toBeInTheDocument();
-    expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
-    expect(within(tarjeta('por-vencer')).getByTestId('kpi-por-vencer-nota')).toHaveTextContent(
-      'Requieren gestión',
-    );
-    expect(within(tarjeta('renovaciones')).getByTestId('kpi-renovaciones-nota')).toHaveTextContent(
-      '1 vencida',
-    );
-  });
-
-  it('CA-3 sin historia ni pendientes no muestra ninguna línea', async () => {
-    vi.mocked(api.obtenerKpis).mockResolvedValue(
-      kpis({
-        por_vencer: { valor: 0, anterior: 0, variacion: null },
-        renovaciones_abiertas: { valor: 0, anterior: 0, variacion: null, vencidas: 0 },
-      }),
-    );
-    montar();
-    await screen.findByTestId('kpi-activas-variacion');
-    expect(screen.queryByTestId('kpi-por-vencer-nota')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('kpi-cartera-nota')).toHaveTextContent('Sin saldo vencido');
+    expect(screen.queryByTestId('kpi-vigentes-nota')).not.toBeInTheDocument();
     expect(screen.queryByTestId('kpi-renovaciones-nota')).not.toBeInTheDocument();
   });
 
-  it('CA-5 la prima se abrevia en millones con el valor exacto al pasar el cursor', async () => {
-    vi.mocked(api.obtenerKpis).mockResolvedValue(kpis());
-    montar();
-
-    const valor = await screen.findByTestId('kpi-prima-valor');
-    expect(valor).toHaveTextContent('$4.812M');
-    expect(valor).toHaveAttribute('title', '$ 4.812.000.000');
-    expect(screen.getByTestId('kpi-activas-valor')).not.toHaveAttribute('title');
+  it('el asesor ve el resumen de su cartera', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue({ ...resumen(), alcance: 'propia' });
+    montar('Asesor comercial');
+    expect(await screen.findByText('Resumen de tu cartera')).toBeInTheDocument();
+    expect(screen.getByTestId('tablero-alcance')).toHaveTextContent('Corte al 29 de noviembre de 2026 · sólo tus pólizas');
   });
 
-  it('un error muestra el aviso y "Reintentar" vuelve a consultar', async () => {
-    vi.mocked(api.obtenerKpis)
-      .mockRejectedValueOnce(
-        new ApiError(500, { codigo: 'error_interno', mensaje: 'Ocurrió un error inesperado' }),
-      )
-      .mockResolvedValueOnce(kpis());
+  it('un error muestra el mensaje y "Reintentar" vuelve a consultar', async () => {
+    vi.mocked(api.obtenerResumen).mockRejectedValueOnce(
+      new ApiError(500, { codigo: 'error', mensaje: 'Falla del servidor' }),
+    );
     montar();
-
-    expect(await screen.findByTestId('kpis-error')).toHaveTextContent('Ocurrió un error inesperado');
+    expect(await screen.findByTestId('tablero-error')).toHaveTextContent('Falla del servidor');
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByTestId('kpi-prima-valor')).toHaveTextContent('$4.812M');
+    expect(await screen.findByTestId('kpi-vigentes')).toBeInTheDocument();
+    expect(api.obtenerResumen).toHaveBeenCalledTimes(2);
   });
 });
 
-function elemento(extra: Partial<api.ElementoAtencion> = {}): api.ElementoAtencion {
-  return {
-    poliza_id: 7,
-    numero: 'AUT-4451-08',
-    cliente_id: 3,
-    cliente: 'Alberto Guzmán Latorre',
-    ramo: 'Autos/Vehículos · Vehículos livianos',
-    tipo: 'vencida',
-    etiqueta_tipo: 'Vencida',
-    color: 'red',
-    dias_restantes: -26,
-    detalle: 'AUT-4451-08 · Autos/Vehículos · vencida hace 26 días',
-    accion: 'renovar',
-    etiqueta_accion: 'Renovar',
-    ...extra,
-  };
-}
-
-function bandeja(elementos: api.ElementoAtencion[], extra: Partial<api.Atencion> = {}): api.Atencion {
-  return {
-    total: elementos.length,
-    por_tipo: { vencida: 0, por_vencer: 0, renovacion: 0, cobro: 0 },
-    ver_todo: elementos.length ? 'vencida' : null,
-    elementos,
-    ...extra,
-  };
-}
-
-describe('HU-022 · bandeja "Requiere tu atención"', () => {
-  it('CA-1 lista los elementos en el orden del API con cliente, detalle, tipo y acción', async () => {
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(
-      bandeja([
-        elemento(),
-        elemento({
-          poliza_id: 8,
-          numero: '100-0575-31',
-          cliente: 'Estructuras Livianas SAS',
-          tipo: 'por_vencer',
-          etiqueta_tipo: 'Por vencer',
-          color: 'amb',
-          detalle: '100-0575-31 · Cumplimiento · vence en 12 días',
-          accion: 'contactar',
-          etiqueta_accion: 'Contactar',
-        }),
-      ]),
+describe('HU-038 · producción de doce meses', () => {
+  it('doce meses con el actual resaltado y su lectura arriba', async () => {
+    montar();
+    const nov = await screen.findByTestId('prod-mes-2026-11');
+    expect(screen.getAllByTestId(/^prod-mes-/)).toHaveLength(12);
+    expect(nov).toHaveClass('hoy');
+    expect(nov).toHaveAttribute('aria-pressed', 'true');
+    expect(nov).toHaveAccessibleName(
+      'noviembre 2026: $ 500.000.000 en primas, $ 75.000.000 en comisiones, 50 pólizas',
     );
-    montar();
-
-    const filas = await screen.findAllByTestId('atencion-fila');
-    expect(filas).toHaveLength(2);
-    expect(filas[0]).toHaveTextContent('Alberto Guzmán Latorre');
-    expect(filas[0]).toHaveTextContent('vencida hace 26 días');
-    expect(within(filas[0]).getByTestId('atencion-tipo')).toHaveTextContent('Vencida');
-    expect(within(filas[1]).getByTestId('atencion-accion')).toHaveTextContent('Contactar');
-    expect(screen.queryByText('Distribuidora El Roble SAS')).not.toBeInTheDocument();
+    expect(screen.getByTestId('produccion-lectura')).toHaveTextContent('Noviembre 2026 (en curso)');
+    expect(screen.getByTestId('prod-mes-2026-05').querySelector('.tb-b.pri')).toHaveStyle({ height: '90%' });
+    expect(screen.getByTestId('prod-mes-2025-12').querySelector('.tb-b.pri')).toHaveStyle({ height: '0%' });
   });
 
-  it('CA-2 semáforo: rojo vencida, ámbar por vencer, verde azulado renovación', async () => {
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(
-      bandeja([
-        elemento(),
-        elemento({ poliza_id: 8, tipo: 'por_vencer', color: 'amb', etiqueta_tipo: 'Por vencer' }),
-        elemento({ poliza_id: 9, tipo: 'renovacion', color: 'teal', etiqueta_tipo: 'Renovación' }),
-      ]),
-    );
+  it('al señalar un mes la lectura muestra ese mes', async () => {
     montar();
+    const mayo = await screen.findByTestId('prod-mes-2026-05');
+    await userEvent.hover(mayo);
+    const lectura = screen.getByTestId('produccion-lectura');
+    expect(lectura).toHaveTextContent('Mayo 2026');
+    expect(lectura).toHaveTextContent('$900M en primas');
+    expect(lectura).toHaveTextContent('$135M en comisiones');
+    expect(lectura).toHaveTextContent('90 pólizas');
+    await userEvent.unhover(mayo);
+    expect(screen.getByTestId('produccion-lectura')).toHaveTextContent('Noviembre 2026');
+    await userEvent.click(screen.getByTestId('prod-mes-2026-02'));
+    expect(screen.getByTestId('produccion-lectura')).toHaveTextContent('Febrero 2026');
+  });
+});
 
-    const tipos = await screen.findAllByTestId('atencion-tipo');
-    expect(tipos.map((t) => t.className)).toEqual(['att-type red', 'att-type amb', 'att-type teal']);
+describe('HU-038 · Para hoy', () => {
+  it('conteos con enlace al listado filtrado', async () => {
+    montar();
+    expect(await screen.findByTestId('hoy-vencidas-valor')).toHaveTextContent('38');
+    expect(screen.getByTestId('hoy-por-vencer-valor')).toHaveTextContent('58');
+    expect(screen.getByTestId('hoy-cuotas')).toHaveTextContent('$3.254,1M en mora');
+    expect(screen.getByTestId('hoy-cuotas-valor')).toHaveTextContent('1.184');
+    expect(screen.getByTestId('hoy-vencidas')).toHaveAttribute('href', '/polizas?estado=vencida');
+    expect(screen.getByTestId('hoy-cuotas')).toHaveAttribute('href', '/cobros?estado=vencida');
+    await userEvent.click(screen.getByTestId('hoy-por-vencer'));
+    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas?estado=por_vencer');
   });
 
-  it('CA-3 "Renovar" abre la renovación; "Contactar" el cliente; "Gestionar" la póliza', async () => {
-    expect(api.destinoDeAccion(elemento())).toBe('/polizas/7/renovar');
-    expect(api.destinoDeAccion(elemento({ accion: 'contactar' }))).toBe('/clientes/3');
-    expect(api.destinoDeAccion(elemento({ accion: 'gestionar' }))).toBe('/polizas/7');
-    expect(api.destinoDeAccion(elemento({ accion: 'recordar' }))).toBe('/polizas/7?tab=cobros');
-
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()]));
+  it('hasta tres compromisos de cobro con el total y enlace a la bitácora', async () => {
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: 'Renovar' }));
-    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/7/renovar');
+    expect(await screen.findByTestId('hoy-compromisos-valor')).toHaveTextContent('5');
+    const filas = screen.getAllByTestId('hoy-compromiso');
+    expect(filas).toHaveLength(3);
+    expect(within(filas[0]).getByText('AUT-1')).toBeInTheDocument();
+    expect(filas[0]).toHaveAttribute('href', '/polizas/7?tab=cobros');
+    expect(screen.getByTestId('hoy-compromisos')).toHaveTextContent('y 2 más');
   });
 
-  it('HU-029 CA-5 la fila de cobro en ámbar con su saldo y "Recordar" abre la bitácora de cobro', async () => {
-    const cobro = elemento({
-      poliza_id: 12,
-      numero: 'HOG-0091-22',
-      cliente: 'Marta Lucía Pineda',
-      tipo: 'cobro',
-      etiqueta_tipo: 'Cobro',
-      color: 'amb',
-      detalle: 'HOG-0091-22 · Hogar · saldo $ 1.000.000',
-      accion: 'recordar',
-      etiqueta_accion: 'Recordar',
+  it('un conteo en cero se ve atenuado', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...resumen(),
+      para_hoy: { vencidas: 0, por_vencer: 2, cuotas_vencidas: null, compromisos: { total: 0, elementos: [] } },
     });
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(
-      bandeja([elemento(), cobro], { por_tipo: { vencida: 1, por_vencer: 0, renovacion: 0, cobro: 1 } }),
-    );
     montar();
-
-    const filas = await screen.findAllByTestId('atencion-fila');
-    expect(filas[1]).toHaveAttribute('data-tipo', 'cobro');
-    expect(filas[1]).toHaveTextContent('Marta Lucía Pineda');
-    expect(filas[1]).toHaveTextContent('saldo $ 1.000.000');
-    expect(within(filas[1]).getByTestId('atencion-tipo')).toHaveTextContent('Cobro');
-    expect(within(filas[1]).getByTestId('atencion-tipo')).toHaveClass('amb');
-    await userEvent.click(within(filas[1]).getByRole('button', { name: 'Recordar' }));
-    expect(screen.getByTestId('ruta')).toHaveTextContent('/polizas/12?tab=cobros');
-  });
-
-  it('CA-4 sin pendientes muestra "No tienes pendientes por ahora"', async () => {
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([]));
-    montar();
-    expect(await screen.findByTestId('atencion-vacia')).toHaveTextContent('No tienes pendientes por ahora');
-    expect(screen.queryAllByTestId('atencion-fila')).toHaveLength(0);
-    expect(screen.getByTestId('atencion-ver-todo')).toHaveAttribute('href', '/polizas');
-  });
-
-  it('CA-6 "Ver todo" lleva al listado con el chip que indica el API', async () => {
-    vi.mocked(api.obtenerAtencion).mockResolvedValue(bandeja([elemento()], { ver_todo: 'por_vencer' }));
-    montar();
-    await screen.findAllByTestId('atencion-fila');
-    expect(screen.getByTestId('atencion-ver-todo')).toHaveAttribute('href', '/polizas?estado=por_vencer');
-  });
-
-  it('un error muestra el aviso y "Reintentar"', async () => {
-    vi.mocked(api.obtenerAtencion)
-      .mockRejectedValueOnce(new ApiError(500, { codigo: 'error_interno', mensaje: 'Falló la bandeja' }))
-      .mockResolvedValueOnce(bandeja([elemento()]));
-    montar();
-    const aviso = await screen.findByTestId('atencion-error');
-    expect(aviso).toHaveTextContent('Falló la bandeja');
-    await userEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findAllByTestId('atencion-fila')).toHaveLength(1);
+    expect(await screen.findByTestId('hoy-vencidas')).toHaveClass('cero');
+    expect(screen.getByTestId('hoy-por-vencer')).not.toHaveClass('cero');
+    expect(screen.queryByText(/más$/)).not.toBeInTheDocument();
   });
 });
 
-function mes(m: string, etiqueta: string, nuevas: number, actual = false): api.MesProduccion {
-  return { mes: m, etiqueta, nuevas, renovaciones: 0, prima: '0.00', actual };
-}
-
-function produccion(extra: Partial<api.Produccion> = {}): api.Produccion {
-  return {
-    serie: [
-      mes('2026-06', 'Jun', 9),
-      mes('2026-07', 'Jul', 12),
-      mes('2026-08', 'Ago', 0),
-      mes('2026-09', 'Sep', 14),
-      mes('2026-10', 'Oct', 16),
-      mes('2026-11', 'Nov', 4, true),
-    ],
-    mes_actual: 4,
-    variacion: -75,
-    ...extra,
-  };
-}
-
-const CARTERA: api.RamoCartera[] = [
-  { ramo: 'Cumplimiento', polizas: 4, prima: '77100000.00', comision: '11565000.00', porcentaje: 100 },
-  { ramo: 'Autos/Vehículos', polizas: 1, prima: '42800000.00', comision: '6420000.00', porcentaje: 56 },
-];
-
-describe('HU-023 · producción mensual', () => {
-  it('CA-1 seis columnas con el mes en curso resaltado y su total arriba', async () => {
+describe('HU-038 · renovaciones, cartera y composición', () => {
+  it('ventanas de renovación y resultado de 90 días', async () => {
     montar();
-    const columnas = await screen.findAllByRole('img', { name: /pólizas? nuevas?/ });
-    expect(columnas).toHaveLength(6);
-    expect(screen.getByTestId('prod-mes-2026-11')).toHaveClass('on');
-    expect(screen.getByTestId('prod-mes-2026-10')).not.toHaveClass('on');
-    expect(screen.getByTestId('produccion-mes-actual')).toHaveTextContent('4');
-    expect(screen.getByTestId('produccion-variacion')).toHaveTextContent('▼ 75%');
+    const ventanas = await screen.findAllByTestId('renovacion-ventana');
+    expect(ventanas).toHaveLength(3);
+    expect(ventanas[1]).toHaveTextContent('31–60 días');
+    expect(ventanas[1]).toHaveTextContent('89 pólizas · $320M');
+    expect(screen.getByTestId('renovaciones-porcentaje')).toHaveTextContent('33,3 % renovado');
+    expect(screen.getByTestId('resultado-sin-renovar')).toHaveTextContent('1 sin renovar');
   });
 
-  it('CA-4 un mes sin producción queda en cero sin romper la escala', async () => {
+  it('cartera por edades con sus cuatro tramos', async () => {
     montar();
-    const agosto = await screen.findByTestId('prod-mes-2026-08');
-    const barra = (testid: string) => screen.getByTestId(testid).querySelector('.prodbar') as HTMLElement;
-    expect(barra('prod-mes-2026-08').style.height).toBe('0%');
-    expect(agosto).toHaveAttribute('data-valor', '0');
-    expect(barra('prod-mes-2026-10').style.height).toBe('100%');
-    expect(barra('prod-mes-2026-06').style.height).toBe('56%');
+    expect(await screen.findByTestId('tramo-d60')).toHaveTextContent('Más de 60 días');
+    expect(screen.getByTestId('tramo-d60')).toHaveTextContent('1 cuota');
+    expect(screen.getByTestId('tramo-al_dia')).toHaveTextContent('5 cuotas');
+    expect(screen.getByRole('img', { name: /Al día: \$ 500; 1–30 días: \$ 200/ })).toBeInTheDocument();
+    expect(screen.getByTestId('cartera-ver')).toHaveAttribute('href', '/cobros');
   });
 
-  it('CA-4 sin producción en ningún mes todas las columnas quedan en cero', async () => {
-    vi.mocked(api.obtenerProduccion).mockResolvedValue(
-      produccion({
-        serie: produccion().serie.map((m) => ({ ...m, nuevas: 0 })),
-        mes_actual: 0,
-        variacion: null,
-      }),
-    );
+  it('composición por aseguradora, ramo y vendedor', async () => {
     montar();
-    await screen.findByTestId('prod-mes-2026-08');
-    for (const col of screen.getAllByRole('img', { name: /pólizas nuevas/ })) {
-      expect((col.querySelector('.prodbar') as HTMLElement).style.height).toBe('0%');
-    }
-    expect(screen.queryByTestId('produccion-variacion')).not.toBeInTheDocument();
+    const nombres = async () => (await screen.findAllByTestId('grupo-nombre')).map((n) => n.textContent);
+    expect(await nombres()).toEqual(['Solidaria', 'Sura', 'Otros (4)']);
+    expect(screen.getAllByTestId('grupo-valores')[0]).toHaveTextContent('$1.000M · 30%');
+    await userEvent.click(screen.getByTestId('composicion-ramos'));
+    expect(await nombres()).toEqual(['Autos', 'Cumplimiento']);
+    await userEvent.click(screen.getByTestId('composicion-vendedores'));
+    expect(await nombres()).toEqual(['Agencia Norte']);
   });
 
-  it('CA-5 cada barra expone su valor como texto accesible', async () => {
-    montar();
-    expect(await screen.findByRole('img', { name: 'Nov 2026: 4 pólizas nuevas' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Ago 2026: 0 pólizas nuevas' })).toBeInTheDocument();
-  });
-
-  it('el gráfico consulta seis meses', async () => {
-    montar();
-    await screen.findByTestId('prod-mes-2026-11');
-    expect(api.obtenerProduccion).toHaveBeenCalledWith(6, expect.anything());
+  it('el asesor no tiene la vista por vendedor', async () => {
+    const base = resumen();
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...base,
+      alcance: 'propia',
+      composicion: { ...base.composicion, vendedores: null },
+    });
+    montar('Asesor comercial');
+    await screen.findByTestId('composicion-aseguradoras');
+    expect(screen.queryByTestId('composicion-vendedores')).not.toBeInTheDocument();
   });
 });
 
-describe('HU-023 · cartera por ramo', () => {
-  it('CA-2 ramos en el orden del API con pólizas, prima y comisión', async () => {
+describe('HU-038 · tablero sin datos', () => {
+  it('ceros sin variación y un mensaje en cada bloque', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue(vacio());
     montar();
-    const filas = await screen.findAllByTestId('ramo-fila');
-    expect(filas).toHaveLength(2);
-    expect(within(filas[0]).getByTestId('ramo-nombre')).toHaveTextContent('Cumplimiento');
-    expect(within(filas[0]).getByTestId('ramo-valores')).toHaveTextContent(
-      '4 pólizas · $ 77.100.000 · comisión $ 11.565.000',
-    );
-    expect(within(filas[1]).getByTestId('ramo-valores')).toHaveTextContent('1 póliza · $ 42.800.000');
-  });
-
-  it('CA-3 la barra usa el porcentaje frente al ramo de mayor prima', async () => {
-    montar();
-    const barras = await screen.findAllByTestId('ramo-barra');
-    expect(barras.map((b) => b.style.width)).toEqual(['100%', '56%']);
-  });
-
-  it('sin comisión (perfil sin permiso) no muestra el texto de comisión', async () => {
-    vi.mocked(api.obtenerCarteraRamo).mockResolvedValue(CARTERA.map((r) => ({ ...r, comision: null })));
-    montar();
-    await screen.findAllByTestId('ramo-fila');
-    expect(screen.getByTestId('cartera-ramo')).not.toHaveTextContent('comisión');
-  });
-
-  it('sin pólizas vigentes muestra el estado vacío', async () => {
-    vi.mocked(api.obtenerCarteraRamo).mockResolvedValue([]);
-    montar();
-    expect(await screen.findByTestId('cartera-ramo-vacia')).toHaveTextContent('Sin pólizas vigentes');
-  });
-});
-
-describe('HU-023 · errores', () => {
-  it('un fallo de la producción o de la cartera muestra el aviso con "Reintentar"', async () => {
-    vi.mocked(api.obtenerProduccion).mockRejectedValueOnce(
-      new ApiError(500, { codigo: 'error_interno', mensaje: 'Sin serie' }),
-    );
-    vi.mocked(api.obtenerCarteraRamo)
-      .mockRejectedValueOnce(new ApiError(500, { codigo: 'error_interno', mensaje: 'Sin cartera' }))
-      .mockResolvedValueOnce(CARTERA);
-    montar();
-    expect(await screen.findByTestId('produccion-error')).toHaveTextContent('Sin serie');
-    const aviso = await screen.findByTestId('cartera-ramo-error');
-    expect(aviso).toHaveTextContent('Sin cartera');
-    await userEvent.click(within(aviso).getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findAllByTestId('ramo-fila')).toHaveLength(2);
+    expect(await screen.findByTestId('kpi-vigentes-valor')).toHaveTextContent('0');
+    expect(screen.queryByTestId('kpi-vigentes-nota')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kpi-cartera-nota')).not.toBeInTheDocument();
+    expect(screen.getByTestId('produccion-vacia')).toHaveTextContent('Aún no hay producción registrada');
+    expect(screen.getByTestId('renovaciones-vacia')).toHaveTextContent('Sin renovaciones en los próximos 90 días');
+    expect(screen.getByTestId('renovaciones-resultado')).toHaveTextContent('Ninguna póliza venció en ese periodo');
+    expect(screen.queryByTestId('renovaciones-porcentaje')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cartera-vacia')).toHaveTextContent('No hay saldo por cobrar');
+    expect(screen.getByTestId('composicion-vacia')).toHaveTextContent('Sin pólizas vigentes');
+    expect(screen.getByTestId('para-hoy-vacio')).toHaveTextContent('No tienes pendientes por ahora');
   });
 });

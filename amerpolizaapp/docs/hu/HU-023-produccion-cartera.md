@@ -1,5 +1,9 @@
 # HU-023 — Producción mensual y cartera por ramo
 
+> **Actualizada por [HU-038 — Tablero renovado](HU-038-tablero-renovado.md)** (2026-11-29): el cliente
+> pidió renovar el tablero; esta HU queda como antecedente y las specs vigentes son las de HU-038.
+
+
 |  |  |
 |---|---|
 | **Épica** | E6 — Tablero y alertas |

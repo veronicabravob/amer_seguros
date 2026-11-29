@@ -1,4 +1,4 @@
-import type { Client, Policy, PolizaEstado } from '../types';
+import type { Client, PolizaEstado } from '../types';
 
 /** HU-015 CA-6: pesos colombianos, separador de miles y sin decimales (`$ 14.880.000`). */
 export function fmt(n: number): string {
@@ -91,38 +91,4 @@ export function clientTipoClasses(tipo: Client['tipo']) {
 
 export function clientEstadoCls(estado: Client['estado']): string {
   return estado === 'Cliente' ? 'st-vigente' : estado === 'Prospecto' ? 'st-vencer' : 'st-off';
-}
-
-export function productionChart(raw: { m: string; v: number }[]) {
-  const maxP = Math.max(...raw.map((x) => x.v));
-  return raw.map((x, i) => ({
-    m: x.m,
-    pct: Math.round((x.v / maxP) * 100) + '%',
-    cls: i === raw.length - 1 ? 'on' : '',
-  }));
-}
-
-export interface RamoCartera {
-  name: string;
-  label: string;
-  count: string;
-  pct: string;
-}
-
-export function ramosCartera(policies: Policy[]): RamoCartera[] {
-  const agg: Record<string, number> = {};
-  const count: Record<string, number> = {};
-  policies.forEach((p) => {
-    agg[p.ramo] = (agg[p.ramo] || 0) + p.prima;
-    count[p.ramo] = (count[p.ramo] || 0) + 1;
-  });
-  const maxR = Math.max(...Object.values(agg));
-  return Object.entries(agg)
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, v]) => ({
-      name,
-      label: fmt(v),
-      count: count[name] + ' pólizas',
-      pct: Math.round((v / maxR) * 100) + '%',
-    }));
 }

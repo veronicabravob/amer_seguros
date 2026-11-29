@@ -50,12 +50,13 @@ El marco (barra lateral + barra superior) lo pone `AppShell`; una página **nunc
 | Necesidad | Clases |
 |---|---|
 | Botones | `.btn`, `.btn-pri`, `.btn-sm`, `.btn-gh` |
-| Contenedores | `.card`, `.pad`, `.grid2`, `.dash-grid`, `.det-grid` |
+| Contenedores | `.card`, `.pad`, `.grid2`, `.tb-grid`, `.det-grid` |
 | Formularios | `.fgrid`, `.field`, `.field.full`, `.lbl`, `.req`, `.inp`, `.hint`, `.form-h`, `.form-hd`, `.form-foot` |
 | Tablas | `.tblwrap`, `.tbl`, `.prow`, `.prow.sel`, `.ck`, `.rowact`, `.actbtn`, `.pager`, `.pgb` |
 | Estados | `.badge` + `.st-vigente` / `.st-vencer` / `.st-vencida` / `.st-off`, `.b-dot`, `.tag-new`, `.tag-ren` |
 | Filtros | `.toolbar`, `.chips`, `.chip`, `.chip.on`, `.chip-ct`, `.sel`, `.selctl`, `.seg` |
-| Indicadores | `.kpis`, `.kpi`, `.kpi-ic`, `.kpi-num`, `.kpi-lbl`, `.kpi-dl` + `.up`/`.dn`/`.wn` |
+| Indicadores | `.kpis`, `.kpi`, `.kpi-ic`, `.kpi-num`, `.kpi-lbl`, `.kpi-dl` + `.up`/`.dn`/`.wn`; en el tablero, `.tb-kpis`/`.tb-kpi` (compactos) |
+| Gráficos del tablero (HU-038) | `.tb-chart`/`.tb-col` (columnas), `.bar` (barra de proporción), `.tb-seg` (partes de un todo), `.tb-punto` (leyenda) |
 | Detalle | `.det-hd`, `.det-title`, `.det-meta`, `.det-vig`, `.info-grid`, `.info-item`, `.kv`, `.side-card` |
 | Asistente por pasos | `.c2-wrap`, `.c2-idx`, `.c2-item`, `.c2-form`, `.form-step`, `.mini-prog`, `.sum` |
 | Otros | `.timeline`, `.tl-item`, `.modal`, `.modal-ov`, `.empty`, `.switch`, `.tp`, `.cav`, `.money`, `.mono` |

@@ -63,10 +63,9 @@ registrar gestiones ni pagos; el API DEBE responderle `403` si lo intenta. Recep
 ### Requirement: Próximo contacto en la bandeja
 
 Cuando llega la fecha de próximo contacto de la última gestión y la póliza aún tiene saldo, la
-póliza DEBE (MUST) quedar como cobro pendiente: así la muestra el detalle y así la entrega la
-consulta que alimenta la bandeja "Requiere tu atención". Una póliza no cancelada con cuotas
-vencidas DEBE quedar también como cobro pendiente en la bandeja de quien registra cobros
-(`cobros.registrar`).
+póliza DEBE (MUST) quedar como cobro pendiente: así la muestra el detalle y así la cuenta el
+resumen «Para hoy» del tablero como compromiso de cobro. Las cuotas vencidas de las pólizas no
+canceladas DEBEN contarse en «Para hoy» para quien registra cobros (`cobros.registrar`).
 
 #### Scenario: Llega la fecha comprometida
 
@@ -76,10 +75,10 @@ vencidas DEBE quedar también como cobro pendiente en la bandeja de quien regist
 #### Scenario: Cobro pendiente en la bandeja del tablero
 
 - **WHEN** un perfil con `cobros.ver` abre el tablero y una póliza de su cartera tiene un cobro pendiente
-- **THEN** la bandeja "Requiere tu atención" muestra una fila "Cobro" en ámbar con el saldo, después de vencidas y por vencer, y "Recordar" abre la bitácora de cobro de la póliza; un perfil sin `cobros.ver` no recibe filas de cobro
+- **THEN** «Para hoy» muestra el compromiso con el número de la póliza y el saldo, y al abrirlo lleva a la bitácora de cobro de la póliza; un perfil sin `cobros.ver` no recibe compromisos de cobro
 
 #### Scenario: Cuotas vencidas en la bandeja de Cobros
 
-- **WHEN** un usuario de Cobros abre el tablero y una póliza vigente tiene una cuota vencida sin gestión pendiente
-- **THEN** la bandeja muestra una fila "Cobro" con las cuotas vencidas y el saldo de esa póliza
-- **AND** el asesor comercial de la póliza no recibe esa fila en su bandeja
+- **WHEN** un usuario de Cobros abre el tablero y una póliza vigente tiene una cuota vencida
+- **THEN** «Para hoy» cuenta esa cuota vencida con su saldo y lleva a Por cobrar filtrado por vencidas
+- **AND** el asesor comercial de la póliza no recibe ese conteo

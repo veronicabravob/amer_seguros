@@ -1,83 +1,85 @@
 # bandeja-atencion Specification
 
 ## Purpose
-Define la bandeja "Requiere tu atención" del tablero: qué pendientes muestra a cada perfil, en qué
-orden, con qué color y a qué acción lleva cada uno.
+Define el resumen «Para hoy» del tablero (antes la bandeja "Requiere tu atención", HU-038): qué
+pendientes cuenta para cada perfil, con qué color y a qué listado filtrado lleva cada uno.
 
 ## Requirements
 
 ### Requirement: Composición de la bandeja
 
-El tablero DEBE (MUST) mostrar la bandeja "Requiere tu atención" con las pólizas de la cartera del
-usuario que necesitan gestión: vencidas (`estado = Vigente` y fecha fin anterior a hoy), por vencer
-(fecha fin entre hoy y 30 días, la misma regla del listado) y, cuando existan sus módulos,
-renovaciones en curso y cobros pendientes. Cada fila DEBE mostrar el cliente, el detalle (número,
-ramo y días), el tipo y un botón de acción. El orden DEBE ser: vencidas primero (las más antiguas
-arriba), luego por vencer (menos días arriba), luego renovaciones y cobros. La bandeja DEBE mostrar
-como máximo 10 elementos.
+El tablero DEBE (MUST) mostrar el resumen «Para hoy» con los pendientes de la cartera del usuario
+como conteos, no como una lista de pólizas:
+
+- **Pólizas vencidas sin renovar**: `estado = Vigente` y fecha fin anterior a hoy.
+- **Pólizas por vencer en 30 días**: fecha fin entre hoy y 30 días (la misma regla del listado).
+- **Cuotas vencidas**, con su saldo: sólo para quien registra cobros.
+- **Compromisos de cobro de hoy**: pólizas vigentes con saldo cuyo próximo contacto de cobro ya
+  llegó; sólo para quien ve cobros. Se listan como máximo tres (número, cliente y saldo), de la
+  fecha comprometida más antigua a la más reciente, con el total.
+
+El resumen NO DEBE crecer con el número de pólizas.
 
 #### Scenario: Apertura del tablero con pendientes
 
 - **WHEN** el asesor abre el tablero y su cartera tiene pólizas vencidas y por vencer
-- **THEN** la bandeja lista primero las vencidas, de la más antigua a la más reciente, y después las por vencer, de menos a más días
-- **AND** cada fila muestra cliente, número, ramo, días, tipo y acción
+- **THEN** «Para hoy» muestra cuántas están vencidas sin renovar y cuántas vencen en 30 días, sin listarlas
 
 #### Scenario: Más de diez pendientes
 
 - **WHEN** la cartera tiene más de diez pólizas vencidas o por vencer
-- **THEN** la bandeja muestra sólo las diez más urgentes y el resto se consulta con "Ver todo"
+- **THEN** «Para hoy» muestra sólo los conteos, del mismo tamaño que con una sola póliza, y el detalle se consulta en el listado
+
+#### Scenario: Más de tres compromisos de cobro
+
+- **WHEN** quien ve cobros tiene cinco compromisos de cobro para hoy
+- **THEN** «Para hoy» muestra los tres más antiguos y dice que hay 5 en total
 
 ### Requirement: Semáforo por urgencia
 
-Cada tipo DEBE (MUST) mostrarse con el color de su urgencia, tomado de los tokens del diseño: vencida
-en rojo (`--red`), por vencer en ámbar (`--amb`), renovación en verde azulado (`--teal`).
+Cada conteo DEBE (MUST) llevar el color de su urgencia, tomado de los tokens del diseño, junto a
+su texto: vencidas y cuotas vencidas en rojo (`--red`), por vencer y compromisos de cobro en ámbar
+(`--amb`). Un conteo en cero se muestra atenuado.
 
 #### Scenario: Elemento vencido, por vencer y de renovación
 
-- **WHEN** la bandeja muestra un elemento vencido, uno por vencer y uno de renovación
-- **THEN** el vencido se ve en rojo, el por vencer en ámbar y el de renovación en verde azulado
+- **WHEN** «Para hoy» muestra pólizas vencidas y por vencer
+- **THEN** el conteo de vencidas lleva el punto rojo y el de por vencer el ámbar
 
 ### Requirement: Acción directa
 
-Cada fila DEBE (MUST) llevar a la acción que la resuelve. "Renovar" aparece cuando la póliza es
-renovable y el usuario puede editarla (HU-020); abre la póliza para renovarla. Si no aplica, la
-fila ofrece "Contactar" (por vencer: abre el cliente) o "Gestionar" (vencida: abre la póliza). Una
-póliza renovada (`estado = Renovada`) DEBE salir de la bandeja inmediatamente.
+Cada conteo DEBE (MUST) llevar al listado que lo resuelve con el filtro aplicado: vencidas a
+`/polizas?estado=vencida`, por vencer a `/polizas?estado=por_vencer` y cuotas vencidas a
+`/cobros?estado=vencida`. Cada compromiso de cobro DEBE abrir la pestaña «Cartera y cobro» de su
+póliza. Una póliza renovada (`estado = Renovada`) DEBE salir de los conteos inmediatamente.
+
+#### Scenario: Del conteo al listado filtrado
+
+- **WHEN** el usuario presiona el conteo de pólizas por vencer
+- **THEN** el sistema abre `/polizas` con el chip «Por vencer» aplicado
 
 #### Scenario: "Renovar" sobre un elemento
 
-- **WHEN** el asesor presiona "Renovar" en un elemento de la bandeja
-- **THEN** el sistema abre esa póliza con su acción de renovar disponible
-- **AND** cuando la póliza queda renovada, deja de aparecer en la bandeja
+- **WHEN** una de las pólizas por vencer de la cartera queda renovada
+- **THEN** el conteo de «Vencen en 30 días» baja en uno
 
 ### Requirement: Bandeja vacía
 
-Cuando no hay pendientes, la bandeja DEBE (MUST) mostrar "No tienes pendientes por ahora" en
-lugar de una lista vacía.
+Cuando no hay pendientes, «Para hoy» DEBE (MUST) mostrar "No tienes pendientes por ahora" en
+lugar de conteos en cero.
 
 #### Scenario: No hay pendientes
 
-- **WHEN** la cartera del usuario no tiene pólizas vencidas ni por vencer
-- **THEN** la bandeja muestra "No tienes pendientes por ahora"
+- **WHEN** la cartera del usuario no tiene pólizas vencidas ni por vencer ni cobros pendientes
+- **THEN** «Para hoy» muestra "No tienes pendientes por ahora"
 
 ### Requirement: Alcance por rol
 
-La bandeja DEBE (MUST) usar la misma cartera que los indicadores: el asesor comercial ve sólo sus
+«Para hoy» DEBE (MUST) usar la misma cartera que los indicadores: el asesor comercial ve sólo sus
 pólizas; el administrador, toda la agencia.
 
 #### Scenario: Asesor frente a administrador
 
 - **WHEN** un asesor y la administradora abren el tablero
-- **THEN** la bandeja del asesor muestra sólo sus pólizas
-- **AND** la de la administradora incluye pólizas de otros asesores
-
-### Requirement: Ver todo
-
-"Ver todo" DEBE (MUST) llevar al listado de pólizas con el chip del tipo correspondiente aplicado:
-el del primer tipo que no cupo completo en la bandeja o, si todo cupo, el del tipo más urgente
-presente (`?estado=vencida` o `?estado=por_vencer`).
-
-#### Scenario: Navegación al listado con el filtro aplicado
-
-- **WHEN** el usuario presiona "Ver todo"
-- **THEN** el sistema abre `/polizas` con el chip correspondiente ya aplicado
+- **THEN** los conteos del asesor consideran sólo sus pólizas
+- **AND** los de la administradora incluyen pólizas de otros asesores

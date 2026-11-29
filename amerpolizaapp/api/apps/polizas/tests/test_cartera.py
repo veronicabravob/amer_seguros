@@ -327,18 +327,22 @@ def test_hu033_saldo_de_fila_sin_cuotas_o_ya_pagadas(crear_poliza, cobrador):
     assert cobros.saldo_de_fila(pagada) == D("0")
 
 
-def test_hu033_bandeja_de_cobros_con_cuotas_vencidas_y_no_la_del_asesor(
+def test_hu033_para_hoy_de_cobros_con_cuotas_vencidas_y_no_el_del_asesor(
     crear_poliza, cobrador, usuario_asesor
 ):
+    """HU-038 D7: las cuotas vencidas se cuentan en «Para hoy» de Cobros, no en el del asesor."""
     poliza = crear_poliza(inicio=-100, fin=265, asesor=usuario_asesor)
     poliza.periodicidad = P.MENSUAL
     poliza.save()
     cuotas.sincronizar(poliza)
+    vencidas = poliza.cuotas.filter(fecha_vencimiento__lt=HOY)
 
-    elementos = [e for e in tablero.atencion(cobrador)["elementos"] if e["tipo"] == "cobro"]
-    assert len(elementos) == 1
-    assert elementos[0]["detalle"].endswith("3 cuotas vencidas · saldo $ 1.190.000")
-    assert tablero.atencion(usuario_asesor)["por_tipo"]["cobro"] == 0
+    para_hoy = tablero.resumen(cobrador)["para_hoy"]
+    assert para_hoy["cuotas_vencidas"] == {
+        "cuotas": 3,
+        "saldo": sum(c.valor for c in vencidas),
+    }
+    assert tablero.resumen(usuario_asesor)["para_hoy"]["cuotas_vencidas"] is None
 
 
 # --- endpoints --------------------------------------------------------------------------------
