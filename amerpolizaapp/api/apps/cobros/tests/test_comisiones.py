@@ -291,13 +291,15 @@ def test_hu036_ca3_todo_con_valor_menor_de_lo_mas_antiguo(
     otra = nueva_poliza("COM-2")
     pagar(cobrador, otra, "50000")
     pagar_directo(cobrador, mensual, "100000", fecha=HOY - timedelta(days=5))
+    tercera = nueva_poliza("COM-3")
+    pagar(cobrador, tercera, "100000")  # no le alcanza: queda completa por cobrar
 
     pago = cobrar(admin, aseguradora, todo=True, valor=D("12000"))
 
     assert pago.valor == D("12000")
     aplicado = dict(pago.aplicaciones.values_list("cuota_id", "valor"))
     assert aplicado == {cuota(mensual, 1).pk: D("10000"), cuota(otra, 1).pk: D("2000")}
-    assert saldos(aseguradora) == [("COM-2", "1/12", D("3000"))]
+    assert saldos(aseguradora) == [("COM-2", "1/12", D("3000")), ("COM-3", "1/12", D("10000"))]
 
 
 def test_hu036_todo_lo_pendiente_y_nada_dos_veces(admin, cobrador, aseguradora, mensual):
