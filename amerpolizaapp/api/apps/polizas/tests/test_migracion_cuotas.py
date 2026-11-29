@@ -31,7 +31,15 @@ def _columnas(tabla: str) -> set[str]:
 
 
 @pytest.fixture
+def sin_documentos_obligatorios():
+    """Anula la fixture automática de `conftest`: aquí la base cambia de migración y aquella
+    consulta columnas que una migración anterior aún no tiene."""
+
+
+@pytest.fixture
 def restaurar(transactional_db):
+    """Parte de la última migración y la deja así al terminar, pase lo que pase."""
+    _migrar(_ultimas())
     yield
     _migrar(_ultimas())
 
