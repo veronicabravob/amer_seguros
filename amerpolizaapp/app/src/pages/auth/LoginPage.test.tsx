@@ -71,6 +71,20 @@ describe('el formulario', () => {
     expect(screen.getByLabelText(/Contraseña/)).toBeInTheDocument();
   });
 
+  it('muestra y oculta lo escrito en la contraseña sin cambiar la etiqueta del campo', async () => {
+    await montarSinSesion();
+    const campo = screen.getByLabelText(/Contraseña/);
+    const ver = screen.getByRole('button', { name: 'Mostrar lo escrito' });
+
+    expect(campo).toHaveAttribute('type', 'password');
+    await userEvent.click(ver);
+    expect(campo).toHaveAttribute('type', 'text');
+    expect(ver).toHaveAttribute('aria-pressed', 'true');
+    expect(ver).toHaveAccessibleName('Ocultar lo escrito');
+    await userEvent.click(ver);
+    expect(campo).toHaveAttribute('type', 'password');
+  });
+
   it('no muestra ningún error antes de intentar entrar', async () => {
     await montarSinSesion();
 
