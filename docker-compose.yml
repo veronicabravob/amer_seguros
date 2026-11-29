@@ -1,0 +1,60 @@
+# AMER Pólizas: API (Django/waitress) + SPA (nginx), sobre PostgreSQL local del host.
+# Up:   docker compose up --build        Open: http://localhost:8080
+# Config: variables en .env (ignorado por Git).
+
+services:
+  api:
+    build: ./amerpolizaapp/api
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env (32+ bytes)}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # PostgreSQL running on the host machine. Separate variables avoid URL-encoding the password.
+      DJANGO_DB_ENGINE: django.db.backends.postgresql
+      DJANGO_DB_NAME: ${DJANGO_DB_NAME:-poliza_bd}
+      DJANGO_DB_USER: ${DJANGO_DB_USER:-postgres}
+      DJANGO_DB_PASSWORD: ${DJANGO_DB_PASSWORD:?Set DJANGO_DB_PASSWORD in .env}
+      # Fixed on purpose: inside the container, "localhost" (the .env value for running the API
+      # outside Docker) would be the container itself, not the host's PostgreSQL.
+      DJANGO_DB_HOST: host.docker.internal
+      DJANGO_DB_PORT: ${DJANGO_DB_PORT:-5432}
+      AMER_MEDIA_ROOT: /var/lib/amer/media
+      # S3 for case files. Empty bucket = local volume above. Credentials come from .env only;
+      # leave the keys empty to use an IAM role.
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-}
+      AWS_S3_PREFIJO: ${AWS_S3_PREFIJO:-}
+      AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL:-}
+      # No TLS locally, so the HSTS preload directive makes no sense here.
+      DJANGO_HSTS_PRELOAD: "0"
+      # TEMPORARY while the server is reached over plain HTTP (no domain/TLS yet). Set it to 1
+      # (or remove it) as soon as HTTPS is in place.
+      DJANGO_COOKIES_SEGURAS: ${DJANGO_COOKIES_SEGURAS:-1}
+      # Locally, mail goes to the container log instead of a real SMTP server.
+      DJANGO_EMAIL_BACKEND: ${DJANGO_EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
+      DJANGO_EMAIL_HOST: ${DJANGO_EMAIL_HOST:-localhost}
+      DJANGO_EMAIL_PORT: ${DJANGO_EMAIL_PORT:-587}
+      DJANGO_EMAIL_HOST_USER: ${DJANGO_EMAIL_HOST_USER:-}
+      DJANGO_EMAIL_HOST_PASSWORD: ${DJANGO_EMAIL_HOST_PASSWORD:-}
+      DJANGO_DEFAULT_FROM_EMAIL: ${DJANGO_DEFAULT_FROM_EMAIL:-AMER Seguros <avisos@localhost>}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - media:/var/lib/amer/media
+    # Not published: only the web proxy reaches the API, as in production.
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  web:
+    build: ./amerpolizaapp/app
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    restart: unless-stopped
+
+volumes:
+  media:

@@ -25,6 +25,7 @@ def _cargar_prod(monkeypatch, **entorno):
     # filtran a estas pruebas: cada una fija sólo las suyas.
     for nombre in _VARIABLES_BD:
         monkeypatch.delenv(nombre, raising=False)
+    monkeypatch.delenv("DJANGO_COOKIES_SEGURAS", raising=False)
     monkeypatch.setenv("DJANGO_SECRET_KEY", CLAVE)
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "polizas.amerseguros.com")
     for nombre, valor in entorno.items():
@@ -39,6 +40,23 @@ def test_prod_confia_en_el_https_del_proxy(monkeypatch):
     assert prod.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
     assert prod.SECURE_SSL_REDIRECT is True
     assert prod.SECURE_HSTS_PRELOAD is True
+
+
+def test_prod_marca_las_cookies_como_seguras_por_omision(monkeypatch):
+    prod = _cargar_prod(monkeypatch)
+
+    assert prod.SESION_COOKIE_SECURE is True
+    assert prod.SESSION_COOKIE_SECURE is True
+    assert prod.CSRF_COOKIE_SECURE is True
+
+
+def test_prod_permite_cookies_sin_secure_solo_si_se_pide_explicitamente(monkeypatch):
+    # Transitorio: acceso por HTTP (sin dominio ni TLS) hasta tener HTTPS.
+    prod = _cargar_prod(monkeypatch, DJANGO_COOKIES_SEGURAS="0")
+
+    assert prod.SESION_COOKIE_SECURE is False
+    assert prod.SESSION_COOKIE_SECURE is False
+    assert prod.CSRF_COOKIE_SECURE is False
 
 
 def test_prod_prohibe_enmarcar_la_aplicacion(monkeypatch):
