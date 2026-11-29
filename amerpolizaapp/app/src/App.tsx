@@ -62,10 +62,12 @@ function App() {
           {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja. HU-035 a 037 agregan más. */}
           <Route path="cobros" element={<RutaConPermiso seccion="cobros" />}>
             <Route index element={<PorCobrarPage />} />
-            <Route path="recibos" element={<RecibosCajaPage />} />
-            <Route path="recibos/:id" element={<ReciboPage />} />
-            <Route element={<RutaConPermiso accion="caja.cuadrar" />}>
-              <Route path="cuadres/:id" element={<CuadrePage />} />
+            <Route path="recibos">
+              <Route index element={<RecibosCajaPage />} />
+              <Route path=":id" element={<ReciboPage />} />
+            </Route>
+            <Route path="cuadres" element={<RutaConPermiso accion="caja.cuadrar" />}>
+              <Route path=":id" element={<CuadrePage />} />
             </Route>
           </Route>
 
