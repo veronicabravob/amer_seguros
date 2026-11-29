@@ -79,7 +79,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-033 — Cuotas y cartera de la póliza](HU-033-cuotas-cartera.md)
 - [HU-034 — Recibos de caja y cuadre de caja](HU-034-recibos-cuadre-caja.md)
 - [HU-035 — Por pagar a aseguradoras](HU-035-por-pagar-aseguradoras.md)
-- [HU-036 — Comisiones por cobrar a las aseguradoras](HU-036-comisiones-por-cobrar.md) *(pendiente)*
+- [HU-036 — Comisiones por cobrar a las aseguradoras](HU-036-comisiones-por-cobrar.md)
 - [HU-037 — Liquidación de vendedores configurable](HU-037-liquidacion-vendedores-configurable.md) *(pendiente)*
 - [HU-039 — Importar la cartera por cobrar del sistema anterior](HU-039-importar-cartera.md)
 

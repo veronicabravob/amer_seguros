@@ -46,3 +46,22 @@ sobre lo que el cliente ya pagó
 - Girar a la aseguradora no cambia lo pagado por el cliente: la base de «sólo lo pagado» sigue
   siendo `AplicacionPago` (netas de reversos), no los giros. Un recibo anulado después de girar
   deja su reverso en el periodo de la anulación, igual que en HU-034.
+
+## Nota de HU-036 (implementada)
+
+- La comisión de la **agencia** ya se causa por cuota con lo pagado: `apps/cobros/comisiones.py`
+  (`cuotas_comision`) da, por cuota, el pagado que causa (pagos `amer` y `aseguradora`, netos de
+  reversos, **sin** `sin_dato`), la causada (bruta, retenciones, neta), la cobrada (pagos de
+  comisiones y giros netos) y el saldo. La proporción y el redondeo viven en
+  `apps/comisiones/causacion.py` (`proporcional`, `causada_por_cuota`, telescópica: la póliza
+  pagada causa exactamente su comisión, sin diferencias de un peso). «Sólo lo pagado» debe usar la
+  misma función sobre `vendedor_total_pagar` (o `vendedor_valor_comision`) para no duplicar la
+  fórmula ni los redondeos.
+- Excluir los pagos `sin_dato` como HU-035 y HU-036: lo «Pagado en el sistema anterior» no causa
+  comisión en la aplicación (pendiente de confirmar con AMER si el vendedor ya se liquidó por eso).
+- Decidir con AMER si «sólo lo pagado» liquida al vendedor cuando el cliente paga (causada, como
+  aquí) o sólo cuando la aseguradora le paga la comisión a AMER (**cobrada**: `AplicacionComision`
+  de pagos registrados + `DetalleGiro.comision` de giros registrados). Si es lo cobrado, una
+  anulación de pago de comisiones o de giro neto después de liquidar deja al vendedor liquidado de
+  más: se descuenta en el periodo siguiente, como los reversos de HU-034.
+- El periodo de un reverso o de una anulación es su fecha (no la del pago original).
