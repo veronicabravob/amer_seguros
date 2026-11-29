@@ -32,7 +32,8 @@ async function tablero(page: Page, asesor: string) {
 test.describe('Requirement · Indicadores calculados', () => {
   test('@regresion Apertura de /dashboard', async ({ page }, testInfo) => {
     const asesor = crearAsesorEnBase();
-    carteraDe(asesor, [{ prefijo: 'VIG', inicio: -10, fin: 355 }]);
+    // Expedida hace 40 días: nunca cae en el mes en curso.
+    carteraDe(asesor, [{ prefijo: 'VIG', inicio: -10, expedicion: -40, fin: 355 }]);
     await tablero(page, asesor);
     await expect(page.getByTestId('kpi-vigentes-valor')).toHaveText('1');
     await expect(page.getByTestId('kpi-primas-valor')).toHaveText('$0M');
@@ -49,7 +50,7 @@ test.describe('Requirement · Indicadores calculados', () => {
   test('Reglas de cada indicador', async ({ page }) => {
     const asesor = crearAsesorEnBase();
     carteraDe(asesor, [
-      { prefijo: 'VIG', inicio: -10, fin: 355 },
+      { prefijo: 'VIG', inicio: -10, expedicion: -40, fin: 355 },
       { prefijo: 'HOY', fin: 0 }, // renovable que vence hoy: cuenta en renovaciones
       { prefijo: 'VEN', fin: -5 },
       { prefijo: 'CAN', inicio: 0, expedicion: 0, fin: 365, estado: 'Cancelada' },
