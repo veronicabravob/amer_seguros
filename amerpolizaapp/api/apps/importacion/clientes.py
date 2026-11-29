@@ -18,6 +18,14 @@ from datetime import date
 from django.core.exceptions import ValidationError
 
 from apps.clientes.documentos import normalizar_documento
+from apps.clientes.duplicados import (
+    documento_en_nombre,
+    documento_plausible,
+    limpiar_nombre,
+    nombre_clave,
+    solo_digitos,
+    un_error_de_digitacion,
+)
 from apps.clientes.models import Cliente, documento_para_buscar
 from apps.core.busqueda import normalizar
 
@@ -242,8 +250,17 @@ def construir(datos: dict, *, extra_obs: bool = True) -> Mapeo:
         return datos.get(campo, (None, campo))[1]
 
     avisos: list[Aviso] = []
-    nombre = v.texto(val("nombre"))
-    apellidos = v.texto(val("apellidos"))
+    nombre = limpiar_nombre(v.texto(val("nombre")))
+    apellidos = limpiar_nombre(v.texto(val("apellidos")))
+    if (nombre, apellidos) != (v.texto(val("nombre")), v.texto(val("apellidos"))):
+        avisos.append(
+            Aviso(
+                col("nombre"),
+                " ".join(p for p in (v.texto(val("nombre")), v.texto(val("apellidos"))) if p),
+                "Se quita la puntuación sobrante del nombre (HU-040)",
+                INFO,
+            )
+        )
     documento_crudo = v.texto(val("documento"))
     tipo_doc, aviso = tipo_documento(v.texto(val("tipo_documento")), documento_crudo)
     if aviso:
@@ -416,14 +433,27 @@ def estado_final(
 
 
 class IndiceClientes:
-    """Clientes por llave de documento (`valores.claves_documento`)."""
+    """Clientes por llave de documento (`valores.claves_documento`) y personas por nombre.
+
+    El índice por nombre (`nombre_clave`) sólo tiene personas naturales: sirve para reconocer al
+    tomador de una póliza cuyo documento no está (HU-040); nunca se usa con empresas ni NIT.
+    """
 
     def __init__(self):
         self._por_clave: dict[str, Cliente] = {}
+        self._por_nombre: dict[str, dict[int, Cliente]] = defaultdict(dict)
 
     def agregar(self, cliente: Cliente) -> None:
+        self.alias(cliente.documento, cliente)
+        if cliente.tipo == Cliente.Tipo.PERSONA:
+            clave = nombre_clave(cliente.nombres, cliente.apellidos)
+            if clave:
+                self._por_nombre[clave][cliente.pk] = cliente
+
+    def alias(self, documento: str, cliente: Cliente) -> None:
+        """Indexa `documento` como del `cliente` (el suyo o uno que se unió a él)."""
         es_nit = cliente.tipo_documento == T.NIT
-        for clave in v.claves_documento(cliente.documento, es_nit=es_nit):
+        for clave in v.claves_documento(documento, es_nit=es_nit):
             if clave.startswith("nit:") and not es_nit:
                 continue
             self._por_clave.setdefault(clave, cliente)
@@ -434,10 +464,13 @@ class IndiceClientes:
                 return self._por_clave[clave]
         return None
 
+    def por_nombre(self, clave: str) -> list[Cliente]:
+        return list(self._por_nombre.get(clave, {}).values())
+
     @classmethod
     def desde_base(cls) -> "IndiceClientes":
         indice = cls()
-        for cliente in Cliente.objects.filter(es_borrador=False).exclude(documento=""):
+        for cliente in Cliente.objects.filter(es_borrador=False):
             indice.agregar(cliente)
         return indice
 
@@ -473,23 +506,23 @@ def completar_documentos(filas_clientes: list[Fila], filas_polizas: list[Fila]) 
     sin_documento: dict[str, list[Fila]] = defaultdict(list)
     for fila in filas_clientes:
         if not v.texto(fila.get(*COLUMNAS_LISTADO["documento"])):
-            nombre = normalizar(
-                f"{v.texto(fila.get(*COLUMNAS_LISTADO['nombre']))} "
-                f"{v.texto(fila.get(*COLUMNAS_LISTADO['apellidos']))}"
+            nombre = nombre_clave(
+                v.texto(fila.get(*COLUMNAS_LISTADO["nombre"])),
+                v.texto(fila.get(*COLUMNAS_LISTADO["apellidos"])),
             )
             sin_documento[nombre].append(fila)
     documentos: dict[str, set[str]] = defaultdict(set)
     for fila in filas_polizas:
         if v.texto(fila.get(*COLUMNAS_POLIZA["documento"])):
             continue
-        nombre = normalizar(
-            f"{v.texto(fila.get(*COLUMNAS_POLIZA['nombre']))} "
-            f"{v.texto(fila.get(*COLUMNAS_POLIZA['apellidos']))}"
+        nombre = nombre_clave(
+            v.texto(fila.get(*COLUMNAS_POLIZA["nombre"])),
+            v.texto(fila.get(*COLUMNAS_POLIZA["apellidos"])),
         )
         tomador = v.texto(fila.get(*C_TOMADOR_DOCUMENTO))
         if nombre in sin_documento and tomador:
             documentos[nombre].add(tomador)
-    resultado = {}
+    resultado: dict = {}
     for nombre, filas in sin_documento.items():
         candidatos = documentos.get(nombre, set())
         distintos = {documento_para_buscar(d) for d in candidatos}
@@ -574,8 +607,157 @@ def importar(
         clave = mapeo.valores["datos"].clave or f"id:{_identificador(fila)}"
         grupos[clave].append((fila, mapeo))
 
+    ctx.resumen_extra["documentos_por_nombre"] = documentos_por_nombre(filas_polizas)
+    _unir_en_el_listado(ctx, grupos)
     for clave, miembros in grupos.items():
         _importar_grupo(ctx, clave, miembros)
+
+
+# --- duplicados por nombre (HU-040) -----------------------------------------------------------
+
+
+def _nombre_y_documento(fila: Fila, columnas_nombre: tuple, columnas_doc: tuple):
+    return nombre_clave(v.texto(fila.get(*columnas_nombre))), v.texto(fila.get(*columnas_doc))
+
+
+def documentos_por_nombre(filas_polizas: list[Fila]) -> dict[str, set[str]]:
+    """Nombre de persona (`nombre_clave`) → documentos plausibles con que aparece en las pólizas.
+
+    Cuenta el tomador, el asegurado y, si la fila no trae la cédula del cliente, también los
+    nombres del cliente con el documento del tomador. Sirve para completar el documento de un
+    cliente sin documento sólo cuando todas sus pólizas dan el mismo (regla a).
+    """
+    resultado: dict[str, set[str]] = defaultdict(set)
+    for fila in filas_polizas:
+        cedula = v.texto(fila.get(*COLUMNAS_POLIZA["documento"]))
+        tomador_nombre, tomador_doc = _nombre_y_documento(
+            fila, C_TOMADOR_NOMBRE, C_TOMADOR_DOCUMENTO
+        )
+        pares = [
+            (tomador_nombre, tomador_doc or cedula),
+            _nombre_y_documento(fila, C_ASEGURADO_NOMBRE, C_ASEGURADO_DOCUMENTO),
+        ]
+        cliente_nombre = nombre_clave(
+            v.texto(fila.get(*COLUMNAS_POLIZA["nombre"])),
+            v.texto(fila.get(*COLUMNAS_POLIZA["apellidos"])),
+        )
+        pares.append((cliente_nombre, cedula or tomador_doc))
+        for nombre, documento in pares:
+            if nombre and documento_plausible(documento):
+                resultado[nombre].add(documento_para_buscar(documento))
+    return resultado
+
+
+IDENTIDAD = ("tipo", "tipo_documento", "documento", "nombres", "apellidos", "razon_social")
+
+
+def _nombre_de(valores: dict) -> str:
+    return nombre_clave(valores["nombres"], valores["apellidos"], valores["razon_social"])
+
+
+def _plausible(valores: dict) -> bool:
+    return documento_plausible(valores["documento"], [valores["telefono"]])
+
+
+def _motivo_para_unir(origen: dict, destino: dict) -> str | None:
+    """Por qué la fila `origen` del listado es el mismo cliente que `destino` (de igual nombre),
+    o `None` si no hay evidencia suficiente (HU-040)."""
+    if not destino["documento"]:
+        return None
+    nit = T.NIT
+    if origen["documento"]:
+        if origen["tipo_documento"] == nit and destino["tipo_documento"] == nit:
+            mal_escrito = not v.base_nit(origen["documento"]) and v.base_nit(destino["documento"])
+            mismo = solo_digitos(origen["documento"])[:9] == solo_digitos(destino["documento"])[:9]
+            if mal_escrito and mismo:
+                return "mismo NIT mal escrito"
+            return None
+        persona = Cliente.Tipo.PERSONA
+        if origen["tipo"] == persona == destino["tipo"]:
+            if not _plausible(origen) and _plausible(destino):
+                return "el documento no es una cédula válida (¿es el teléfono?) (regla b)"
+        return None
+    en_nombre = documento_en_nombre(origen["nombres"], origen["apellidos"], origen["razon_social"])
+    if en_nombre and set(v.claves_documento(en_nombre)) & set(
+        v.claves_documento(destino["documento"], es_nit=destino["tipo_documento"] == nit)
+    ):
+        return "no tiene documento y su nombre trae el documento del otro"
+    if origen["tipo"] == Cliente.Tipo.PERSONA == destino["tipo"]:
+        return "no tiene documento (regla a)"
+    return None
+
+
+def _unir_en_el_listado(ctx: Contexto, grupos: dict) -> None:
+    """Une al cliente del listado que es el mismo que **el único** otro de igual nombre: sin
+    documento, con un «documento» que no es una cédula (p. ej. su celular), con el documento
+    escrito en el nombre o con el mismo NIT mal escrito (HU-040). Dos homónimos con documentos
+    válidos distintos nunca se unen."""
+    por_nombre: dict[str, list[str]] = defaultdict(list)
+    for clave, miembros in grupos.items():
+        por_nombre[_nombre_de(miembros[0][1].valores["cliente"])].append(clave)
+    unidos = ctx.resumen_extra.setdefault("unidos_por_nombre", set())
+    destinos: set[str] = set()
+    for clave in list(grupos):
+        if clave in destinos:
+            continue
+        valores = grupos[clave][0][1].valores["cliente"]
+        otros = [k for k in por_nombre[_nombre_de(valores)] if k != clave]
+        if len(otros) != 1 or otros[0] not in grupos:
+            continue
+        destino = grupos[otros[0]]
+        datos_destino = destino[0][1].valores["cliente"]
+        motivo = _motivo_para_unir(valores, datos_destino)
+        if motivo is None:
+            continue
+        destinos.add(otros[0])
+        for fila, mapeo in grupos.pop(clave):
+            unidos.add((fila.archivo, fila.numero))
+            ctx.resumen_extra["clientes"]["filas del listado unidas por nombre"] += 1
+            ctx.anotar(
+                ENTIDAD,
+                fila,
+                Aviso(
+                    fila.columna(*COLUMNAS_LISTADO["documento"]),
+                    valores["documento"],
+                    f"Mismo nombre que el único otro cliente del listado (IDENTIFICADOR "
+                    f"{_identificador(destino[0][0])}, documento {datos_destino['documento']}) y "
+                    f"{motivo}: se une a él (HU-040)",
+                ),
+            )
+            destino.append((fila, mapeo))
+
+
+def _respetar_unificado(ctx: Contexto, fila: Fila, cliente: Cliente, valores: dict) -> dict:
+    """La fila ya fue a parar a `cliente`, pero éste es de otro tipo, tiene otro documento o ya
+    se escribió en esta corrida: es un registro que se unificó (`unificar_clientes`, HU-040) y la
+    fila sólo completa lo que le falte, sin cambiarle el tipo, el documento ni el nombre."""
+    propio = set(v.claves_documento(cliente.documento))
+    del_origen = set(v.claves_documento(valores["documento"]))
+    ya_escrito = cliente.pk in ctx.resumen_extra.get("clientes_del_listado", {})
+    compatible = not propio or not del_origen or propio & del_origen
+    if not ya_escrito and valores["tipo"] == cliente.tipo and compatible:
+        return valores
+    ctx.resumen_extra["clientes"]["filas de clientes ya unificados"] += 1
+    ctx.anotar(
+        ENTIDAD,
+        fila,
+        Aviso(
+            "documento",
+            valores["documento"],
+            f"La fila es del cliente #{cliente.pk} ({cliente.documento or 'sin documento'}), con "
+            "el que se unificó: sólo completa los datos que le falten",
+            INFO,
+        ),
+    )
+    conservar = set(IDENTIDAD)
+    if not cliente.es_persona:
+        conservar |= set(Cliente.CAMPOS_PERSONA)
+    return {
+        campo: getattr(cliente, campo)
+        if campo in conservar or getattr(cliente, campo) not in ("", None)
+        else valor
+        for campo, valor in valores.items()
+    }
 
 
 def _fusionar(ctx: Contexto, miembros: list[tuple[Fila, Mapeo]]) -> DatosCliente:
@@ -594,11 +776,19 @@ def _fusionar(ctx: Contexto, miembros: list[tuple[Fila, Mapeo]]) -> DatosCliente
         motivo = f"Documento repetido en el listado: se une al IDENTIFICADOR {_identificador(principal_fila)}"  # noqa: E501
         if nombre_principal != nombre_otro:
             motivo += " (con otro nombre: revisa cuál es el correcto)"
-        ctx.anotar(
-            ENTIDAD, fila, Aviso(fila.columna("numero de documento"), valores["documento"], motivo)
-        )
-        ctx.resumen_extra["clientes"]["filas duplicadas en el listado"] += 1
+        if (fila.archivo, fila.numero) not in ctx.resumen_extra.get("unidos_por_nombre", ()):
+            ctx.anotar(
+                ENTIDAD,
+                fila,
+                Aviso(fila.columna("numero de documento"), valores["documento"], motivo),
+            )
+            ctx.resumen_extra["clientes"]["filas duplicadas en el listado"] += 1
+        omitir = set(IDENTIDAD)
+        if valores["tipo"] != Cliente.Tipo.PERSONA:
+            omitir |= set(Cliente.CAMPOS_PERSONA)
         for campo, valor in otro.valores.items():
+            if campo in omitir:
+                continue
             if valores.get(campo) in ("", None) and valor not in ("", None):
                 valores[campo] = valor
         if datos.estado_origen is None and otro.estado_origen:
@@ -616,8 +806,11 @@ def _importar_grupo(ctx: Contexto, clave: str, miembros: list[tuple[Fila, Mapeo]
         cliente = ctx.clientes.buscar(valores["documento"])
     if cliente is None:
         cliente = objeto_de_origen("clientes", _identificador(fila), Cliente)
+        if cliente is not None:
+            valores = _respetar_unificado(ctx, fila, cliente, valores)
     cliente = cliente or Cliente()
-    claves = v.claves_documento(valores["documento"]) if valores["documento"] else []
+    documentos = {m.valores["datos"].valores["documento"] for _, m in miembros} - {""}
+    claves = [c for d in documentos for c in v.claves_documento(d)]
     estado, motivo = estado_final(
         datos.estado_origen,
         any(c in ctx.resumen_extra["en_vigor"] for c in claves),
@@ -632,6 +825,8 @@ def _importar_grupo(ctx: Contexto, clave: str, miembros: list[tuple[Fila, Mapeo]
         return
     fijar_creado_en(cliente, datos.creado)
     ctx.clientes.agregar(cliente)
+    for documento in documentos:
+        ctx.clientes.alias(documento, cliente)
     for fila_miembro, mapeo in miembros:
         otro: DatosCliente = mapeo.valores["datos"]
         ctx.contar_sin_lugar(fila_miembro, otro.sin_lugar)
@@ -686,6 +881,9 @@ def parte_de_poliza(ctx: Contexto, fila: Fila, *, asegurado: bool = False) -> Cl
             return cliente
     elif asegurado:
         return None
+    cliente = reconocer_por_nombre(ctx, fila, documento, asegurado=asegurado)
+    if cliente is not None:
+        return cliente
     # No está en el listado: se crea con los datos de la póliza.
     misma_persona = bool(cedula_cliente) and set(v.claves_documento(cedula_cliente)) & set(
         v.claves_documento(documento)
@@ -719,6 +917,8 @@ def parte_de_poliza(ctx: Contexto, fila: Fila, *, asegurado: bool = False) -> Cl
         tuvo_polizas=True,
     )
     valores = {**info.valores, "estado": estado}
+    if not cliente._state.adding:
+        valores = _respetar_unificado(ctx, fila, cliente, valores)
     cambios = asignar(cliente, valores, conservar=CONSERVAR)
     nuevo = cliente._state.adding
     if not persistir(ctx, entidad, fila, cliente, cambios):
@@ -737,3 +937,164 @@ def parte_de_poliza(ctx: Contexto, fila: Fila, *, asegurado: bool = False) -> Cl
     ctx.clientes.agregar(cliente)
     registrar_origen("clientes", identificador, fila, cliente, info.sin_lugar)
     return cliente
+
+
+# --- tomador reconocido por su nombre (HU-040) ------------------------------------------------
+
+REGLA_SIN_DOCUMENTO = "a"
+REGLA_DOCUMENTO_NO_VALIDO = "b"
+REGLA_ERROR_DE_DIGITACION = "c"
+REGLAS = {
+    REGLA_SIN_DOCUMENTO: "el cliente no tiene documento",
+    REGLA_DOCUMENTO_NO_VALIDO: "uno de los documentos no es una cédula válida (¿es el teléfono?)",
+    REGLA_ERROR_DE_DIGITACION: "los documentos difieren en un dígito o dos vecinos intercambiados",
+}
+
+
+def _parece_nit(fila: Fila, documento: str, *, asegurado: bool) -> bool:
+    """Empresas y NIT nunca se reconocen por nombre."""
+    if v.base_nit(documento) and "-" in documento:
+        return True
+    if asegurado:
+        return False
+    cedula = v.texto(fila.get(*COLUMNAS_POLIZA["documento"]))
+    tipo = normalizar(v.texto(fila.get(*COLUMNAS_POLIZA["tipo_documento"])))
+    es_la_cedula = not documento or bool(
+        set(v.claves_documento(cedula)) & set(v.claves_documento(documento))
+    )
+    return es_la_cedula and TIPOS_DOCUMENTO.get(tipo) == T.NIT
+
+
+def reconocer_por_nombre(
+    ctx: Contexto, fila: Fila, documento: str, *, asegurado: bool = False
+) -> Cliente | None:
+    """El tomador (o asegurado) cuyo documento no está, reconocido por su nombre (HU-040).
+
+    Sólo personas naturales y sólo si el nombre limpio (el del tomador o, si la fila no trae la
+    cédula del cliente, también el del cliente) es el de **un único** cliente, y además:
+
+    - (a) ese cliente no tiene documento: se le completa sólo si en las pólizas su nombre aparece
+      con un único documento; si no, queda sin documento y se reporta;
+    - (b) el documento de la póliza (o el del cliente) no es una cédula plausible, p. ej. es el
+      teléfono;
+    - (c) los dos documentos difieren en un dígito o en dos dígitos vecinos intercambiados.
+
+    Dos personas con el mismo nombre y documentos válidos distintos no se unen: se reporta y la
+    póliza crea su propio cliente. Cada reconocimiento queda como aviso en el reporte.
+    """
+    if _parece_nit(fila, documento, asegurado=asegurado):
+        return None
+    columnas_nombre = C_ASEGURADO_NOMBRE if asegurado else C_TOMADOR_NOMBRE
+    columnas_doc = C_ASEGURADO_DOCUMENTO if asegurado else C_TOMADOR_DOCUMENTO
+    nombres = {nombre_clave(v.texto(fila.get(*columnas_nombre)))}
+    if not asegurado and not v.texto(fila.get(*COLUMNAS_POLIZA["documento"])):
+        nombres.add(
+            nombre_clave(
+                v.texto(fila.get(*COLUMNAS_POLIZA["nombre"])),
+                v.texto(fila.get(*COLUMNAS_POLIZA["apellidos"])),
+            )
+        )
+    nombres.discard("")
+    candidatos = {c.pk: c for n in nombres for c in ctx.clientes.por_nombre(n)}
+    if len(candidatos) > 1:
+        ctx.resumen_extra["clientes"]["nombre de varios clientes: no se reconoce"] += 1
+        ctx.anotar(
+            ENTIDAD,
+            fila,
+            Aviso(
+                fila.columna(*columnas_nombre),
+                fila.get(*columnas_nombre),
+                f"El nombre es el de {len(candidatos)} clientes "
+                f"(#{', #'.join(str(pk) for pk in sorted(candidatos))}): no se reconoce por "
+                "nombre",
+                INFO,
+            ),
+        )
+    if len(candidatos) != 1:
+        return None
+    cliente = next(iter(candidatos.values()))
+    de_la_fila = [
+        v.texto(fila.get(*COLUMNAS_POLIZA["telefono"])),
+        v.texto(fila.get(*COLUMNAS_POLIZA["celular"])),
+    ]
+    if not cliente.documento:
+        regla = REGLA_SIN_DOCUMENTO
+    elif not documento_plausible(documento, [cliente.telefono, *de_la_fila]) or (
+        not documento_plausible(cliente.documento, [cliente.telefono])
+    ):
+        regla = REGLA_DOCUMENTO_NO_VALIDO
+    elif un_error_de_digitacion(documento, cliente.documento):
+        regla = REGLA_ERROR_DE_DIGITACION
+    else:
+        ctx.resumen_extra["clientes"]["mismo nombre y otro documento válido: no se une"] += 1
+        ctx.anotar(
+            ENTIDAD,
+            fila,
+            Aviso(
+                fila.columna(*columnas_doc),
+                documento,
+                f"Mismo nombre que el cliente #{cliente.pk} pero con otro documento válido "
+                f"({cliente.documento}): no se une (revisa si es la misma persona)",
+                INFO,
+            ),
+        )
+        return None
+    propio = solo_digitos(cliente.telefono)[-10:]
+    mismo_telefono = len(propio) >= 7 and any(solo_digitos(t)[-10:] == propio for t in de_la_fila)
+    ctx.resumen_extra["clientes"][f"reconocidos por nombre (regla {regla})"] += 1
+    ctx.anotar(
+        ENTIDAD,
+        fila,
+        Aviso(
+            fila.columna(*columnas_nombre),
+            f"{v.texto(fila.get(*columnas_nombre))} · {documento or 'sin documento'}",
+            f"El documento no está pero el nombre es el del cliente #{cliente.pk} "
+            f"({cliente.documento or 'sin documento'}"
+            f"{', mismo teléfono' if mismo_telefono else ''}) y {REGLAS[regla]}: se usa ese "
+            f"cliente (HU-040 regla {regla})",
+        ),
+    )
+    if regla == REGLA_SIN_DOCUMENTO:
+        _completar_documento(ctx, fila, cliente, documento, nombres)
+    return cliente
+
+
+def _completar_documento(
+    ctx: Contexto, fila: Fila, cliente: Cliente, documento: str, nombres: set[str]
+) -> None:
+    """Regla a: el documento del cliente sin documento, si todas sus pólizas dan el mismo."""
+    if not documento_plausible(documento):
+        return
+    vistos = ctx.resumen_extra.get("documentos_por_nombre", {})
+    distintos = {documento_para_buscar(documento)}.union(*(vistos.get(n, set()) for n in nombres))
+    if len(distintos) != 1:
+        ctx.resumen_extra["clientes"]["sin documento y pólizas con varios: no se completa"] += 1
+        ctx.anotar(
+            ENTIDAD,
+            fila,
+            Aviso(
+                "documento",
+                ", ".join(sorted(distintos)),
+                f"El cliente #{cliente.pk} no tiene documento y sus pólizas traen varios "
+                "distintos: no se completa (confirma cuál es y fíjalo en la ficha o con "
+                "unificar_clientes --documento)",
+            ),
+        )
+        return
+    guardado, aviso = documento_app(cliente.tipo_documento or T.CC, documento)
+    if aviso:
+        return
+    cliente.documento = guardado
+    if persistir(ctx, ENTIDAD, fila, cliente, ["documento"]):
+        ctx.clientes.agregar(cliente)
+        ctx.resumen_extra["clientes"]["documento completado desde pólizas"] += 1
+        ctx.anotar(
+            ENTIDAD,
+            fila,
+            Aviso(
+                "documento",
+                guardado,
+                f"El cliente #{cliente.pk} no tenía documento: se toma el de sus pólizas "
+                "(todas dan el mismo)",
+            ),
+        )

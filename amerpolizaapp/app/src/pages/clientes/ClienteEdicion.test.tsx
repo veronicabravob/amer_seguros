@@ -19,6 +19,7 @@ vi.mock('../../api/clientes', async (importOriginal) => ({
   editarCliente: vi.fn(),
   cambiarEstadoCliente: vi.fn(),
   validarDocumento: vi.fn(),
+  posiblesDuplicados: vi.fn(),
 }));
 
 function ficha(extra: Partial<api.ClienteFicha> = {}): api.ClienteFicha {
@@ -93,6 +94,7 @@ describe('formulario en modo edición', () => {
     expect(id).toBe(4);
     expect(valores).toMatchObject({ telefono: '+57 320 555 0101', nombres: 'Ana' });
     await waitFor(() => expect(screen.getByTestId('ruta')).toHaveTextContent(/^\/clientes\/4$/));
+    expect(api.posiblesDuplicados).not.toHaveBeenCalled(); // HU-040: sólo en el alta
   });
 
   it('CA-2 · con pólizas emitidas el documento no se edita', async () => {

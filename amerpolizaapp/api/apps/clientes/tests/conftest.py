@@ -3,6 +3,12 @@
 import pytest
 
 from apps.clientes.models import Cliente
+from apps.polizas.tests.conftest import (  # noqa: F401 - pólizas para HU-040
+    crear_aseguradora,
+    crear_cliente_poliza,
+    crear_poliza,
+    crear_ramo,
+)
 
 
 @pytest.fixture

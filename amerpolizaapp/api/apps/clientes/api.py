@@ -9,7 +9,8 @@ Permisos de la matriz de HU-020 (`apps/usuarios/permisos.py`) con `requiere_perm
 - HU-031, archivos del cliente: listar y descargar con `clientes.ver`; cargar y eliminar con
   `clientes.editar` (Recepción crea clientes pero no los edita: sólo consulta sus archivos).
 
-Las rutas fijas (`validar-documento`, `borradores`) se declaran antes que las de `/{cliente_id}`.
+Las rutas fijas (`validar-documento`, `posibles-duplicados`, `borradores`) se declaran antes que
+las de `/{cliente_id}`.
 """
 
 from ninja import File, Form, Query, Router, Schema, Status
@@ -33,6 +34,7 @@ from .schemas import (
     EstadoCliente,
     EventoOut,
     PolizaClienteOut,
+    PosibleDuplicadoOut,
     PreferenciasIn,
     TipoCliente,
     TipoDocumento,
@@ -87,6 +89,37 @@ def validar_documento(
 ):
     """Formato y unicidad del documento (RN-1); no crea nada. `excluir`: el propio cliente."""
     return services.validar_documento(tipo_documento, doc, excluir_id=excluir)
+
+
+@router.get(
+    "/posibles-duplicados",
+    response={200: list[PosibleDuplicadoOut], **ERRORES_LECTURA},
+    summary="Clientes que podrían ser el mismo que se está creando",
+)
+@requiere_permiso("clientes.crear")
+def posibles_duplicados(
+    request,
+    nombres: str = "",
+    apellidos: str = "",
+    razon_social: str = "",
+    tipo_documento: str = "",
+    doc: str = "",
+    telefono: str = "",
+    correo: str = "",
+    excluir: int | None = None,
+):
+    """HU-040: mismo nombre, teléfono, correo o número de documento (también con otro tipo).
+    Es un aviso: no impide crear el cliente."""
+    return services.posibles_duplicados(
+        nombres=nombres,
+        apellidos=apellidos,
+        razon_social=razon_social,
+        tipo_documento=tipo_documento,
+        documento=doc,
+        telefono=telefono,
+        correo=correo,
+        excluir_id=excluir,
+    )
 
 
 @router.get(

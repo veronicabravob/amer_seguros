@@ -11,8 +11,10 @@ import {
   cuerpoDe,
   descartarBorrador,
   entradaDe,
+  hayDatosParaDuplicados,
   listarBorradores,
   numeroDe,
+  posiblesDuplicados,
   validarCliente,
   validarDocumento,
   type ClienteApi,
@@ -161,6 +163,27 @@ describe('llamadas', () => {
     await validarDocumento('C.C.', '79.512', 4);
 
     expect(llamada()[0]).toBe('/api/clientes/validar-documento?tipo_documento=C.C.&doc=79.512&excluir=4');
+  });
+
+  it('HU-040 · busca posibles duplicados con los datos del alta', async () => {
+    const valores = { ...clienteVacio('Persona'), nombres: 'Ana', apellidos: 'Prueba', telefono: '3001234567' };
+    await posiblesDuplicados(valores, 9);
+
+    const url = llamada()[0] as string;
+    expect(url).toContain('/api/clientes/posibles-duplicados?');
+    expect(url).toContain('nombres=Ana&apellidos=Prueba');
+    expect(url).toContain('telefono=3001234567');
+    expect(url).toContain('excluir=9');
+  });
+
+  it('HU-040 · sólo hay datos para buscar con nombre completo, documento, teléfono o correo', () => {
+    const vacio = clienteVacio('Persona');
+    expect(hayDatosParaDuplicados({ ...vacio, nombres: 'Ana' })).toBe(false);
+    expect(hayDatosParaDuplicados({ ...vacio, telefono: '300 12' })).toBe(false);
+    expect(hayDatosParaDuplicados({ ...vacio, nombres: 'Ana', apellidos: 'Prueba' })).toBe(true);
+    expect(hayDatosParaDuplicados({ ...vacio, documento: '79512' })).toBe(true);
+    expect(hayDatosParaDuplicados({ ...vacio, telefono: '300 123 4567' })).toBe(true);
+    expect(hayDatosParaDuplicados({ ...vacio, correo: 'a@b.co' })).toBe(true);
   });
 
   it('borradores: listar, actualizar y descartar', async () => {

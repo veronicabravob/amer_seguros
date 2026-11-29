@@ -12,6 +12,7 @@ vi.mock('../../api/clientes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/clientes')>()),
   crearCliente: vi.fn(),
   validarDocumento: vi.fn(),
+  posiblesDuplicados: vi.fn(),
   obtenerBorrador: vi.fn(),
   actualizarBorrador: vi.fn(),
 }));
@@ -46,6 +47,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ disponible: true, documento: '1.052.333.444', mensaje: '' });
   vi.mocked(api.obtenerBorrador).mockReset();
+  vi.mocked(api.posiblesDuplicados).mockReset().mockResolvedValue([]);
   vi.mocked(api.actualizarBorrador).mockReset().mockResolvedValue({ id: 9 } as api.ClienteApi);
 });
 
@@ -236,5 +238,66 @@ describe('ClienteFormPage', () => {
     await userEvent.click(screen.getByTestId('btn-cancelar-cliente'));
 
     expect(screen.getByText('listado')).toBeInTheDocument();
+  });
+
+  it('HU-040 · avisa de un posible duplicado con su enlace y aun así permite crear', async () => {
+    vi.mocked(api.posiblesDuplicados).mockResolvedValue([
+      {
+        id: 42,
+        nombre: 'MARINA FICTICIA',
+        tipo: 'Persona',
+        tipo_documento: 'C.C.',
+        documento: '',
+        telefono: '3110000001',
+        correo: '',
+        estado: 'Cliente',
+        motivos: ['Mismo nombre', 'Mismo teléfono'],
+      },
+    ]);
+    montar();
+    await llenarPersona();
+    await userEvent.click(screen.getByTestId('campo-correo'));
+
+    const aviso = await screen.findByTestId('cliente-posibles-duplicados');
+    expect(aviso).toHaveTextContent('podría estar ya registrado');
+    expect(aviso).toHaveTextContent('Mismo nombre, Mismo teléfono');
+    expect(aviso).toHaveTextContent('sin documento');
+    expect(screen.getByTestId('cliente-duplicado-link')).toHaveAttribute('href', '/clientes/42');
+    const [valores, excluir] = vi.mocked(api.posiblesDuplicados).mock.calls.at(-1)!;
+    expect(valores.nombres).toBe('Marina');
+    expect(excluir).toBeUndefined();
+
+    await userEvent.click(screen.getByTestId('btn-crear-cliente-form'));
+    await waitFor(() => expect(api.crearCliente).toHaveBeenCalled());
+  });
+
+  it('HU-040 · con sólo un nombre no consulta duplicados y un fallo de red no muestra nada', async () => {
+    montar();
+    await userEvent.type(screen.getByTestId('campo-nombres'), 'Marina');
+    await userEvent.click(screen.getByTestId('campo-apellidos'));
+    expect(api.posiblesDuplicados).not.toHaveBeenCalled();
+
+    vi.mocked(api.posiblesDuplicados).mockRejectedValue(new Error('sin red'));
+    await userEvent.type(screen.getByTestId('campo-apellidos'), 'Ficticia');
+    await userEvent.click(screen.getByTestId('campo-ciudad'));
+    await waitFor(() => expect(api.posiblesDuplicados).toHaveBeenCalled());
+    expect(screen.queryByTestId('cliente-posibles-duplicados')).toBeNull();
+  });
+
+  it('HU-040 · borrar los datos quita el aviso', async () => {
+    vi.mocked(api.posiblesDuplicados).mockResolvedValue([
+      {
+        id: 7, nombre: 'MARINA FICTICIA', tipo: 'Persona', tipo_documento: 'C.E.', documento: '1052333444',
+        telefono: '', correo: '', estado: 'Prospecto', motivos: ['Mismo número de documento con otro tipo (C.E.)'],
+      },
+    ]);
+    montar();
+    await userEvent.type(screen.getByTestId('campo-documento'), '1052333444');
+    await userEvent.click(screen.getByTestId('campo-ciudad'));
+    expect(await screen.findByTestId('cliente-posibles-duplicados')).toHaveTextContent('otro tipo');
+
+    await userEvent.clear(screen.getByTestId('campo-documento'));
+    await userEvent.click(screen.getByTestId('campo-ciudad'));
+    await waitFor(() => expect(screen.queryByTestId('cliente-posibles-duplicados')).toBeNull());
   });
 });
