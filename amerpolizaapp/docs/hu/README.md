@@ -39,6 +39,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-009 — Crear cliente](HU-009-crear-cliente.md)
 - [HU-010 — Ver detalle de cliente](HU-010-detalle-cliente.md)
 - [HU-011 — Editar cliente y cambiar su estado](HU-011-editar-cliente.md)
+- [HU-040 — Clientes duplicados en la importación y unificación](HU-040-clientes-duplicados-importacion.md)
 
 ### E3 — Pólizas
 - [HU-012 — Listar pólizas con filtros y vistas](HU-012-listar-polizas.md)
