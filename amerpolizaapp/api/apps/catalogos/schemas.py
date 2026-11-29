@@ -26,6 +26,8 @@ class AseguradoraIn(Schema):
     pct_retencion: Decimal = Decimal("0.00")
     pct_retencion_iva: Decimal = Decimal("0.00")
     pct_retencion_ica: Decimal = Decimal("0.00")
+    # HU-035 D4/D9: opcional; si no viene, no cambia.
+    gira_neto: bool | None = None
 
 
 class AseguradoraOut(Schema):
@@ -43,6 +45,7 @@ class AseguradoraOut(Schema):
     pct_retencion_iva: Decimal
     pct_retencion_ica: Decimal
     activa: bool
+    gira_neto: bool = False
     ramos: int = 0
     creado_en: datetime
 

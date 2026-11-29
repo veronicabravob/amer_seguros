@@ -212,3 +212,146 @@ class CuadreOut(CuadreFilaOut):
     por_medio: list[TotalMedioOut]
     recibos: list[ReciboFilaOut]
     anulaciones: list[AnulacionPendienteOut]
+
+
+# --- HU-035: por pagar a aseguradoras y giros -----------------------------------------------
+
+
+class SaldoAseguradoraOut(Schema):
+    aseguradora_id: int
+    aseguradora: str
+    nit: str
+    gira_neto: bool
+    recibido: Decimal = Field(..., description="Aplicaciones de pagos recibidos por AMER, netas")
+    girado: Decimal = Field(..., description="Detalles de giros registrados")
+    saldo: Decimal = Field(..., description="Recibido − girado (negativo: saldo a favor de AMER)")
+    a_favor: Decimal = Field(..., description="Suma de las cuotas con saldo a favor (≤ 0)")
+    comision: Decimal = Field(..., description="Comisión a descontar si gira neto")
+    neto: Decimal = Field(..., description="Saldo − comisión")
+    cuotas: int = Field(..., description="Cuotas con saldo por girar")
+    desde: date | None = Field(..., description="Pago más antiguo por girar")
+
+
+class TotalesPorPagarOut(Schema):
+    recibido: Decimal
+    girado: Decimal
+    saldo: Decimal
+    cuotas: int
+
+
+class PorPagarOut(Schema):
+    resultados: list[SaldoAseguradoraOut]
+    totales: TotalesPorPagarOut
+
+
+class AseguradoraGiroOut(Schema):
+    id: int
+    nombre: str
+    nit: str
+    cuenta_bancaria: str
+    email: str
+    gira_neto: bool
+
+
+class CuotaPorGirarOut(Schema):
+    cuota_id: int
+    etiqueta: str
+    poliza_id: int
+    poliza_numero: str
+    cliente: str
+    documento: str
+    fecha_pago: date = Field(..., description="Pago más antiguo por girar de la cuota")
+    recibos: list[str]
+    recibido: Decimal
+    girado: Decimal
+    pendiente: Decimal = Field(..., description="Negativo: saldo a favor (se descuenta)")
+    comision: Decimal
+    a_favor: bool
+
+
+class TotalesPorGirarOut(Schema):
+    por_girar: Decimal
+    a_favor: Decimal
+    saldo: Decimal
+    comision: Decimal
+    neto: Decimal
+    cuotas: int
+
+
+class DetallePorPagarOut(Schema):
+    aseguradora: AseguradoraGiroOut
+    cuotas: list[CuotaPorGirarOut]
+    totales: TotalesPorGirarOut
+    puede_girar: bool
+
+
+class CuotaGiroIn(Schema):
+    cuota_id: int
+    valor: Decimal | None = Field(
+        None, max_digits=14, decimal_places=2, description="Por omisión, todo su pendiente"
+    )
+
+
+class GiroIn(Schema):
+    aseguradora_id: int | None = None
+    fecha: date | None = Field(None, description="Por omisión, hoy")
+    medio: str = ""
+    referencia: str = Field("", max_length=120)
+    observacion: str = Field("", max_length=300)
+    todo: bool = Field(False, description="Girar todo lo pendiente")
+    cuotas: list[CuotaGiroIn] = []
+
+
+class GiroFilaOut(Schema):
+    id: int
+    numero: str = Field(..., description='Consecutivo: "GA-000042"')
+    fecha: date
+    aseguradora_id: int
+    aseguradora: str
+    medio: str
+    medio_texto: str
+    referencia: str
+    gira_neto: bool
+    total_primas: Decimal
+    total_comision: Decimal
+    valor: Decimal = Field(..., description="Primas − comisión")
+    estado: str
+    estado_texto: str
+
+
+class GirosPaginaOut(Schema):
+    resultados: list[GiroFilaOut]
+    total: int
+    pagina: int
+    tam: int
+    paginas: int
+    aseguradoras: list[OpcionOut]
+
+
+class CuotaGiradaOut(Schema):
+    cuota_id: int
+    etiqueta: str
+    poliza_id: int
+    poliza_numero: str
+    cliente: str
+    documento: str
+    recibos: list[str]
+    valor: Decimal
+    comision: Decimal
+
+
+class GiroOut(GiroFilaOut):
+    observacion: str
+    aseguradora_detalle: AseguradoraGiroOut
+    registrado_por: str | None
+    registrado_en: datetime
+    motivo_anulacion: str
+    anulado_en: datetime | None
+    anulado_por: str | None
+    saldo_a_favor: Decimal
+    cuotas: list[CuotaGiradaOut]
+    puede_anular: bool
+
+
+class AnularGiroIn(Schema):
+    motivo: str = Field("", max_length=300, description="Obligatorio, al menos 10 caracteres")

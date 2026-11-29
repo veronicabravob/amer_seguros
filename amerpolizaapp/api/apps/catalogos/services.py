@@ -90,6 +90,8 @@ def _nit_valido_y_unico(nit: str, excluir_id: int | None = None) -> str:
 
 
 def _aplicar(aseguradora: Aseguradora, datos: dict) -> None:
+    if datos.get("gira_neto") is None:  # HU-035 D9: si no viene, no cambia.
+        datos.pop("gira_neto", None)
     for campo, valor in datos.items():
         setattr(aseguradora, campo, valor.strip() if isinstance(valor, str) else valor)
 

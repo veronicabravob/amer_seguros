@@ -6,8 +6,10 @@ bitácora de HU-029. Aquí van los modelos de agencia:
 - HU-034 (design D1): `ReciboCaja` (un recibo por pago recibido por AMER, consecutivo por sede) y
   `CuadreCaja` (cierre diario de la caja de una sede). El vínculo del pago con su recibo es
   `PagoCobro.recibo`; la anulación revierte los pagos con un pago de reverso (D5).
-- Siguen: `GiroAseguradora` y `DetalleGiro` (HU-035), `PagoComisionAseguradora` y
-  `AplicacionComision` (HU-036), `LiquidacionVendedor` y `DetalleLiquidacion` (HU-037).
+- HU-035 (design D1): `GiroAseguradora` (lo que AMER le gira a una aseguradora de las primas que
+  recibió) y `DetalleGiro` (cada peso girado atado a la `AplicacionPago` que lo originó).
+- Siguen: `PagoComisionAseguradora` y `AplicacionComision` (HU-036), `LiquidacionVendedor` y
+  `DetalleLiquidacion` (HU-037).
 """
 
 from decimal import Decimal
@@ -15,6 +17,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
+from django.db.models import Q
 
 from apps.core.models import ModeloAuditable
 
@@ -135,3 +138,96 @@ class ReciboCaja(ModeloAuditable):
 
     def __str__(self):
         return self.numero
+
+
+class GiroAseguradora(ModeloAuditable):
+    """Giro de AMER a una aseguradora de las primas que recibió (HU-035 D1, D3–D6).
+
+    `numero` = `GA-{consecutivo:06d}` (global). `valor` = `total_primas − total_comision` (lo que
+    sale del banco); `total_comision` sólo si la aseguradora gira neto (`gira_neto`, copia al
+    registrar). Sólo cambian el estado y los datos de la anulación.
+    """
+
+    class Estado(models.TextChoices):
+        REGISTRADO = "registrado", "Registrado"
+        ANULADO = "anulado", "Anulado"
+
+    class Medio(models.TextChoices):
+        TRANSFERENCIA = "transferencia", "Transferencia"
+        CONSIGNACION = "consignacion", "Consignación"
+        CHEQUE = "cheque", "Cheque"
+        EFECTIVO = "efectivo", "Efectivo"
+        OTRO = "otro", "Otro"
+
+    consecutivo = models.PositiveIntegerField("consecutivo", unique=True)
+    numero = models.CharField("número", max_length=20, unique=True)
+    aseguradora = models.ForeignKey(
+        "catalogos.Aseguradora",
+        verbose_name="aseguradora",
+        on_delete=models.PROTECT,
+        related_name="giros",
+    )
+    fecha = models.DateField("fecha del giro", db_index=True)
+    medio = models.CharField("medio", max_length=20, choices=Medio.choices)
+    referencia = models.CharField("referencia", max_length=120)
+    observacion = models.CharField("observación", max_length=300, blank=True)
+    gira_neto = models.BooleanField("neto de comisión", default=False)
+    total_primas = _dinero("primas giradas")
+    total_comision = _dinero("comisión descontada")
+    valor = _dinero("valor del giro")
+    estado = models.CharField(
+        "estado", max_length=12, choices=Estado.choices, default=Estado.REGISTRADO
+    )
+    motivo_anulacion = models.CharField("motivo de anulación", max_length=300, blank=True)
+    anulado_en = models.DateTimeField("anulado en", null=True, blank=True)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="anulado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="giros_anulados",
+    )
+
+    class Meta:
+        verbose_name = "giro a aseguradora"
+        verbose_name_plural = "giros a aseguradoras"
+        ordering = ["-fecha", "-consecutivo"]
+
+    def __str__(self):
+        return self.numero
+
+
+class DetalleGiro(models.Model):
+    """Parte de un giro atada a la aplicación del pago que la originó (HU-035 D1, D3).
+
+    Negativa cuando descuenta un saldo a favor (el reverso de un recibo anulado después de girar,
+    D5). `comision`: la comisión neta descontada si el giro es neto (D4); HU-036 la cuenta como
+    comisión cobrada.
+    """
+
+    giro = models.ForeignKey(
+        GiroAseguradora, verbose_name="giro", on_delete=models.CASCADE, related_name="detalles"
+    )
+    aplicacion = models.ForeignKey(
+        "polizas.AplicacionPago",
+        verbose_name="aplicación del pago",
+        on_delete=models.PROTECT,
+        related_name="detalles_giro",
+    )
+    valor = models.DecimalField("valor girado", max_digits=14, decimal_places=2)
+    comision = _dinero("comisión descontada")
+
+    class Meta:
+        verbose_name = "detalle de giro"
+        verbose_name_plural = "detalles de giro"
+        ordering = ["giro", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["giro", "aplicacion"], name="cobros_detalle_giro_unico"
+            ),
+            models.CheckConstraint(condition=~Q(valor=0), name="cobros_detalle_giro_no_cero"),
+        ]
+
+    def __str__(self):
+        return f"{self.valor} del giro {self.giro_id}"
