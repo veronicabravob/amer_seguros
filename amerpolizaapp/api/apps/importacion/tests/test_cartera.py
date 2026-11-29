@@ -18,7 +18,10 @@ from apps.importacion.models import RegistroImportado
 from apps.importacion.tests.fabrica import _escribir, d
 from apps.polizas import cobros, cuotas
 from apps.polizas.models import AplicacionPago, Cuota, PagoCobro, Poliza
-from apps.polizas.tests.conftest import HOY
+from apps.polizas.tests.conftest import (
+    HOY,
+    sede_de_caja,  # noqa: F401 (HU-034: pagos de AMER numeran recibo)
+)
 
 ENCABEZADOS = [
     "IDENTIFICADOR", "NÚMERO PÓLIZA", "NÚMERO ANEXO", "ESTADO DE LA PÓLIZA", "RIESGO",
