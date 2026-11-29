@@ -41,7 +41,9 @@ El usuario con permiso de registrar cobros DEBE (MUST) poder registrar un pago c
 quién lo recibió (AMER o la aseguradora directamente) y medio de pago. El pago DEBE aplicarse a
 las cuotas de la póliza (capacidad `cartera-cuotas`), el saldo pendiente (suma de los saldos de
 las cuotas) DEBE disminuir y el pago DEBE quedar en la actividad. El valor del pago NO DEBE
-exceder el saldo pendiente.
+exceder el saldo pendiente. Un pago recibido por AMER DEBE emitir su recibo de caja (capacidad
+`recibos-caja`) y la bitácora DEBE mostrar el número del recibo; un pago anulado con su recibo DEBE
+mostrarse como «Anulado» junto a su reverso, sin desaparecer de la bitácora.
 
 #### Scenario: Pago con valor y fecha
 
