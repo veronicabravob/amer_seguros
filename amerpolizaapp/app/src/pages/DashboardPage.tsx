@@ -1,257 +1,492 @@
-import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { alturaBarra, fmt, millones, pesos, variacionClase, variacionTexto } from '../data/helpers';
 import { usePuede } from '../components/auth/permisos';
 import {
-  destinoDeAccion,
-  obtenerAtencion,
-  obtenerCarteraRamo,
-  obtenerKpis,
-  obtenerProduccion,
-  rutaVerTodo,
-  type Kpis,
+  cierreAnterior,
+  fechaLarga,
+  marcasEje,
+  nombreDeMes,
+  periodoAnterior,
+  obtenerResumen,
+  rutaCompromiso,
+  RUTAS_PARA_HOY,
+  type CarteraEdades,
+  type ClaveTramo,
+  type Composicion,
+  type Grupo,
+  type Indicadores as DatosIndicadores,
+  type MesProduccion,
+  type ParaHoy as DatosParaHoy,
+  type Renovaciones as DatosRenovaciones,
+  type Resumen,
 } from '../api/tablero';
 import { useConsulta } from '../api/useConsulta';
 
-type TarjetaKpi = {
+const entero = (n: number) => new Intl.NumberFormat('es-CO').format(n);
+const plural = (n: number, uno: string, varios: string) => `${entero(n)} ${n === 1 ? uno : varios}`;
+
+function Icono({ children }: { children: ReactNode }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+// --- indicadores -----------------------------------------------------------------------------
+
+type Tarjeta = {
   clave: string;
   etiqueta: string;
   fondo: string;
   color: string;
   icono: ReactNode;
-  valor: (k: Kpis) => string;
-  /** Valor exacto al pasar el cursor (CA-5). */
-  exacto?: (k: Kpis) => string;
-  variacion: (k: Kpis) => number | null;
-  /** Texto del prototipo cuando no hay variación (CA-3): nunca "0 %". */
-  sinVariacion?: (k: Kpis) => { texto: string; clase: string } | null;
+  valor: string;
+  exacto?: string;
+  sufijo?: string;
+  nota: { texto: string; clase: string } | null;
 };
 
-const TARJETAS: TarjetaKpi[] = [
-  {
-    clave: 'activas',
-    etiqueta: 'Pólizas activas',
-    fondo: 'var(--brand-t)',
-    color: 'var(--brand)',
-    icono: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
-    valor: (k) => new Intl.NumberFormat('es-CO').format(k.polizas_activas.valor),
-    variacion: (k) => k.polizas_activas.variacion,
-  },
-  {
-    clave: 'prima',
-    etiqueta: 'Prima anual en cartera',
-    fondo: 'var(--teal-t)',
-    color: 'var(--teal)',
-    icono: <path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />,
-    valor: (k) => millones(k.prima_cartera.valor),
-    exacto: (k) => fmt(Number(k.prima_cartera.valor)),
-    variacion: (k) => k.prima_cartera.variacion,
-  },
-  {
-    clave: 'por-vencer',
-    etiqueta: 'Por vencer (30 días)',
-    fondo: 'var(--amb-t)',
-    color: 'var(--amb)',
-    icono: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" />
-      </>
-    ),
-    valor: (k) => String(k.por_vencer.valor),
-    variacion: (k) => k.por_vencer.variacion,
-    sinVariacion: (k) => (k.por_vencer.valor > 0 ? { texto: 'Requieren gestión', clase: 'wn' } : null),
-  },
-  {
+function nota(variacion: number | null, contra: string): Tarjeta['nota'] {
+  const texto = variacionTexto(variacion);
+  if (texto === null || variacion === null) return null;
+  return { texto: `${texto} vs ${contra}`, clase: variacionClase(variacion) };
+}
+
+function tarjetas(ind: DatosIndicadores, fechaCorte: string): Tarjeta[] {
+  const periodo = periodoAnterior(fechaCorte);
+  const lista: Tarjeta[] = [
+    {
+      clave: 'vigentes',
+      etiqueta: 'Pólizas vigentes',
+      fondo: 'var(--brand-t)',
+      color: 'var(--brand)',
+      icono: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
+      valor: entero(ind.polizas_vigentes.valor),
+      nota: nota(ind.polizas_vigentes.variacion, `cierre de ${cierreAnterior(fechaCorte)}`),
+    },
+    {
+      clave: 'primas',
+      etiqueta: 'Primas del mes',
+      fondo: 'var(--teal-t)',
+      color: 'var(--teal)',
+      icono: <path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />,
+      valor: millones(ind.primas_mes.valor),
+      exacto: fmt(Number(ind.primas_mes.valor)),
+      sufijo: plural(ind.primas_mes.polizas, 'póliza', 'pólizas'),
+      nota: nota(ind.primas_mes.variacion, periodo),
+    },
+  ];
+  if (ind.comisiones_mes !== null) {
+    lista.push({
+      clave: 'comisiones',
+      etiqueta: 'Comisiones del mes',
+      fondo: 'var(--grn-t)',
+      color: 'var(--grn)',
+      icono: (
+        <>
+          <path d="M19 5L5 19" />
+          <circle cx="6.5" cy="6.5" r="2.5" />
+          <circle cx="17.5" cy="17.5" r="2.5" />
+        </>
+      ),
+      valor: millones(ind.comisiones_mes.valor),
+      exacto: fmt(Number(ind.comisiones_mes.valor)),
+      nota: nota(ind.comisiones_mes.variacion, periodo),
+    });
+  }
+  if (ind.cartera !== null) {
+    const vencido = Number(ind.cartera.vencido);
+    const saldo = Number(ind.cartera.saldo);
+    lista.push({
+      clave: 'cartera',
+      etiqueta: 'Cartera por cobrar',
+      fondo: 'var(--amb-t)',
+      color: 'var(--amb)',
+      icono: (
+        <>
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <path d="M2 10h20" />
+        </>
+      ),
+      valor: millones(saldo),
+      exacto: fmt(saldo),
+      nota:
+        vencido > 0
+          ? { texto: `${millones(vencido)} vencido (${Math.round((vencido / saldo) * 100)}%)`, clase: 'dn' }
+          : saldo > 0
+            ? { texto: 'Sin saldo vencido', clase: 'up' }
+            : null,
+    });
+  }
+  const vencidas = ind.renovaciones.vencidas_sin_renovar;
+  lista.push({
     clave: 'renovaciones',
-    etiqueta: 'Renovaciones abiertas',
+    etiqueta: 'Por renovar en 30 días',
     fondo: 'var(--vio-t)',
     color: 'var(--vio)',
     icono: <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16" />,
-    valor: (k) => String(k.renovaciones_abiertas.valor),
-    variacion: (k) => k.renovaciones_abiertas.variacion,
-    sinVariacion: (k) => {
-      const n = k.renovaciones_abiertas.vencidas;
-      return n > 0 ? { texto: n === 1 ? '1 vencida' : `${n} vencidas`, clase: 'dn' } : null;
-    },
-  },
-];
-
-function LineaVariacion({ tarjeta, kpis }: { tarjeta: TarjetaKpi; kpis: Kpis }) {
-  const variacion = tarjeta.variacion(kpis);
-  const texto = variacionTexto(variacion);
-  if (texto !== null && variacion !== null) {
-    return (
-      <div className={`kpi-dl ${variacionClase(variacion)}`} data-testid={`kpi-${tarjeta.clave}-variacion`}>
-        {texto} vs mes anterior
-      </div>
-    );
-  }
-  const alterno = tarjeta.sinVariacion?.(kpis) ?? null;
-  if (alterno === null) return null;
-  return (
-    <div className={`kpi-dl ${alterno.clase}`} data-testid={`kpi-${tarjeta.clave}-nota`}>
-      {alterno.texto}
-    </div>
-  );
+    valor: entero(ind.renovaciones.polizas),
+    exacto: `${fmt(Number(ind.renovaciones.prima))} en prima`,
+    sufijo: `${millones(ind.renovaciones.prima)} en prima`,
+    nota: vencidas > 0 ? { texto: `${plural(vencidas, 'vencida', 'vencidas')} sin renovar`, clase: 'wn' } : null,
+  });
+  return lista;
 }
 
-/** HU-021: los cuatro indicadores calculados en el backend, con el diseño del prototipo. */
-function Indicadores() {
-  const { datos, error, recargar } = useConsulta((signal) => obtenerKpis(signal), []);
-
-  if (error !== null) {
+function Indicadores({ datos }: { datos: Resumen | null }) {
+  if (datos === null) {
     return (
-      <div className="card empty" data-testid="kpis-error" style={{ marginBottom: 20 }}>
-        No se pudieron cargar los indicadores: {error.message}
-        <div style={{ marginTop: 12 }}>
-          <button className="btn btn-sm" type="button" onClick={recargar}>
-            Reintentar
-          </button>
-        </div>
+      <div className="tb-kpis" data-testid="kpis" aria-busy="true">
+        {[0, 1, 2, 3, 4].map((n) => (
+          <div className="card tb-kpi" key={n}>
+            <div className="kpi-num">…</div>
+          </div>
+        ))}
       </div>
     );
   }
-
   return (
-    <div className="kpis" data-testid="kpis" aria-busy={datos === null}>
-      {TARJETAS.map((t) => (
-        <div className="card kpi" key={t.clave} data-testid={`kpi-${t.clave}`}>
-          <div className="kpi-ic" style={{ background: t.fondo, color: t.color }}>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              {t.icono}
-            </svg>
+    <div className="tb-kpis" data-testid="kpis">
+      {tarjetas(datos.indicadores, datos.fecha_corte).map((t) => (
+        <div className="card tb-kpi" key={t.clave} data-testid={`kpi-${t.clave}`}>
+          <div className="tb-kpi-hd">
+            <span className="tb-kpi-ic" style={{ background: t.fondo, color: t.color }}>
+              <Icono>{t.icono}</Icono>
+            </span>
+            <span className="kpi-lbl">{t.etiqueta}</span>
           </div>
-          <div
-            className="kpi-num"
-            data-testid={`kpi-${t.clave}-valor`}
-            title={datos !== null && t.exacto ? t.exacto(datos) : undefined}
-          >
-            {datos === null ? '…' : t.valor(datos)}
+          <div className="tb-kpi-val">
+            <span className="kpi-num" data-testid={`kpi-${t.clave}-valor`} title={t.exacto}>
+              {t.valor}
+            </span>
+            {t.sufijo && <span className="tb-kpi-suf">{t.sufijo}</span>}
           </div>
-          <div className="kpi-lbl">{t.etiqueta}</div>
-          {datos !== null && <LineaVariacion tarjeta={t} kpis={datos} />}
+          {t.nota && (
+            <div className={`kpi-dl ${t.nota.clase}`} data-testid={`kpi-${t.clave}-nota`}>
+              {t.nota.texto}
+            </div>
+          )}
         </div>
       ))}
     </div>
   );
 }
 
-/** HU-022: bandeja "Requiere tu atención", con el marcado del prototipo (`.att-item`). */
-function Bandeja() {
-  const navigate = useNavigate();
-  const { datos, error, recargar } = useConsulta((signal) => obtenerAtencion(signal), []);
+// --- producción ------------------------------------------------------------------------------
+
+function Produccion({ serie }: { serie: MesProduccion[] }) {
+  const [elegido, setElegido] = useState<string | null>(null);
+  const conComision = serie.some((m) => m.comision !== null);
+  const mayor = Math.max(0, ...serie.map((m) => Number(m.prima)), ...serie.map((m) => Number(m.comision ?? 0)));
+  const marcas = marcasEje(mayor);
+  const tope = marcas[marcas.length - 1] || 1;
+  const sinDatos = mayor === 0;
+  const mes = serie.find((m) => m.mes === elegido) ?? serie[serie.length - 1];
+  const nombreMes = (m: MesProduccion) => nombreDeMes(m.mes);
+  const titulo = nombreMes(mes);
 
   return (
-    <div className="card" data-testid="atencion">
+    <div className="card tb-card tb-span2" data-testid="produccion">
       <div className="sec-hd">
-        <div className="sec-t">Requiere tu atención</div>
-        <Link to={rutaVerTodo(datos?.ver_todo)} className="link-sm" data-testid="atencion-ver-todo">
-          Ver todo →
-        </Link>
+        <div className="sec-t">Producción de los últimos 12 meses</div>
+        {conComision && !sinDatos && (
+          <div className="tb-leyenda" aria-hidden="true">
+            <span>
+              <i className="tb-sw pri" /> Primas
+            </span>
+            <span>
+              <i className="tb-sw com" /> Comisiones
+            </span>
+          </div>
+        )}
       </div>
-      {error !== null && (
-        <div className="empty" data-testid="atencion-error">
-          No se pudo cargar la bandeja: {error.message}
-          <div style={{ marginTop: 12 }}>
-            <button className="btn btn-sm" type="button" onClick={recargar}>
-              Reintentar
-            </button>
+      {sinDatos ? (
+        <div className="tb-vacio" data-testid="produccion-vacia">
+          Aún no hay producción registrada
+        </div>
+      ) : (
+        <div className="tb-body">
+          <div className="tb-lectura" data-testid="produccion-lectura" aria-live="polite">
+            <span className="tb-lectura-mes">
+              {titulo.charAt(0).toUpperCase() + titulo.slice(1)}
+              {mes.actual && ' (en curso)'}
+            </span>
+            <span>
+              <b title={fmt(Number(mes.prima))}>{millones(mes.prima)}</b> en primas
+            </span>
+            {mes.comision !== null && (
+              <span>
+                <b title={fmt(Number(mes.comision))}>{millones(mes.comision)}</b> en comisiones
+              </span>
+            )}
+            <span>{plural(mes.polizas, 'póliza', 'pólizas')}</span>
+          </div>
+          <div className="tb-chart">
+            <div className="tb-plot">
+              {marcas.map((m) => (
+                <div className="tb-guia" key={m} style={{ bottom: `${(m / tope) * 100}%` }}>
+                  <span>{m === 0 ? '$0' : millones(m)}</span>
+                </div>
+              ))}
+              <div className="tb-cols" onMouseLeave={() => setElegido(null)}>
+                {serie.map((m) => (
+                  <button
+                    type="button"
+                    key={m.mes}
+                    className={`tb-col${m.mes === mes.mes ? ' on' : ''}${m.actual ? ' hoy' : ''}`}
+                    data-testid={`prod-mes-${m.mes}`}
+                    data-prima={m.prima}
+                    aria-label={`${nombreMes(m)}: ${fmt(Number(m.prima))} en primas${
+                      m.comision !== null ? `, ${fmt(Number(m.comision))} en comisiones` : ''
+                    }, ${plural(m.polizas, 'póliza', 'pólizas')}`}
+                    aria-pressed={m.mes === mes.mes}
+                    onMouseEnter={() => setElegido(m.mes)}
+                    onFocus={() => setElegido(m.mes)}
+                    onClick={() => setElegido(m.mes)}
+                  >
+                    <span className="tb-barras">
+                      <i className="tb-b pri" style={{ height: alturaBarra(Number(m.prima), tope) }} />
+                      {m.comision !== null && (
+                        <i className="tb-b com" style={{ height: alturaBarra(Number(m.comision), tope) }} />
+                      )}
+                    </span>
+                    <span className="tb-mes">{m.etiqueta}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
-      {error === null && datos === null && <div className="empty">Cargando pendientes…</div>}
-      {datos !== null && datos.elementos.length === 0 && (
-        <div className="empty" data-testid="atencion-vacia">
+    </div>
+  );
+}
+
+// --- «Para hoy» ------------------------------------------------------------------------------
+
+function FilaHoy(props: { a: string; color: string; texto: string; valor: number; detalle?: string; testid: string }) {
+  const { a, color, texto, valor, detalle, testid } = props;
+  return (
+    <Link to={a} className={`tb-hoy${valor === 0 ? ' cero' : ''}`} data-testid={testid}>
+      <span className="tb-punto" style={{ background: valor === 0 ? 'var(--line)' : color }} />
+      <span className="tb-hoy-t">
+        {texto}
+        {detalle && <span className="tb-hoy-d">{detalle}</span>}
+      </span>
+      <b className="tb-hoy-n" data-testid={`${testid}-valor`}>
+        {entero(valor)}
+      </b>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <path d="M9 18l6-6-6-6" />
+      </svg>
+    </Link>
+  );
+}
+
+function ParaHoy({ datos }: { datos: DatosParaHoy }) {
+  const { vencidas, por_vencer: porVencer, cuotas_vencidas: cuotas, compromisos } = datos;
+  const total = vencidas + porVencer + (cuotas?.cuotas ?? 0) + (compromisos?.total ?? 0);
+  return (
+    <div className="card tb-card" data-testid="para-hoy">
+      <div className="sec-hd">
+        <div className="sec-t">Para hoy</div>
+      </div>
+      {total === 0 ? (
+        <div className="tb-vacio" data-testid="para-hoy-vacio">
           No tienes pendientes por ahora
         </div>
-      )}
-      {datos?.elementos.map((a) => (
-        <div className="att-item" key={`${a.tipo}-${a.poliza_id}`} data-testid="atencion-fila" data-tipo={a.tipo}>
-          <span className={`att-dot ${a.color}`} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="att-cli">{a.cliente}</div>
-            <div className="att-meta">{a.detalle}</div>
-          </div>
-          <span className={`att-type ${a.color}`} data-testid="atencion-tipo">
-            {a.etiqueta_tipo}
-          </span>
-          <button
-            className="btn btn-sm"
-            type="button"
-            data-testid="atencion-accion"
-            onClick={() => navigate(destinoDeAccion(a))}
-          >
-            {a.etiqueta_accion}
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ErrorBloque({ mensaje, recargar, testid }: { mensaje: string; recargar: () => void; testid: string }) {
-  return (
-    <div className="empty" data-testid={testid}>
-      No se pudo cargar: {mensaje}
-      <div style={{ marginTop: 12 }}>
-        <button className="btn btn-sm" type="button" onClick={recargar}>
-          Reintentar
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** HU-023 CA-1/CA-4/CA-5: pólizas nuevas de los últimos seis meses, con el diseño del prototipo. */
-function Produccion() {
-  const { datos, error, recargar } = useConsulta((signal) => obtenerProduccion(6, signal), []);
-  const mayor = Math.max(0, ...(datos?.serie.map((m) => m.nuevas) ?? []));
-  const variacion = datos?.variacion ?? null;
-  const texto = variacionTexto(variacion);
-
-  return (
-    <div className="card" data-testid="produccion">
-      <div className="sec-hd">
-        <div className="sec-t">Producción mensual</div>
-      </div>
-      {error !== null ? (
-        <ErrorBloque mensaje={error.message} recargar={recargar} testid="produccion-error" />
       ) : (
-        <div className="prod-b">
-          <div className="prod-head">
-            <div className="prod-num" data-testid="produccion-mes-actual">
-              {datos === null ? '…' : datos.mes_actual}
+        <div className="tb-hoy-lista">
+          <FilaHoy
+            a={RUTAS_PARA_HOY.vencidas}
+            color="var(--red)"
+            texto="Pólizas vencidas sin renovar"
+            valor={vencidas}
+            testid="hoy-vencidas"
+          />
+          <FilaHoy
+            a={RUTAS_PARA_HOY.porVencer}
+            color="var(--amb)"
+            texto="Vencen en los próximos 30 días"
+            valor={porVencer}
+            testid="hoy-por-vencer"
+          />
+          {cuotas !== null && (
+            <FilaHoy
+              a={RUTAS_PARA_HOY.cuotasVencidas}
+              color="var(--red)"
+              texto="Cuotas vencidas por cobrar"
+              detalle={cuotas.cuotas > 0 ? `${millones(cuotas.saldo)} en mora` : undefined}
+              valor={cuotas.cuotas}
+              testid="hoy-cuotas"
+            />
+          )}
+          {compromisos !== null && (
+            <div className="tb-comp" data-testid="hoy-compromisos">
+              <div className="tb-comp-t">
+                <span className="tb-punto" style={{ background: compromisos.total ? 'var(--amb)' : 'var(--line)' }} />
+                Compromisos de cobro para hoy
+                <b className="tb-hoy-n" data-testid="hoy-compromisos-valor">
+                  {entero(compromisos.total)}
+                </b>
+              </div>
+              {compromisos.elementos.map((c) => (
+                <Link
+                  key={c.poliza_id}
+                  to={rutaCompromiso(c.poliza_id)}
+                  className="tb-comp-f"
+                  data-testid="hoy-compromiso"
+                  title={`${c.numero} · ${c.cliente} · saldo ${pesos(c.saldo)}`}
+                >
+                  <span className="mono">{c.numero}</span>
+                  <span className="tb-comp-c">{c.cliente}</span>
+                  <span className="money">{millones(c.saldo)}</span>
+                </Link>
+              ))}
+              {compromisos.total > compromisos.elementos.length && (
+                <div className="tb-comp-mas">
+                  y {plural(compromisos.total - compromisos.elementos.length, 'más', 'más')} en la bitácora de cada póliza
+                </div>
+              )}
             </div>
-            <div className="prod-lbl">
-              pólizas nuevas
-              <br />
-              este mes
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- renovaciones ----------------------------------------------------------------------------
+
+function Renovaciones({ datos }: { datos: DatosRenovaciones }) {
+  const mayor = Math.max(0, ...datos.ventanas.map((v) => Number(v.prima)));
+  const sinVentanas = datos.ventanas.every((v) => v.polizas === 0);
+  const r = datos.resultado;
+  const total = r.renovadas + r.sin_renovar + r.no_renovables;
+  const partesResultado = [
+    { clave: 'renovadas', texto: 'renovadas', n: r.renovadas, color: 'var(--grn)' },
+    { clave: 'sin-renovar', texto: 'sin renovar', n: r.sin_renovar, color: 'var(--amb)' },
+    { clave: 'no-renovables', texto: 'no renovables', n: r.no_renovables, color: 'var(--mut)' },
+  ];
+  return (
+    <div className="card tb-card" data-testid="renovaciones">
+      <div className="sec-hd">
+        <div className="sec-t">Renovaciones</div>
+        <Link to={RUTAS_PARA_HOY.porVencer} className="link-sm" data-testid="renovaciones-ver">
+          Ver por vencer
+        </Link>
+      </div>
+      <div className="tb-body">
+        {sinVentanas ? (
+          <div className="tb-vacio sm" data-testid="renovaciones-vacia">
+            Sin renovaciones en los próximos 90 días
+          </div>
+        ) : (
+          datos.ventanas.map((v) => (
+            <div className="tb-fila" key={v.desde} data-testid="renovacion-ventana">
+              <div className="tb-fila-top">
+                <b>
+                  {v.desde}–{v.hasta} días
+                </b>
+                <span>
+                  {plural(v.polizas, 'póliza', 'pólizas')} · <span title={fmt(Number(v.prima))}>{millones(v.prima)}</span>
+                </span>
+              </div>
+              <div className="bar">
+                <i style={{ width: alturaBarra(Number(v.prima), mayor) }} />
+              </div>
             </div>
-            <div style={{ flex: 1 }} />
-            {texto !== null && variacion !== null && (
-              <span className={`kpi-dl ${variacionClase(variacion)}`} data-testid="produccion-variacion">
-                {texto}
+          ))
+        )}
+        <div className="tb-resultado" data-testid="renovaciones-resultado">
+          <div className="tb-fila-top">
+            <b>Vencimientos de los últimos {r.dias} días</b>
+            {r.porcentaje_renovado !== null && (
+              <span data-testid="renovaciones-porcentaje">
+                {new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(r.porcentaje_renovado)} %
+                renovado
               </span>
             )}
           </div>
-          <div className="prodchart">
-            {datos?.serie.map((m) => (
-              <div
-                className={`prodcol ${m.actual ? 'on' : ''}`}
-                key={m.mes}
-                data-testid={`prod-mes-${m.mes}`}
-                data-valor={m.nuevas}
-                role="img"
-                aria-label={`${m.etiqueta} ${m.mes.slice(0, 4)}: ${m.nuevas === 1 ? '1 póliza nueva' : `${m.nuevas} pólizas nuevas`}`}
-              >
-                <div
-                  className="prodbar"
-                  style={{ height: alturaBarra(m.nuevas, mayor), minHeight: m.nuevas > 0 ? undefined : 0 }}
-                />
-                <span className="prodlbl" aria-hidden="true">
-                  {m.etiqueta}
-                </span>
+          {total === 0 ? (
+            <div className="tb-nota">Ninguna póliza venció en ese periodo</div>
+          ) : (
+            <>
+              <div className="tb-seg delgada" aria-hidden="true">
+                {partesResultado
+                  .filter((p) => p.n > 0)
+                  .map((p) => (
+                    <i key={p.clave} style={{ flexGrow: p.n, background: p.color }} />
+                  ))}
+              </div>
+              <div className="tb-leyenda fila">
+                {partesResultado.map((p) => (
+                  <span key={p.clave} data-testid={`resultado-${p.clave}`}>
+                    <i className="tb-punto" style={{ background: p.color }} /> {entero(p.n)} {p.texto}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --- cartera por edades ----------------------------------------------------------------------
+
+const COLOR_TRAMO: Record<ClaveTramo, string> = {
+  al_dia: 'var(--grn)',
+  d1_30: 'var(--amb)',
+  d31_60: 'color-mix(in srgb, var(--amb) 45%, var(--red))',
+  d60: 'var(--red)',
+};
+
+function Cartera({ datos }: { datos: CarteraEdades }) {
+  const vacia = Number(datos.saldo) === 0;
+  return (
+    <div className="card tb-card" data-testid="cartera">
+      <div className="sec-hd">
+        <div className="sec-t">Cartera por edades</div>
+        <Link to={RUTAS_PARA_HOY.porCobrar} className="link-sm" data-testid="cartera-ver">
+          Ver Por cobrar
+        </Link>
+      </div>
+      {vacia ? (
+        <div className="tb-vacio" data-testid="cartera-vacia">
+          No hay saldo por cobrar
+        </div>
+      ) : (
+        <div className="tb-body">
+          <div className="tb-total">
+            <span className="kpi-num" title={fmt(Number(datos.saldo))}>
+              {millones(datos.saldo)}
+            </span>
+            <span className="tb-kpi-suf">por cobrar</span>
+          </div>
+          <div
+            className="tb-seg"
+            role="img"
+            aria-label={datos.tramos.map((t) => `${t.etiqueta}: ${fmt(Number(t.saldo))}`).join('; ')}
+          >
+            {datos.tramos
+              .filter((t) => Number(t.saldo) > 0)
+              .map((t) => (
+                <i key={t.clave} style={{ flexGrow: Number(t.saldo), background: COLOR_TRAMO[t.clave] }}>
+                  {t.porcentaje >= 12 && `${Math.round(t.porcentaje)}%`}
+                </i>
+              ))}
+          </div>
+          <div className="tb-tramos">
+            {datos.tramos.map((t) => (
+              <div className="tb-tramo" key={t.clave} data-testid={`tramo-${t.clave}`}>
+                <span className="tb-punto" style={{ background: COLOR_TRAMO[t.clave] }} />
+                <span className="tb-tramo-t">{t.etiqueta}</span>
+                <span className="tb-tramo-n">{plural(t.cuotas, 'cuota', 'cuotas')}</span>
+                <b title={fmt(Number(t.saldo))}>{millones(t.saldo)}</b>
               </div>
             ))}
           </div>
@@ -261,34 +496,62 @@ function Produccion() {
   );
 }
 
-/** HU-023 CA-2/CA-3: cartera vigente por ramo, de mayor a menor prima. */
-function CarteraPorRamo() {
-  const { datos, error, recargar } = useConsulta((signal) => obtenerCarteraRamo(signal), []);
+// --- composición -----------------------------------------------------------------------------
+
+type Vista = 'aseguradoras' | 'ramos' | 'vendedores';
+const VISTAS: { clave: Vista; texto: string }[] = [
+  { clave: 'aseguradoras', texto: 'Aseguradora' },
+  { clave: 'ramos', texto: 'Ramo' },
+  { clave: 'vendedores', texto: 'Vendedor' },
+];
+
+function Composicion({ datos }: { datos: Composicion }) {
+  const [vista, setVista] = useState<Vista>('aseguradoras');
+  const disponibles = VISTAS.filter((v) => datos[v.clave] !== null);
+  const grupos: Grupo[] = datos[vista] ?? [];
+  const mayor = Math.max(0, ...grupos.map((g) => g.porcentaje));
   return (
-    <div className="card" data-testid="cartera-ramo">
+    <div className="card tb-card" data-testid="composicion">
       <div className="sec-hd">
-        <div className="sec-t">Cartera por ramo</div>
+        <div className="sec-t">Cartera vigente</div>
+        <div className="seg" role="group" aria-label="Agrupar la cartera vigente por">
+          {disponibles.map((v) => (
+            <button
+              key={v.clave}
+              type="button"
+              className={vista === v.clave ? 'on' : ''}
+              aria-pressed={vista === v.clave}
+              onClick={() => setVista(v.clave)}
+              data-testid={`composicion-${v.clave}`}
+            >
+              {v.texto}
+            </button>
+          ))}
+        </div>
       </div>
-      {error !== null && <ErrorBloque mensaje={error.message} recargar={recargar} testid="cartera-ramo-error" />}
-      {error === null && datos === null && <div className="empty">Cargando cartera…</div>}
-      {datos !== null && datos.length === 0 && (
-        <div className="empty" data-testid="cartera-ramo-vacia">
+      {grupos.length === 0 ? (
+        <div className="tb-vacio" data-testid="composicion-vacia">
           Sin pólizas vigentes
         </div>
-      )}
-      {datos !== null && datos.length > 0 && (
-        <div style={{ padding: '8px 0 12px' }}>
-          {datos.map((r) => (
-            <div className="ramo-row" key={r.ramo} data-testid="ramo-fila">
-              <div className="ramo-top">
-                <b data-testid="ramo-nombre">{r.ramo}</b>
-                <span data-testid="ramo-valores">
-                  {r.polizas === 1 ? '1 póliza' : `${r.polizas} pólizas`} · {pesos(r.prima)}
-                  {r.comision !== null && ` · comisión ${pesos(r.comision)}`}
+      ) : (
+        <div className="tb-body tb-grupos">
+          {grupos.map((g) => (
+            <div className="tb-fila" key={g.nombre} data-testid="grupo-fila">
+              <div className="tb-fila-top">
+                <b className="tb-recorte" data-testid="grupo-nombre" title={g.nombre}>
+                  {g.nombre === 'Otros' ? `Otros (${g.otros})` : g.nombre}
+                </b>
+                <span
+                  data-testid="grupo-valores"
+                  title={`${plural(g.polizas, 'póliza', 'pólizas')} · ${fmt(Number(g.prima))}${
+                    g.comision !== null ? ` · comisión ${fmt(Number(g.comision))}` : ''
+                  }`}
+                >
+                  {millones(g.prima)} · {Math.round(g.porcentaje)}%
                 </span>
               </div>
               <div className="bar">
-                <i style={{ width: `${r.porcentaje}%` }} data-testid="ramo-barra" />
+                <i className="pri" style={{ width: alturaBarra(g.porcentaje, mayor) }} />
               </div>
             </div>
           ))}
@@ -298,15 +561,24 @@ function CarteraPorRamo() {
   );
 }
 
+// --- página ----------------------------------------------------------------------------------
+
 export default function DashboardPage() {
   const puede = usePuede();
+  const { datos, error, recargar } = useConsulta((signal) => obtenerResumen(signal), []);
 
   return (
-    <>
-      <div className="pagehd">
+    <div className="tb">
+      <div className="pagehd tb-hd">
         <div>
-          <h1 className="h1">Resumen de pólizas</h1>
-          <p className="psub">Estado general de la cartera · actualizado hoy</p>
+          <h1 className="h1">{datos?.alcance === 'propia' ? 'Resumen de tu cartera' : 'Resumen de la agencia'}</h1>
+          <p className="psub" data-testid="tablero-alcance">
+            {datos === null
+              ? 'Cargando…'
+              : `Corte al ${fechaLarga(datos.fecha_corte)} · ${
+                  datos.alcance === 'propia' ? 'sólo tus pólizas' : 'toda la agencia'
+                }`}
+          </p>
         </div>
         {puede('polizas.crear') && (
           <Link to="/polizas/nueva" className="btn btn-pri" data-testid="btn-crear-poliza">
@@ -318,51 +590,29 @@ export default function DashboardPage() {
         )}
       </div>
 
-      <Indicadores />
-
-      <div className="dash-grid">
-        <Bandeja />
-        <Produccion />
-      </div>
-
-      <div className="dash-grid" style={{ marginTop: 16 }}>
-        <CarteraPorRamo />
-        <div className="card">
-          <div className="sec-hd">
-            <div className="sec-t">Actividad reciente</div>
-          </div>
-          <div className="timeline" style={{ padding: '10px 18px 16px' }}>
-            <div className="tl-item">
-              <div className="tl-dot" />
-              <div>
-                <div className="tl-t">Póliza 994-0024-14 creada</div>
-                <div className="tl-d">Hace 2 h · Laura Gómez</div>
-              </div>
-            </div>
-            <div className="tl-item">
-              <div className="tl-dot" style={{ background: 'var(--grn)', boxShadow: '0 0 0 3px var(--grn-t)' }} />
-              <div>
-                <div className="tl-t">Pago registrado · CUM-9932-77</div>
-                <div className="tl-d">Hace 5 h · $ 31.500.000</div>
-              </div>
-            </div>
-            <div className="tl-item">
-              <div className="tl-dot" style={{ background: 'var(--amb)', boxShadow: '0 0 0 3px var(--amb-t)' }} />
-              <div>
-                <div className="tl-t">Recordatorio enviado · Orbe Ingeniería</div>
-                <div className="tl-d">Ayer · WhatsApp</div>
-              </div>
-            </div>
-            <div className="tl-item">
-              <div className="tl-dot" style={{ background: 'var(--teal)', boxShadow: '0 0 0 3px var(--teal-t)' }} />
-              <div>
-                <div className="tl-t">Renovación completada · VID-2210-33</div>
-                <div className="tl-d">Ayer · Andrea Martínez</div>
-              </div>
-            </div>
+      {error !== null ? (
+        <div className="card empty" data-testid="tablero-error">
+          No se pudo cargar el tablero: {error.message}
+          <div style={{ marginTop: 12 }}>
+            <button className="btn btn-sm" type="button" onClick={recargar}>
+              Reintentar
+            </button>
           </div>
         </div>
-      </div>
-    </>
+      ) : (
+        <>
+          <Indicadores datos={datos} />
+          {datos !== null && (
+            <div className="tb-grid">
+              <Produccion serie={datos.produccion.serie} />
+              <ParaHoy datos={datos.para_hoy} />
+              <Renovaciones datos={datos.renovaciones} />
+              {datos.cartera !== null && <Cartera datos={datos.cartera} />}
+              <Composicion datos={datos.composicion} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

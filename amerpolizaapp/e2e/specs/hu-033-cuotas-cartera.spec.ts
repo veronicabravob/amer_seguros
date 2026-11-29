@@ -14,8 +14,8 @@ import { abrirCartera, comandoE2E, fechaCartera, polizaConPlan } from '../apoyo/
 import { masDias } from '../apoyo/expediente';
 import { clienteNotificable, estadoDeAvisos } from '../apoyo/notificaciones';
 import { crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
-import { CUENTAS, enLaBaseDePruebas } from '../apoyo/sesion';
-import { crearAsesorEnBase, entrarCon } from '../apoyo/tablero';
+import { enLaBaseDePruebas } from '../apoyo/sesion';
+import { crearAsesorEnBase, entrarCon, resumenPorApi } from '../apoyo/tablero';
 
 type Cuota = { id: number; etiqueta: string; valor: string; pagado: string; saldo: string; estado: string };
 type Cartera = { cuotas: Cuota[]; total_pagar: string; saldo: string; estado: string };
@@ -315,33 +315,29 @@ test.describe('Requirement · Estado de cobro de la póliza (HU-033)', () => {
 
 test.describe('Requirement · Próximo contacto en la bandeja (HU-033)', () => {
   test('@regresion Cuotas vencidas en la bandeja de Cobros', async ({ page }) => {
+    // HU-038: las cuotas vencidas se cuentan en «Para hoy» de quien registra cobros.
     const asesor = crearAsesorEnBase();
     const numeroPoliza = numeroUnico('BAN');
-    const id = polizaConPlan({ numero: numeroPoliza, periodicidad: 'Unica', total: 1_190_000, inicio: -100, fin: 265, correoAsesor: asesor });
+    polizaConPlan({ numero: numeroPoliza, periodicidad: 'Unica', total: 1_190_000, inicio: -100, fin: 265, correoAsesor: asesor });
 
-    // La bandeja de Cobros trae la póliza como cobro (la bandeja muestra 10; se consulta entera).
-    const detalle = enLaBaseDePruebas(
-      [
-        'from apps.tablero import services',
-        'from apps.usuarios.models import Usuario',
-        `u = Usuario.objects.get(correo="${CUENTAS.cobros.correo}")`,
-        'datos = services.atencion(u, limite=100000)',
-        // JSON con escapes: la consola de Windows dañaría las tildes y el separador.
-        'import json',
-        `print(json.dumps(next(e["detalle"] for e in datos["elementos"] if e["poliza_id"] == ${id} and e["tipo"] == "cobro")))`,
-      ].join('\n'),
-    );
-    expect(JSON.parse(detalle)).toBe(`${numeroPoliza} · Autos/Vehículos · 1 cuota vencida · saldo $ 1.190.000`);
     await entrarComo(page, 'cobros');
-    const { cuerpo } = await llamarApi<{ por_tipo: Record<string, number> }>(page, 'GET', '/dashboard/atencion');
-    expect(cuerpo.por_tipo.cobro).toBeGreaterThan(0);
+    const antes = await resumenPorApi(page);
+    expect(antes.para_hoy.cuotas_vencidas!.cuotas).toBeGreaterThan(0);
+    const cuotas = page.getByTestId('hoy-cuotas');
+    await expect(cuotas).toContainText('Cuotas vencidas por cobrar');
+    await expect(page.getByTestId('hoy-cuotas-valor')).toHaveText(
+      new Intl.NumberFormat('es-CO').format(antes.para_hoy.cuotas_vencidas!.cuotas),
+    );
+    await cuotas.click();
+    await expect(page).toHaveURL(/\/cobros\?estado=vencida$/);
     await page.context().clearCookies();
 
-    // El asesor de la póliza no recibe esa fila: ve su vencimiento, no la cartera.
+    // El asesor de la póliza no recibe ese conteo: ve su vencimiento, no la cartera.
     await entrarCon(page, asesor);
-    const propia = await llamarApi<{ por_tipo: Record<string, number> }>(page, 'GET', '/dashboard/atencion');
-    expect(propia.cuerpo.por_tipo.cobro).toBe(0);
-    await expect(page.locator('[data-testid="atencion-fila"][data-tipo="cobro"]')).toHaveCount(0);
+    const propio = await resumenPorApi(page);
+    expect(propio.para_hoy.cuotas_vencidas).toBeNull();
+    await expect(page.getByTestId('para-hoy')).toBeVisible();
+    await expect(page.getByTestId('hoy-cuotas')).toHaveCount(0);
   });
 });
 
