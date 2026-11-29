@@ -100,8 +100,10 @@ cada pago (AMER o la aseguradora directo) y qué se le debe a cada aseguradora.
 **HU-033 (Must):** periodicidad y plan de cuotas, pagos aplicados a cuotas con quién recibió,
 cartera en la póliza y listado Por cobrar; importación y comando `generar_cuotas`. Su diseño
 fija el modelo de datos de toda la épica.
-**HU-034 a HU-037 (pendientes):** recibos y cuadre de caja, por pagar a aseguradoras, comisiones
-por cobrar y liquidación de vendedores configurable (por emisión o sólo lo pagado).
+**HU-034 (Must, implementada):** recibo de caja con consecutivo por sede por cada pago recibido por
+AMER, recibo imprimible, anulación con pago de reverso y cuadre de caja diario por sede.
+**HU-035 a HU-037 (pendientes):** por pagar a aseguradoras, comisiones por cobrar y liquidación de
+vendedores configurable (por emisión o sólo lo pagado).
 
 ## Qué queda fuera de este backlog (por ahora)
 
