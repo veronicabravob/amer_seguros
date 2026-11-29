@@ -309,6 +309,53 @@ export function validarDocumento(
   });
 }
 
+/** HU-040: un cliente registrado que podría ser el mismo que se está creando. */
+export type PosibleDuplicado = {
+  id: number;
+  nombre: string;
+  tipo: TipoCliente;
+  tipo_documento: TipoDocumento;
+  documento: string;
+  telefono: string;
+  correo: string;
+  estado: EstadoCliente;
+  motivos: string[];
+};
+
+/** ¿Hay datos suficientes para buscar posibles duplicados? (nombre de dos palabras, documento,
+ * teléfono de 7 dígitos o correo). Evita consultar con cada letra del primer nombre. */
+export function hayDatosParaDuplicados(valores: ClienteEntrada): boolean {
+  const nombre = [valores.nombres, valores.apellidos, valores.razon_social].join(' ').trim();
+  return (
+    nombre.split(/\s+/).length >= 2 ||
+    valores.documento.trim() !== '' ||
+    valores.telefono.replace(/\D/g, '').length >= 7 ||
+    valores.correo.trim() !== ''
+  );
+}
+
+/** HU-040: clientes con el mismo nombre, teléfono, correo o número de documento (también con
+ * otro tipo). Es un aviso: no impide crear el cliente. */
+export function posiblesDuplicados(
+  valores: ClienteEntrada,
+  excluir?: number,
+  signal?: AbortSignal,
+): Promise<PosibleDuplicado[]> {
+  return pedir<PosibleDuplicado[]>('/clientes/posibles-duplicados', {
+    query: {
+      nombres: valores.nombres,
+      apellidos: valores.apellidos,
+      razon_social: valores.razon_social,
+      tipo_documento: valores.tipo_documento,
+      doc: valores.documento,
+      telefono: valores.telefono,
+      correo: valores.correo,
+      excluir,
+    },
+    signal,
+  });
+}
+
 export function listarBorradores(signal?: AbortSignal): Promise<BorradorFila[]> {
   return pedir<BorradorFila[]>('/clientes/borradores', { signal });
 }

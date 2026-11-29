@@ -154,6 +154,20 @@ class BorradorFilaOut(Schema):
     actualizado_en: datetime
 
 
+class PosibleDuplicadoOut(Schema):
+    """HU-040: un cliente existente que podría ser el mismo que se está creando."""
+
+    id: int
+    nombre: str
+    tipo: str
+    tipo_documento: str
+    documento: str
+    telefono: str
+    correo: str
+    estado: str
+    motivos: list[str] = Field(..., description="Por qué podría ser el mismo")
+
+
 class DocumentoDisponibleOut(Schema):
     disponible: bool
     documento: str = Field(..., description="El documento normalizado (o el recibido)")

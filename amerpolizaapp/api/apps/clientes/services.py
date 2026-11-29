@@ -24,6 +24,7 @@ from apps.core.services import guardar, registrar_evento
 from apps.polizas.models import Poliza
 
 from .documentos import MENSAJE_OBLIGATORIO, normalizar_documento
+from .duplicados import nombre_clave, solo_digitos, un_error_de_digitacion
 from .models import Cliente, documento_para_buscar
 
 TAM_PAGINA = 25
@@ -280,6 +281,98 @@ def validar_documento(tipo_documento: str, documento: str, excluir_id=None) -> d
             "mensaje": MENSAJE_DOCUMENTO_DUPLICADO,
         }
     return {"disponible": True, "documento": normalizado, "mensaje": ""}
+
+
+# --- HU-040: posibles duplicados ----------------------------------------------------------
+
+LIMITE_DUPLICADOS = 10
+# Un teléfono o correo que comparten más clientes es de la agencia o genérico: no es evidencia.
+MAXIMO_COMPARTIDO = 3
+MOTIVO_NOMBRE = "Mismo nombre"
+MOTIVO_TELEFONO = "Mismo teléfono"
+MOTIVO_CORREO = "Mismo correo"
+MOTIVO_DOCUMENTO = "Mismo número de documento"
+MOTIVO_OTRO_TIPO = "Mismo número de documento con otro tipo ({tipo})"
+MOTIVO_DIGITACION = "Documento casi igual (un dígito distinto o dos intercambiados)"
+
+
+def posibles_duplicados(
+    *,
+    nombres: str = "",
+    apellidos: str = "",
+    razon_social: str = "",
+    tipo_documento: str = "",
+    documento: str = "",
+    telefono: str = "",
+    correo: str = "",
+    excluir_id: int | None = None,
+    limite: int = LIMITE_DUPLICADOS,
+) -> list[dict]:
+    """Clientes registrados que podrían ser el que se está creando o editando (HU-040).
+
+    Coinciden por nombre (limpio, sin mayúsculas, acentos ni puntuación; al menos dos palabras),
+    por teléfono o correo (si no los comparten más de `MAXIMO_COMPARTIDO` clientes), por número
+    de documento con cualquier tipo, o por un documento casi igual con el mismo nombre. Es sólo
+    un aviso para la pantalla: el alta sigue siendo posible.
+    """
+    clave = nombre_clave(nombres, apellidos, razon_social)
+    if len(clave.split()) < 2:
+        clave = ""
+    tel = solo_digitos(telefono)[-10:]
+    tel = tel if len(tel) >= 7 else ""
+    correo = (correo or "").strip().lower()
+    doc = documento_para_buscar(documento)
+    if not (clave or tel or correo or doc):
+        return []
+    candidatos = _base()
+    if excluir_id is not None:
+        candidatos = candidatos.exclude(pk=excluir_id)
+    filas = list(
+        candidatos.only(
+            "id", "tipo", "nombres", "apellidos", "razon_social", "nombre", "tipo_documento",
+            "documento", "documento_normalizado", "telefono", "correo", "estado",
+        )
+    )  # fmt: skip
+
+    def telefono_de(c):
+        numero = solo_digitos(c.telefono)[-10:]
+        return numero if len(numero) >= 7 else ""
+
+    usos_tel = sum(1 for c in filas if tel and telefono_de(c) == tel)
+    usos_correo = sum(1 for c in filas if correo and c.correo == correo)
+    resultado = []
+    for c in filas:
+        motivos = []
+        mismo_nombre = bool(clave) and nombre_clave(c.nombres, c.apellidos, c.razon_social) == clave
+        if mismo_nombre:
+            motivos.append(MOTIVO_NOMBRE)
+        if tel and telefono_de(c) == tel and usos_tel <= MAXIMO_COMPARTIDO:
+            motivos.append(MOTIVO_TELEFONO)
+        if correo and c.correo == correo and usos_correo <= MAXIMO_COMPARTIDO:
+            motivos.append(MOTIVO_CORREO)
+        if doc and c.documento_normalizado == doc:
+            if tipo_documento and c.tipo_documento != tipo_documento:
+                motivos.append(MOTIVO_OTRO_TIPO.format(tipo=c.tipo_documento))
+            else:
+                motivos.append(MOTIVO_DOCUMENTO)
+        elif mismo_nombre and doc and un_error_de_digitacion(doc, c.documento_normalizado):
+            motivos.append(MOTIVO_DIGITACION)
+        if motivos:
+            resultado.append(
+                {
+                    "id": c.pk,
+                    "nombre": c.nombre,
+                    "tipo": c.tipo,
+                    "tipo_documento": c.tipo_documento,
+                    "documento": c.documento,
+                    "telefono": c.telefono,
+                    "correo": c.correo,
+                    "estado": c.estado,
+                    "motivos": motivos,
+                }
+            )
+    resultado.sort(key=lambda r: (-len(r["motivos"]), r["nombre"]))
+    return resultado[:limite]
 
 
 def _aplicar_datos(usuario, cliente: Cliente, datos: dict) -> None:

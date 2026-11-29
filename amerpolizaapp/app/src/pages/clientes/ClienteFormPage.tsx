@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { erroresPorCampo } from '../../api/aseguradoras';
 import {
   CATEGORIAS,
@@ -14,11 +14,14 @@ import {
   crearCliente,
   editarCliente,
   entradaDe,
+  hayDatosParaDuplicados,
   obtenerBorrador,
   obtenerCliente,
+  posiblesDuplicados,
   validarCliente,
   validarDocumento,
   type ClienteEntrada,
+  type PosibleDuplicado,
   type TipoCliente,
   type TipoDocumento,
 } from '../../api/clientes';
@@ -27,6 +30,16 @@ import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
 
 type Campo = keyof ClienteEntrada;
+
+/** HU-040: al salir de estos campos se buscan clientes que podrían ser el mismo. */
+const CAMPOS_DUPLICADOS: ReadonlySet<Campo> = new Set<Campo>([
+  'nombres',
+  'apellidos',
+  'razon_social',
+  'documento',
+  'telefono',
+  'correo',
+]);
 
 function tipoDe(valor: string | null): TipoCliente {
   return TIPOS_CLIENTE.includes(valor as TipoCliente) ? (valor as TipoCliente) : 'Persona';
@@ -137,6 +150,9 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const [duplicados, setDuplicados] = useState<PosibleDuplicado[]>([]);
+  // Sólo cuenta la última consulta: una respuesta vieja no pisa a una más nueva.
+  const consultaDuplicados = useRef(0);
 
   const hayCambios = useMemo(
     () => JSON.stringify(valores) !== JSON.stringify(inicial),
@@ -176,6 +192,22 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
       else if (r.documento !== valores.documento) cambiar('documento', r.documento);
     } catch {
       // Sin red la validación en vivo se omite: el guardado vuelve a validar.
+    }
+  };
+
+  // HU-040: aviso (no bloqueo) de clientes registrados que podrían ser el mismo.
+  const revisarDuplicados = async () => {
+    if (editando) return;
+    const consulta = ++consultaDuplicados.current;
+    if (!hayDatosParaDuplicados(valores)) {
+      setDuplicados([]);
+      return;
+    }
+    try {
+      const encontrados = await posiblesDuplicados(valores, borradorId ?? undefined);
+      if (consulta === consultaDuplicados.current) setDuplicados(encontrados);
+    } catch {
+      // Sin red el aviso se omite: no impide crear el cliente.
     }
   };
 
@@ -228,7 +260,10 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
         placeholder={opciones.placeholder ?? etiqueta}
         value={valores[campo] as string}
         onChange={(e) => cambiar(campo, e.target.value as never)}
-        onBlur={opciones.alSalir}
+        onBlur={() => {
+          opciones.alSalir?.();
+          if (CAMPOS_DUPLICADOS.has(campo)) void revisarDuplicados();
+        }}
         disabled={opciones.deshabilitado}
         aria-invalid={errores[campo] ? true : undefined}
         data-testid={`campo-${campo}`}
@@ -319,6 +354,26 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
       {errorGeneral !== null && (
         <div className="login-err" role="alert" data-testid="cliente-form-error">
           {errorGeneral}
+        </div>
+      )}
+
+      {duplicados.length > 0 && (
+        <div className="aviso-wn" role="status" data-testid="cliente-posibles-duplicados">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+          </svg>
+          <span>
+            <b>Este cliente podría estar ya registrado.</b> Revísalo antes de crearlo; si es otra
+            persona o empresa, puedes continuar.
+            {duplicados.map((d) => (
+              <span key={d.id} style={{ display: 'block', marginTop: 4 }} data-testid="cliente-duplicado">
+                <Link to={`/clientes/${d.id}`} target="_blank" rel="noreferrer" data-testid="cliente-duplicado-link">
+                  {d.nombre}
+                </Link>{' '}
+                · {d.tipo_documento} {d.documento || 'sin documento'} · {d.estado} — {d.motivos.join(', ')}
+              </span>
+            ))}
+          </span>
         </div>
       )}
 
