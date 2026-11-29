@@ -30,6 +30,8 @@ export const ACCIONES_POR_ROL: Record<string, Accion[]> = {
     'giros.registrar',
     'giros.anular',
     'comisiones.ver',
+    'comisiones.cobrar',
+    'comisiones.anular',
     'configuracion.ver',
     'aseguradoras.gestionar',
     'ramos.gestionar',

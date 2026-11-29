@@ -14,6 +14,9 @@ import CuadrePage from './pages/cobros/CuadrePage';
 import PorPagarPage from './pages/cobros/PorPagarPage';
 import PorPagarAseguradoraPage from './pages/cobros/PorPagarAseguradoraPage';
 import GiroPage from './pages/cobros/GiroPage';
+import ComisionesPorCobrarPage from './pages/cobros/ComisionesPorCobrarPage';
+import ComisionesAseguradoraPage from './pages/cobros/ComisionesAseguradoraPage';
+import PagoComisionPage from './pages/cobros/PagoComisionPage';
 import ClientesListPage from './pages/clientes/ClientesListPage';
 import ClienteFormPage from './pages/clientes/ClienteFormPage';
 import ClienteDetailPage from './pages/clientes/ClienteDetailPage';
@@ -62,7 +65,7 @@ function App() {
             </Route>
           </Route>
 
-          {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja; HU-035: Por pagar a aseguradoras. */}
+          {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja; HU-035: Por pagar a aseguradoras; HU-036: Comisiones por cobrar. */}
           <Route path="cobros" element={<RutaConPermiso seccion="cobros" />}>
             <Route index element={<PorCobrarPage />} />
             <Route path="recibos">
@@ -78,6 +81,13 @@ function App() {
             </Route>
             <Route path="giros" element={<RutaConPermiso accion="giros.registrar" />}>
               <Route path=":id" element={<GiroPage />} />
+            </Route>
+            <Route path="comisiones" element={<RutaConPermiso accion="comisiones.cobrar" />}>
+              <Route index element={<ComisionesPorCobrarPage />} />
+              <Route path=":aseguradoraId" element={<ComisionesAseguradoraPage />} />
+            </Route>
+            <Route path="pagos-comision" element={<RutaConPermiso accion="comisiones.cobrar" />}>
+              <Route path=":id" element={<PagoComisionPage />} />
             </Route>
           </Route>
 
