@@ -245,6 +245,17 @@ def test_para_hoy_compromisos_de_cobro_los_tres_mas_antiguos(admin, cobrador, cr
     assert primero["cliente"] == polizas[0].cliente.nombre
 
 
+def test_compromiso_con_las_cuotas_pagadas_tiene_saldo_cero(admin, cobrador, crear_poliza):
+    """Con cuotas, el saldo del compromiso es el de sus cuotas: todas pagadas → 0."""
+    poliza = crear_poliza(numero="PAGADA", fin=200)
+    Cuota.objects.create(
+        poliza=poliza, numero=1, fecha_vencimiento=HOY, valor=D("100"), valor_pagado=D("100")
+    )
+    gestionar(cobrador, poliza, HOY)
+    elementos = services.resumen(admin)["para_hoy"]["compromisos"]["elementos"]
+    assert [(e["numero"], e["saldo"]) for e in elementos] == [("PAGADA", D("0.00"))]
+
+
 def test_para_hoy_cuotas_vencidas_solo_para_quien_registra_cobros(cobrador, asesor, crear_poliza):
     poliza = crear_poliza(inicio=-100, fin=265, asesor=asesor)
     Cuota.objects.create(

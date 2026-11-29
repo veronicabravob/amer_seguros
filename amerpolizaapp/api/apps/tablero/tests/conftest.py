@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from apps.polizas import cobros, cuotas
+from apps.polizas import cobros
 from apps.polizas.models import GestionCobro, Poliza
 from apps.polizas.tests.conftest import (  # noqa: F401
     HOY,
@@ -63,19 +63,6 @@ def emitida(crear_poliza):  # noqa: F811
         )
 
     return _crear
-
-
-@pytest.fixture
-def con_plan():
-    """Genera el plan de cuotas de la póliza con la periodicidad dada (como el alta)."""
-
-    def _con_plan(poliza: Poliza, periodicidad=Poliza.Periodicidad.UNICA) -> Poliza:
-        poliza.periodicidad = periodicidad
-        poliza.save()
-        cuotas.sincronizar(poliza)
-        return poliza
-
-    return _con_plan
 
 
 def gestionar(cobrador, poliza, proximo):
