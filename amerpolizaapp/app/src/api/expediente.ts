@@ -184,6 +184,13 @@ export type PagoCobro = {
   medio: string;
   medio_texto: string;
   aplicaciones: AplicacionPago[];
+  /** HU-034: recibo de caja (sólo si lo recibió AMER; en un reverso, el del pago revertido). */
+  recibo_id?: number | null;
+  recibo_numero?: string | null;
+  /** HU-034 D5: si es un reverso (valor negativo), el pago que revierte. */
+  reversa_de_id?: number | null;
+  /** HU-034: el pago tiene reverso (su recibo se anuló). */
+  anulado?: boolean;
   registrado_por: string | null;
   registrado_en: string;
 };
@@ -298,6 +305,8 @@ export type EntradaBitacora = {
   detalle: string;
   autor: string | null;
   fecha: string;
+  /** HU-034: enlace al recibo de caja del pago (o del pago revertido). */
+  recibo?: { id: number; numero: string } | null;
 };
 
 /** CA-1: gestiones y pagos en una sola línea de tiempo, de lo más reciente a lo más antiguo. */
@@ -316,21 +325,27 @@ export function entradasDeBitacora(b: Pick<BitacoraCobro, 'gestiones' | 'pagos'>
     autor: g.registrado_por,
     fecha: g.registrado_en,
   }));
-  const pagos = b.pagos.map((p) => ({
-    clave: `p${p.id}`,
-    titulo: `Pago de ${pesos(p.valor)}`,
-    etiqueta: null,
-    detalle: [
-      `Fecha del pago: ${fechaIso(p.fecha)}`,
-      recibidoDe(p),
-      p.referencia ? `Ref. ${p.referencia}` : '',
-      cuotasDe(p),
-    ]
-      .filter(Boolean)
-      .join(' · '),
-    autor: p.registrado_por,
-    fecha: p.registrado_en,
-  }));
+  const pagos = b.pagos.map((p) => {
+    const reverso = p.reversa_de_id != null;
+    const recibo = p.recibo_numero ? { id: p.recibo_id ?? 0, numero: p.recibo_numero } : null;
+    return {
+      clave: `p${p.id}`,
+      // HU-034 D5: el reverso de un recibo anulado lleva el valor en negativo.
+      titulo: reverso ? `Anulación de pago −${pesos(Math.abs(Number(p.valor)))}` : `Pago de ${pesos(p.valor)}`,
+      etiqueta: p.anulado ? 'Anulado' : null,
+      detalle: [
+        reverso ? `Fecha de la anulación: ${fechaIso(p.fecha)}` : `Fecha del pago: ${fechaIso(p.fecha)}`,
+        reverso ? '' : recibidoDe(p),
+        p.referencia ? `Ref. ${p.referencia}` : '',
+        cuotasDe(p),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      autor: p.registrado_por,
+      fecha: p.registrado_en,
+      recibo,
+    };
+  });
   return [...gestiones, ...pagos].sort((a, b2) => b2.fecha.localeCompare(a.fecha));
 }
 

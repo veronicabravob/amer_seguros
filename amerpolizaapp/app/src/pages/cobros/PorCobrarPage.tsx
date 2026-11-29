@@ -3,7 +3,7 @@
  *
  * Estructura de listado (`.pagehd` → `.tabs` → `.toolbar` → `.card` → `.pager`), filtros en la URL
  * como el listado de pólizas (HU-012 D7) y tabla compacta sin desplazamiento horizontal desde
- * 1280 px. Las pestañas de las HU siguientes son marcadores sin acción.
+ * 1280 px. Las pestañas viven en `CobrosTabs` (HU-034: Recibos y caja).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -25,6 +25,7 @@ import Chips from '../../components/ui/Chips';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
 import { pesos } from '../../data/helpers';
+import CobrosTabs from './CobrosTabs';
 
 const CHIPS: { key: ChipPorCobrar; label: string }[] = [
   { key: 'todas', label: 'Todas' },
@@ -32,9 +33,6 @@ const CHIPS: { key: ChipPorCobrar; label: string }[] = [
   { key: 'parcial', label: 'Parciales' },
   { key: 'pendiente', label: 'Pendientes' },
 ];
-
-/** Pestañas del módulo: sólo Por cobrar existe en HU-033 (las demás llegan con HU-034 a 036). */
-const PROXIMAS = ['Recibos y caja', 'Por pagar a aseguradoras', 'Comisiones por cobrar'];
 
 export default function PorCobrarPage() {
   const navigate = useNavigate();
@@ -98,16 +96,7 @@ export default function PorCobrarPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        <div className="tab on" data-testid="tab-por-cobrar">
-          Por cobrar<span className="tab-ct">{conteos.todas}</span>
-        </div>
-        {PROXIMAS.map((nombre) => (
-          <div key={nombre} className="tab" aria-disabled="true" title="Disponible en una próxima entrega">
-            {nombre}
-          </div>
-        ))}
-      </div>
+      <CobrosTabs activa="por-cobrar" conteo={conteos.todas} />
 
       <div className="toolbar">
         <div className="tb-search" style={{ maxWidth: 260 }}>

@@ -184,8 +184,18 @@ class PagoOut(Schema):
     registrado_en: datetime
 
     @staticmethod
+    def _recibo(obj):
+        """El recibo del pago o, en un reverso, el del pago revertido."""
+        return obj.recibo or (obj.reversa_de.recibo if obj.reversa_de_id else None)
+
+    @staticmethod
+    def resolve_recibo_id(obj) -> int | None:
+        recibo = PagoOut._recibo(obj)
+        return recibo.pk if recibo else None
+
+    @staticmethod
     def resolve_recibo_numero(obj) -> str | None:
-        recibo = obj.recibo or (obj.reversa_de.recibo if obj.reversa_de_id else None)
+        recibo = PagoOut._recibo(obj)
         return recibo.numero if recibo else None
 
     @staticmethod

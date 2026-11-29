@@ -8,6 +8,9 @@ import PolizasListPage from './pages/polizas/PolizasListPage';
 import PolizaDetailPage from './pages/polizas/PolizaDetailPage';
 import PolizaCreatePage from './pages/polizas/PolizaCreatePage';
 import PorCobrarPage from './pages/cobros/PorCobrarPage';
+import RecibosCajaPage from './pages/cobros/RecibosCajaPage';
+import ReciboPage from './pages/cobros/ReciboPage';
+import CuadrePage from './pages/cobros/CuadrePage';
 import ClientesListPage from './pages/clientes/ClientesListPage';
 import ClienteFormPage from './pages/clientes/ClienteFormPage';
 import ClienteDetailPage from './pages/clientes/ClienteDetailPage';
@@ -56,9 +59,14 @@ function App() {
             </Route>
           </Route>
 
-          {/* HU-033: módulo Cobros (Por cobrar; HU-034 a HU-037 agregan sus pestañas). */}
+          {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja. HU-035 a 037 agregan más. */}
           <Route path="cobros" element={<RutaConPermiso seccion="cobros" />}>
             <Route index element={<PorCobrarPage />} />
+            <Route path="recibos" element={<RecibosCajaPage />} />
+            <Route path="recibos/:id" element={<ReciboPage />} />
+            <Route element={<RutaConPermiso accion="caja.cuadrar" />}>
+              <Route path="cuadres/:id" element={<CuadrePage />} />
+            </Route>
           </Route>
 
           <Route path="clientes" element={<RutaConPermiso seccion="clientes" />}>

@@ -386,3 +386,21 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .tbl-cob .pnum{text-decoration:none}
 .sel-fecha{height:34px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font:inherit;font-size:12.5px;font-weight:600;color:var(--ink2);background:#fff}
 .sel-fecha:focus{outline:none;border-color:var(--brand)}
+/* HU-034: recibos de caja y cuadre. Pestañas que navegan (enlaces con el aspecto de `.tab`). */
+a.tab{text-decoration:none}
+.tab[aria-disabled="true"]{cursor:default}
+.rc-hd{display:flex;justify-content:space-between;gap:18px;padding:20px 22px;border-bottom:1px solid var(--line2)}
+.rc-num{font-size:20px;font-weight:800;letter-spacing:-.3px}
+.rc-total{font-size:22px;font-weight:800}
+.rc-anulado{margin:14px 22px 0;padding:10px 14px;border-radius:10px;background:var(--red-t);color:var(--red);font-size:13px;font-weight:600}
+.rc-firma{display:grid;grid-template-columns:1fr 1fr;gap:40px;padding:40px 22px 24px}
+.rc-firma div{border-top:1px solid var(--line);padding-top:6px;font-size:11.5px;color:var(--mut)}
+.tbl s{color:var(--mut)}
+/* Impresión del recibo y del cuadre: sólo el documento, sin el marco de la aplicación. */
+@media print{
+  .side,.topbar,.no-print{display:none!important}
+  .app{display:block;height:auto;overflow:visible}
+  .content{overflow:visible;padding:0}
+  .card{border:none}
+  body{background:#fff}
+}

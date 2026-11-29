@@ -431,6 +431,19 @@ def test_hu034_endpoints(cliente_de, cobrador, admin, usuario_asesor, mensual):
     pagos = admin_api.get(f"/api/polizas/{mensual.pk}/cobros").json()["pagos"]
     reverso = next(p for p in pagos if p["reversa_de_id"] == pago.pk)
     assert reverso["valor"] == "-150000.00" and reverso["recibo_numero"] == pago.recibo.numero
+    assert reverso["recibo_id"] == pago.recibo_id
     assert next(p for p in pagos if p["id"] == pago.pk)["anulado"] is True
     pendientes = cobros_api.get("/api/cobros/caja").json()["anulaciones"]
     assert [a["numero"] for a in pendientes] == [pago.recibo.numero]
+
+
+def test_hu034_textos_y_cuadres_por_sede(cobrador, mensual):
+    recibo = pagar(cobrador, mensual, "10000").recibo
+    cuadre = caja.cerrar(cobrador, {"efectivo_contado": D("0")})
+    assert str(recibo) == recibo.numero
+    assert str(cuadre) == "Cuadre Duitama 15/06/2026"
+    assert caja.listar_cuadres(cobrador, recibo.sede_id)["total"] == 1
+    assert caja.listar_cuadres(cobrador, recibo.sede_id + 100)["total"] == 0
+    with pytest.raises(ValidationError) as error:
+        PagoCobro(poliza=mensual, valor=None, fecha=HOY).full_clean()
+    assert "valor" in error.value.message_dict
