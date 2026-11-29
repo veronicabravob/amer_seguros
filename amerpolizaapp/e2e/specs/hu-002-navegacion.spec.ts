@@ -100,7 +100,7 @@ test.describe('Requirement · Ruta inexistente', () => {
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByTestId('side-usuario')).toBeVisible();
     await expect(page.getByTestId('topbar-agencia')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'Resumen de pólizas' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Resumen de tu cartera' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('hu-002-ca3-ruta-desconocida.png'), fullPage: true });
   });
 });

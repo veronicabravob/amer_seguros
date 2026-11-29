@@ -302,7 +302,7 @@ function ParaHoy({ datos }: { datos: DatosParaHoy }) {
           <FilaHoy
             a={RUTAS_PARA_HOY.vencidas}
             color="var(--red)"
-            texto="Pólizas vencidas sin renovar"
+            texto="Vencidas sin renovar"
             valor={vencidas}
             testid="hoy-vencidas"
           />

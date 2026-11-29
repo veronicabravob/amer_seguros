@@ -38,8 +38,9 @@ Devuelve todos los bloques en una respuesta: `indicadores`, `produccion`, `renov
 `cartera` (o `null`), `composicion` y `para_hoy`. Se eliminan los cuatro endpoints anteriores.
 
 - *Por qué*: el tablero se pinta de una vez (sin cuatro estados de carga), los bloques comparten
-  la misma fecha de corte y el número de consultas es fijo (diez, todas agregadas: ninguna crece
-  con las filas). Medido sobre la base migrada (1.085 pólizas, 1.899 cuotas): ver tasks 5.3.
+  la misma fecha de corte y el número de consultas es fijo (doce, todas agregadas: ninguna crece
+  con las filas). Medido sobre la base migrada (1.085 pólizas, 1.899 cuotas): 12 consultas y
+  unos 150 ms para la agencia completa.
 - *Alternativa*: un endpoint por bloque, como antes. Aísla errores, pero multiplica peticiones,
   estados de carga y pruebas, y el tablero ya no tiene bloques lentos.
 
@@ -127,16 +128,18 @@ hace desde el listado, que ya tiene la acción masiva y la renovación.
 - Gráficos en HTML/CSS con tokens (como el `.prodchart` del prototipo), sin librerías.
 - Se elimina la tarjeta «Actividad reciente» (datos fijos del prototipo).
 - El marco no era usable a 390 px (barra lateral fija de 230 px). Desde 720 px la barra lateral
-  pasa a una columna de iconos de 64 px (los textos siguen en el árbol accesible), la barra
+  pasa a una columna de iconos de 60 px (los textos siguen en el árbol accesible), la barra
   superior oculta el selector de agencia y el contenido usa 16 px de margen. Sólo CSS, en una
   media query: el escritorio no cambia.
 
 ### D9 — Rendimiento
 
-Diez consultas fijas: vigentes con su reconstrucción al cierre anterior y las primas/comisiones
-de los dos periodos (1), producción (1), renovaciones (1), cartera (1), composición (2–3), para hoy
-(2: conteos y compromisos con `LIMIT 3` más su conteo). Ninguna recorre filas en Python salvo los
-≤ 12 meses y ≤ 6 grupos de la respuesta.
+Doce consultas fijas como máximo: indicadores (2: pólizas, con la reconstrucción al cierre
+anterior y las primas/comisiones de los dos periodos, y cuotas), producción (1), renovaciones (1),
+cartera por edades (1), composición (3, o 2 sin la vista por vendedor) y «Para hoy» (4: conteos,
+cuotas vencidas, total de compromisos y los tres primeros con su saldo anotado, sin una consulta por
+fila). Una prueba verifica que el número no cambia con más pólizas. Nada recorre filas en Python
+salvo los 12 meses y los ≤ 6 grupos de la respuesta.
 
 ## Risks / Trade-offs
 
