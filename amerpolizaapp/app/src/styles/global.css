@@ -321,23 +321,65 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .sini-pick.on{border-color:var(--ink);box-shadow:0 0 0 2px #fff inset}
 
 /* Ingreso (HU-001) — sólo maquetación: la tarjeta, los campos y el botón son los de siempre */
+/* Ingreso (HU-001). El panel usa el degradado de .side; la profundidad la ponen capas encima. */
 .login-wrap{display:flex;min-height:100vh}
-.login-hero{width:42%;max-width:520px;flex:none;background:var(--side-grad);color:var(--side-txt);display:flex;flex-direction:column;justify-content:space-between;padding:34px 40px}
-.login-hero-t{font-size:26px;font-weight:800;color:#fff;letter-spacing:-.3px;line-height:1.25;max-width:15ch}
-.login-hero-s{font-size:13.5px;color:var(--side-txt2);margin-top:10px;max-width:34ch;line-height:1.6}
-.login-hero-f{font-size:11px;color:var(--side-txt2);letter-spacing:1.5px;text-transform:uppercase;font-weight:700}
-.login-main{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 22px;background:var(--bg)}
-.login-box{width:100%;max-width:400px}
-.login-box .pad{padding:26px}
-.login-box .fgrid{grid-template-columns:1fr}
-.login-box .btn-pri{width:100%;justify-content:center;margin-top:4px}
-.login-err{display:flex;align-items:center;gap:9px;background:var(--red-t);color:var(--red);border:1px solid var(--red);border-radius:10px;padding:10px 12px;font-size:12.5px;font-weight:600;margin-bottom:16px}
+.login-hero{position:relative;overflow:hidden;width:44%;min-width:400px;max-width:620px;flex:none;background:var(--side-grad);color:var(--side-txt)}
+.login-hero::before{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 108% 104%,transparent 0 46px,var(--side-hover) 46px 47px);-webkit-mask-image:radial-gradient(circle at 108% 104%,#000 0,transparent 72%);mask-image:radial-gradient(circle at 108% 104%,#000 0,transparent 72%);pointer-events:none}
+.login-hero::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 0 0,color-mix(in srgb,var(--teal) 20%,transparent) 0,transparent 55%),radial-gradient(circle at 100% 100%,color-mix(in srgb,var(--brand) 45%,transparent) 0,transparent 60%);pointer-events:none}
+.login-hero-in{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:36px;padding:44px 56px 36px}
+.login-logo{height:50px;width:auto;object-fit:contain;align-self:flex-start}
+.login-hero-t{font-size:36px;font-weight:800;color:var(--side-hi);letter-spacing:-.8px;line-height:1.12;max-width:14ch}
+.login-hero-s{font-size:15px;color:var(--side-txt);margin:16px 0 0;max-width:40ch;line-height:1.6}
+.login-props{list-style:none;margin:36px 0 0;padding:28px 0 0;border-top:1px solid var(--side-borde);display:flex;flex-direction:column;gap:20px;max-width:420px}
+.login-prop{display:flex;align-items:flex-start;gap:14px}
+.login-prop-ic{flex:none;width:40px;height:40px;border-radius:10px;background:var(--side-hover);border:1px solid var(--side-borde);color:var(--teal);display:flex;align-items:center;justify-content:center}
+.login-prop-ic svg{width:19px;height:19px}
+.login-prop-t{display:block;font-size:14px;font-weight:700;color:var(--side-hi);margin-top:1px}
+.login-prop-s{display:block;font-size:13px;color:var(--side-txt);margin-top:3px;line-height:1.45}
+.login-hero-f{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--side-txt2);font-weight:500}
+.login-hero-f svg{flex:none;width:15px;height:15px}
+.login-main{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:40px 24px;background:radial-gradient(circle at 100% 0,var(--brand-t) 0,transparent 42%),var(--bg)}
+.login-box{width:100%;max-width:430px}
+.login-card{padding:36px 36px 26px;box-shadow:0 6px 20px rgba(20,102,214,.1)}
+.login-card-hd{margin-bottom:26px}
+.login-card-hd .h1{font-size:26px}
+.login-box .fgrid{grid-template-columns:1fr;gap:18px}
+.login-box .btn-pri{width:100%;justify-content:center;margin-top:6px}
+.login-box .btn-pri:disabled{opacity:.7;cursor:progress}
+.login-box .btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.login-box .inp[aria-invalid="true"]{border-color:var(--red)}
+.login-box .inp[aria-invalid="true"]:focus{box-shadow:0 0 0 3px var(--red-t)}
+.login-pass{position:relative}
+.login-pass .inp{width:100%;padding-right:46px}
+.login-ver{position:absolute;top:5px;right:5px;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--mut);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.login-ver:hover{background:var(--bg);color:var(--ink)}
+.login-ver:focus-visible{outline:2px solid var(--brand);outline-offset:0;color:var(--ink)}
+.login-ver[aria-pressed="true"]{color:var(--brand)}
+.login-ver svg{width:18px;height:18px}
+.login-ayuda{margin:24px 0 0;padding-top:18px;border-top:1px solid var(--line2);font-size:12px;color:var(--mut);text-align:center}
+.login-err{display:flex;align-items:center;gap:9px;background:var(--red-t);color:var(--red);border:1px solid var(--red);border-radius:10px;padding:10px 12px;font-size:12.5px;font-weight:600;margin-bottom:18px}
 .login-err svg{flex:none;width:17px;height:17px}
+@media (min-width:1600px){
+  .login-hero{max-width:700px}
+  .login-hero-in{padding:52px 72px 40px}
+  .login-hero-t{font-size:42px}
+  .login-hero-s{font-size:16px}
+}
+@media (max-width:1100px){
+  .login-hero{min-width:360px}
+  .login-hero-in{padding:36px 40px 30px}
+  .login-hero-t{font-size:30px}
+}
 @media (max-width:860px){
-  .login-wrap{flex-direction:column;min-height:100vh}
-  .login-hero{width:100%;max-width:none;padding:22px 24px;gap:14px}
-  .login-hero-t{font-size:21px}
-  .login-hero-s,.login-hero-f{display:none}
+  .login-wrap{flex-direction:column}
+  .login-hero{width:100%;min-width:0;max-width:none}
+  .login-hero-in{gap:14px;padding:20px 20px 24px}
+  .login-logo{height:38px}
+  .login-hero-t{font-size:21px;letter-spacing:-.4px;max-width:none}
+  .login-hero-s,.login-props,.login-hero-f{display:none}
+  .login-main{align-items:flex-start;padding:24px 16px 32px}
+  .login-card{padding:26px 20px 20px}
+  .login-card-hd .h1{font-size:23px}
 }
 .side-salir{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid var(--side-borde);background:transparent;color:var(--side-txt);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .side-salir:hover{background:var(--side-hover);color:var(--side-hi)}
