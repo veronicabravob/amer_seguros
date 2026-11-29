@@ -2,7 +2,7 @@
  * HU-033 — Cuotas y cartera de la póliza; Cobros → Por cobrar.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/hu-033-cuotas-cartera/specs/{cartera-cuotas,cobros-por-cobrar}/spec.md` y de
+ * `openspec/changes/archive/2026-11-29-hu-033-cuotas-cartera/specs/{cartera-cuotas,cobros-por-cobrar}/spec.md` y de
  * los escenarios nuevos de `bitacora-cobro` y `notificaciones-cliente` (los modificados de
  * `bitacora-cobro`, `navegacion` y `control-acceso` siguen en las pruebas de HU-029, HU-002 y
  * HU-020). Cada prueba registra sus propias pólizas sintéticas.

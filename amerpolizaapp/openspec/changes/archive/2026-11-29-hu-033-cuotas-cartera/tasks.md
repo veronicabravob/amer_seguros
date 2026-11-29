@@ -25,6 +25,6 @@
 ## 5. Documentación y cierre
 
 - [x] 5.1 `docs/hu/HU-033-cuotas-cartera.md` y los esbozos HU-034 a HU-037 con alcance y criterios
-- [ ] 5.2 `e2e/specs/hu-033-cuotas-cartera.spec.ts` con un `test()` por Scenario; ajustar HU-002, HU-020 y HU-029 a la sección y la pestaña nuevas
-- [ ] 5.3 Gate completo (ruff, makemigrations, pytest con cobertura, oxlint, tsc, build, Vitest, openspec validate, Playwright completo)
-- [ ] 5.4 Archivar el cambio y fusionar las specs
+- [x] 5.2 `e2e/specs/hu-033-cuotas-cartera.spec.ts` con un `test()` por Scenario; ajustar HU-002, HU-020 y HU-029 a la sección y la pestaña nuevas
+- [x] 5.3 Gate completo (ruff, makemigrations, pytest con cobertura, oxlint, tsc, build, Vitest, openspec validate, Playwright completo)
+- [x] 5.4 Archivar el cambio y fusionar las specs
