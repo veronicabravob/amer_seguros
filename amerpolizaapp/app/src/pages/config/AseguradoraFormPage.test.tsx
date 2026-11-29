@@ -25,6 +25,7 @@ const EXISTENTE = {
   pct_retencion_iva: '0.00',
   pct_retencion_ica: '0.00',
   activa: true,
+  gira_neto: false,
   ramos: 0,
   creado_en: '2026-11-10T10:00:00-05:00',
 };
@@ -139,6 +140,22 @@ describe('edición', () => {
     await screen.findByText('listado');
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe('/api/aseguradoras/4');
     expect(vi.mocked(fetch).mock.calls[1][1]).toMatchObject({ method: 'PUT' });
+  });
+
+  it('HU-035 · precarga «Gira neto de comisión» y la envía al guardar', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(respuesta(200, { ...EXISTENTE, gira_neto: true }))
+      .mockResolvedValueOnce(respuesta(200, EXISTENTE));
+    montar('/configuracion/aseguradoras/nueva?id=4');
+
+    const interruptor = await screen.findByTestId('switch-gira-neto');
+    await waitFor(() => expect(interruptor).toHaveAttribute('aria-checked', 'true'));
+    await userEvent.click(interruptor);
+    expect(interruptor).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(screen.getByTestId('btn-guardar-aseguradora'));
+
+    await screen.findByText('listado');
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[1][1]!.body as string)).toMatchObject({ gira_neto: false });
   });
 
   it('CA-6 · muestra el mensaje cuando el API impide inactivar', async () => {

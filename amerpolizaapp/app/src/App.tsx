@@ -11,6 +11,9 @@ import PorCobrarPage from './pages/cobros/PorCobrarPage';
 import RecibosCajaPage from './pages/cobros/RecibosCajaPage';
 import ReciboPage from './pages/cobros/ReciboPage';
 import CuadrePage from './pages/cobros/CuadrePage';
+import PorPagarPage from './pages/cobros/PorPagarPage';
+import PorPagarAseguradoraPage from './pages/cobros/PorPagarAseguradoraPage';
+import GiroPage from './pages/cobros/GiroPage';
 import ClientesListPage from './pages/clientes/ClientesListPage';
 import ClienteFormPage from './pages/clientes/ClienteFormPage';
 import ClienteDetailPage from './pages/clientes/ClienteDetailPage';
@@ -59,7 +62,7 @@ function App() {
             </Route>
           </Route>
 
-          {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja. HU-035 a 037 agregan más. */}
+          {/* HU-033: módulo Cobros (Por cobrar); HU-034: Recibos y caja; HU-035: Por pagar a aseguradoras. */}
           <Route path="cobros" element={<RutaConPermiso seccion="cobros" />}>
             <Route index element={<PorCobrarPage />} />
             <Route path="recibos">
@@ -68,6 +71,13 @@ function App() {
             </Route>
             <Route path="cuadres" element={<RutaConPermiso accion="caja.cuadrar" />}>
               <Route path=":id" element={<CuadrePage />} />
+            </Route>
+            <Route path="por-pagar" element={<RutaConPermiso accion="giros.registrar" />}>
+              <Route index element={<PorPagarPage />} />
+              <Route path=":aseguradoraId" element={<PorPagarAseguradoraPage />} />
+            </Route>
+            <Route path="giros" element={<RutaConPermiso accion="giros.registrar" />}>
+              <Route path=":id" element={<GiroPage />} />
             </Route>
           </Route>
 

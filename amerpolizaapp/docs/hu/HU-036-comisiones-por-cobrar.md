@@ -42,3 +42,15 @@ lo que me pagan
 ### CA-4 — Sin permiso de comisiones
 **CUANDO** un perfil sin `comisiones.ver` entra a Cobros
 **ENTONCES** no ve la pestaña ni el API le entrega valores de comisión (403).
+
+## Nota de HU-035 (implementada)
+
+- El giro neto ya existe: `Aseguradora.gira_neto` y, por cada `DetalleGiro` (giro → aplicación
+  de pago → cuota), la comisión neta descontada en `DetalleGiro.comision`
+  (`comision_neta × girado / total_pagar`, redondeada al peso). Esta HU debe contar como
+  **cobrada** la Σ `DetalleGiro.comision` de giros con `estado = registrado` (un giro anulado
+  deja de contar) y no pedir un `PagoComisionAseguradora` por esa parte.
+- Los detalles pueden ser negativos (saldo a favor de un recibo anulado después de girar, con
+  comisión negativa): las sumas quedan netas.
+- La API de HU-035 ya oculta los valores de comisión sin `comisiones.ver` (HU-020 RN-2).
+- Excluir también los pagos `sin_dato` (HU-039), como hace HU-035.

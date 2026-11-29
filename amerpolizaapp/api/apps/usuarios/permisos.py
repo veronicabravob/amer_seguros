@@ -67,6 +67,10 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     # HU-034 D7: cuadrar la caja (Cobros y Administrador) y anular recibos (sólo Administrador).
     "caja.cuadrar": _solo(ADMIN, COBROS),
     "caja.anular": _solo(ADMIN),
+    # HU-035 D7: ver lo adeudado a las aseguradoras y girarles (Cobros y Administrador);
+    # anular un giro (sólo Administrador).
+    "giros.registrar": _solo(ADMIN, COBROS),
+    "giros.anular": _solo(ADMIN),
     "comisiones.ver": _solo(ADMIN),
     "configuracion.ver": _solo(ADMIN),
     "aseguradoras.ver": _todos(),

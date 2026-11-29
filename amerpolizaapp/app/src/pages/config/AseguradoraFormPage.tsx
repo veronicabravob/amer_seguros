@@ -12,6 +12,7 @@ import {
   type AseguradoraEntrada,
 } from '../../api/aseguradoras';
 import { useConsulta } from '../../api/useConsulta';
+import Switch from '../../components/ui/Switch';
 
 type Campo = keyof AseguradoraEntrada;
 
@@ -52,6 +53,7 @@ export default function AseguradoraFormPage() {
 
   const [valores, setValores] = useState<AseguradoraEntrada>(ASEGURADORA_VACIA);
   const [activa, setActiva] = useState(true);
+  const [giraNeto, setGiraNeto] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -64,6 +66,7 @@ export default function AseguradoraFormPage() {
     if (carga.datos === null) return;
     setValores(editablesDe(carga.datos));
     setActiva(carga.datos.activa);
+    setGiraNeto(carga.datos.gira_neto);
   }, [carga.datos]);
 
   const cambiar = (campo: Campo, valor: string) => {
@@ -84,7 +87,7 @@ export default function AseguradoraFormPage() {
     }
     setEnviando(true);
     try {
-      const envio = comoEnvio(valores);
+      const envio = { ...comoEnvio(valores), gira_neto: giraNeto };
       if (id !== null) await actualizarAseguradora(id, envio);
       else await crearAseguradora(envio);
       back();
@@ -237,6 +240,14 @@ export default function AseguradoraFormPage() {
           <div className="fsec-b">
             <div className="fgrid">
               {RETENCIONES.map((r) => input(r.campo, r.etiqueta, '0.00', true))}
+            </div>
+            {/* HU-035 D4: AMER descuenta su comisión al girarle las primas que recibió. */}
+            <div className="trow" style={{ marginTop: 6, borderBottom: 'none' }}>
+              <span className="trow-l">
+                Gira neto de comisión
+                <span className="hint" style={{ display: 'block' }}>AMER descuenta su comisión al girarle las primas</span>
+              </span>
+              <Switch on={giraNeto} onToggle={() => setGiraNeto((v) => !v)} label="Gira neto de comisión" testId="switch-gira-neto" />
             </div>
           </div>
         </div>

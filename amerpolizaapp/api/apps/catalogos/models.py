@@ -53,6 +53,8 @@ class Aseguradora(ModeloAuditable):
     pct_retencion_iva = campo_porcentaje("% retención de IVA")
     pct_retencion_ica = campo_porcentaje("% retención de ICA")
     activa = models.BooleanField("activa", default=True)
+    # HU-035 D4: AMER descuenta su comisión al girarle las primas que recibió.
+    gira_neto = models.BooleanField("gira neto de comisión", default=False)
 
     class Meta:
         verbose_name = "aseguradora"

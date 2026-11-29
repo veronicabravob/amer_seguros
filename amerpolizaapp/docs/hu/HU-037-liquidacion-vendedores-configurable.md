@@ -40,3 +40,9 @@ sobre lo que el cliente ya pagó
 ### CA-4 — Cambio de modo
 **CUANDO** la administradora cambia el modo de liquidación
 **ENTONCES** el cambio rige desde el periodo siguiente y queda en la bitácora.
+
+## Nota de HU-035 (implementada)
+
+- Girar a la aseguradora no cambia lo pagado por el cliente: la base de «sólo lo pagado» sigue
+  siendo `AplicacionPago` (netas de reversos), no los giros. Un recibo anulado después de girar
+  deja su reverso en el periodo de la anulación, igual que en HU-034.

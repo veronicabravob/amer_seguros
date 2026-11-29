@@ -2,7 +2,9 @@
 
 `cobros.ver` (matriz de HU-020) para consultar Por cobrar y los recibos; el alcance lo decide
 `polizas.services.polizas_visibles`. HU-034 D7: `caja.cuadrar` para la caja y los cuadres,
-`caja.anular` para anular un recibo. HU-035 a HU-037 agregan aquí sus rutas.
+`caja.anular` para anular un recibo. HU-035 D7: `giros.registrar` para Por pagar a
+aseguradoras y los giros, `giros.anular` para anular un giro. HU-036 y HU-037 agregan aquí
+sus rutas.
 """
 
 from datetime import date
@@ -12,16 +14,22 @@ from ninja import Query, Router, Schema, Status
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import caja, recibos, services
+from . import caja, giros, recibos, services
 from .schemas import (
+    AnularGiroIn,
     AnularReciboIn,
     CajaOut,
     CerrarCajaIn,
     CuadreOut,
     CuadresPaginaOut,
+    DetallePorPagarOut,
     EstadoPorCobrar,
     EstadoRecibo,
+    GiroIn,
+    GiroOut,
+    GirosPaginaOut,
     PorCobrarPaginaOut,
+    PorPagarOut,
     ReciboOut,
     RecibosPaginaOut,
 )
@@ -162,3 +170,77 @@ def listar_cuadres(request, sede: int | None = None, pagina: int = 1, tam: int =
 @requiere_permiso("caja.cuadrar")
 def detalle_cuadre(request, cuadre_id: int):
     return caja.detalle_cuadre(request.auth, cuadre_id)
+
+
+# --- HU-035: por pagar a aseguradoras y giros -----------------------------------------------
+
+
+@router.get(
+    "/por-pagar",
+    response={200: PorPagarOut, **ERRORES_LECTURA},
+    summary="Saldo por girar a cada aseguradora (HU-035 CA-1)",
+)
+@requiere_permiso("giros.registrar")
+def por_pagar(request):
+    """Por aseguradora: recibido por AMER (neto de reversos), girado, saldo, cuotas por girar y
+    pago más antiguo. Los pagos recibidos por la aseguradora o sin dato no cuentan (CA-2)."""
+    return giros.resumen(request.auth)
+
+
+@router.get(
+    "/por-pagar/{aseguradora_id}",
+    response={200: DetallePorPagarOut, **ERRORES_DETALLE},
+    summary="Cuotas por girar a una aseguradora (HU-035 CA-1)",
+)
+@requiere_permiso("giros.registrar")
+def detalle_por_pagar(request, aseguradora_id: int):
+    """Cuotas con saldo por girar y saldos a favor (pendiente negativo, se descuentan)."""
+    return giros.detalle(request.auth, aseguradora_id)
+
+
+@router.post(
+    "/giros",
+    response={201: GiroOut, **ERRORES_ESCRITURA},
+    summary="Registrar un giro a una aseguradora (HU-035 CA-3, CA-4)",
+)
+@requiere_permiso("giros.registrar")
+def registrar_giro(request, data: GiroIn):
+    """Cuotas elegidas (con valor parcial) o `todo`. Los saldos a favor se descuentan siempre;
+    con la aseguradora en «gira neto» se descuenta la comisión. 409 si el giro no tiene saldo."""
+    giro = giros.registrar(request.auth, data.dict(), request)
+    return Status(201, giros.detalle_giro(request.auth, giro.pk))
+
+
+@router.get(
+    "/giros",
+    response={200: GirosPaginaOut, **ERRORES_LECTURA},
+    summary="Giros a aseguradoras (HU-035)",
+)
+@requiere_permiso("giros.registrar")
+def listar_giros(
+    request, aseguradora: int | None = None, pagina: int = 1, tam: int = giros.TAM_PAGINA
+):
+    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
+    return giros.listar(request.auth, aseguradora, pagina, tam)
+
+
+@router.get(
+    "/giros/{giro_id}",
+    response={200: GiroOut, **ERRORES_DETALLE},
+    summary="Comprobante de un giro (HU-035)",
+)
+@requiere_permiso("giros.registrar")
+def detalle_giro(request, giro_id: int):
+    return giros.detalle_giro(request.auth, giro_id)
+
+
+@router.post(
+    "/giros/{giro_id}/anular",
+    response={200: GiroOut, **ERRORES_ESCRITURA},
+    summary="Anular un giro (HU-035 D6)",
+)
+@requiere_permiso("giros.anular")
+def anular_giro(request, giro_id: int, data: AnularGiroIn):
+    """Exige `giros.anular`. Lo girado vuelve a quedar pendiente. 409 si ya está anulado."""
+    giros.anular(request.auth, giro_id, data.motivo, request)
+    return giros.detalle_giro(request.auth, giro_id)
