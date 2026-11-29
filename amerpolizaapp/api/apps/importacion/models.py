@@ -21,6 +21,8 @@ class RegistroImportado(models.Model):
         CLIENTES = "clientes", "Clientes"
         POLIZAS = "polizas", "Pólizas"
         ANEXOS = "anexos", "Anexos"
+        # HU-039: una fila del listado «Por cobrar» (el IDENTIFICADOR del pago en el origen).
+        CARTERA = "cartera", "Cartera por cobrar"
 
     fuente = models.CharField("fuente", max_length=20, choices=Fuente.choices)
     identificador = models.CharField("identificador en el origen", max_length=120)
