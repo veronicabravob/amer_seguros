@@ -2,9 +2,8 @@
  * HU-036 — Comisiones por cobrar a las aseguradoras.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/hu-036-comisiones-por-cobrar/specs/{comisiones-por-cobrar,control-acceso}/spec.md`
- * (archivado en `openspec/changes/archive/…-hu-036-comisiones-por-cobrar`). Cada prueba usa su propia
- * aseguradora y pólizas sintéticas Mensuales de $ 1.200.000 (12 cuotas de $ 100.000) con comisión
+ * `openspec/changes/archive/2026-11-29-hu-036-comisiones-por-cobrar/specs/{comisiones-por-cobrar,control-acceso}/spec.md`.
+ * Cada prueba usa su propia aseguradora y pólizas sintéticas Mensuales de $ 1.200.000 (12 cuotas de $ 100.000) con comisión
  * bruta de $ 150.000 y neta de $ 120.000: cada cuota pagada causa $ 10.000.
  */
 
