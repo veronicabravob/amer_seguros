@@ -488,6 +488,13 @@ def test_hu035_endpoints(cliente_de, cobrador, admin, usuario_asesor, asegurador
     todo = {"aseguradora_id": aseguradora.pk, "medio": "otro", "referencia": "R", "todo": True}
     assert cobros_api.post("/api/cobros/giros", json.dumps(todo)).status_code == 201
     assert cobros_api.post("/api/cobros/giros", json.dumps(todo)).status_code == 409
+    # Saldo en cero con dos decimales, como el resto de valores del API.
+    saldo = cobros_api.get("/api/cobros/por-pagar").json()["resultados"][0]
+    assert (saldo["recibido"], saldo["girado"], saldo["saldo"]) == (
+        "100000.00",
+        "100000.00",
+        "0.00",
+    )
 
     assert cobros_api.get("/api/cobros/giros").json()["total"] == 2
     assert cobros_api.get(f"/api/cobros/giros/{giro['id']}").status_code == 200

@@ -81,6 +81,12 @@ def comision_de(poliza: Poliza, valor: Decimal) -> Decimal:
     return bruta.quantize(PESO, ROUND_HALF_UP).quantize(CENTAVO)
 
 
+def _sumas(consulta: QuerySet, clave: str) -> dict:
+    """Σ `valor` agrupada por `clave`, con dos decimales (SQLite devuelve la suma sin escala)."""
+    filas = consulta.order_by().values(clave).annotate(t=Sum("valor")).values_list(clave, "t")
+    return {k: Decimal(t).quantize(CENTAVO) for k, t in filas}
+
+
 # --- lo adeudado (D2) -----------------------------------------------------------------------
 
 
@@ -151,20 +157,8 @@ def cuotas_por_girar(aseguradora_id: int | None = None) -> dict[int, CuotaPorGir
 
 def resumen(usuario) -> dict:
     """`GET /api/cobros/por-pagar`: por aseguradora, recibido, girado y saldo (D2)."""
-    recibido = dict(
-        aplicaciones_amer()
-        .order_by()
-        .values("cuota__poliza__aseguradora_id")
-        .annotate(t=Sum("valor"))
-        .values_list("cuota__poliza__aseguradora_id", "t")
-    )
-    girado = dict(
-        DetalleGiro.objects.filter(giro__estado=REGISTRADO)
-        .order_by()
-        .values("giro__aseguradora_id")
-        .annotate(t=Sum("valor"))
-        .values_list("giro__aseguradora_id", "t")
-    )
+    recibido = _sumas(aplicaciones_amer(), "cuota__poliza__aseguradora_id")
+    girado = _sumas(DetalleGiro.objects.filter(giro__estado=REGISTRADO), "giro__aseguradora_id")
     por_aseguradora: dict[int, list[CuotaPorGirar]] = defaultdict(list)
     for cuota in cuotas_por_girar().values():
         por_aseguradora[cuota.cuota.poliza.aseguradora_id].append(cuota)
@@ -232,20 +226,10 @@ def detalle(usuario, aseguradora_id: int) -> dict:
     aseguradora = Aseguradora.objects.get(pk=aseguradora_id)
     cuotas = [c for c in cuotas_por_girar(aseguradora.pk).values() if c.pendiente != 0]
     ids = [c.cuota.pk for c in cuotas]
-    recibido_cuota = dict(
-        aplicaciones_amer()
-        .filter(cuota_id__in=ids)
-        .order_by()
-        .values("cuota_id")
-        .annotate(t=Sum("valor"))
-        .values_list("cuota_id", "t")
-    )
-    girado_cuota = dict(
-        DetalleGiro.objects.filter(giro__estado=REGISTRADO, aplicacion__cuota_id__in=ids)
-        .order_by()
-        .values("aplicacion__cuota_id")
-        .annotate(t=Sum("valor"))
-        .values_list("aplicacion__cuota_id", "t")
+    recibido_cuota = _sumas(aplicaciones_amer().filter(cuota_id__in=ids), "cuota_id")
+    girado_cuota = _sumas(
+        DetalleGiro.objects.filter(giro__estado=REGISTRADO, aplicacion__cuota_id__in=ids),
+        "aplicacion__cuota_id",
     )
     totales_cuotas = _total_cuotas({c.cuota.poliza_id for c in cuotas})
     cuotas.sort(key=lambda c: (c.desde, c.cuota.poliza.numero, c.cuota.numero))
