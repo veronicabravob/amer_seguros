@@ -19,5 +19,5 @@
 
 - [x] 4.1 `docs/hu/HU-035-por-pagar-aseguradoras.md` implementada, README de HU, backlog y nota en HU-036/HU-037
 - [x] 4.2 `e2e/specs/hu-035-por-pagar-aseguradoras.spec.ts` con un `test()` por Scenario; ajustar HU-020/HU-033/HU-034 si cambian
-- [ ] 4.3 Gate completo (ruff, makemigrations, pytest con cobertura, oxlint, tsc, build, Vitest, openspec validate, Playwright)
-- [ ] 4.4 Archivar el cambio y fusionar las specs
+- [ ] 4.3 Gate completo (ruff, makemigrations, pytest con cobertura, oxlint, tsc, build, Vitest, openspec validate, Playwright) — pendiente: la suite completa de Playwright se interrumpió por falta de memoria del equipo (HU-035, HU-001, HU-002, HU-020, HU-033 y HU-034 en verde)
+- [x] 4.4 Archivar el cambio y fusionar las specs
