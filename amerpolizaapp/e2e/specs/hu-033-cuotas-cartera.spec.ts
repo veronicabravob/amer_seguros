@@ -199,6 +199,8 @@ test.describe('Requirement · Cartera en el detalle de la póliza', () => {
 
 test.describe('Requirement · Importación y completado de la cartera', () => {
   test('@regresion Base importada antes de HU-033', async ({ page }) => {
+    // Corre seis comandos de Django (`uv run`, 5–7 s cada uno en Windows): no cabe en 30 s.
+    test.slow();
     const numeroPoliza = numeroUnico('IMP');
     const id = polizaConPlan({ numero: numeroPoliza, periodicidad: '', conPlan: false, inicio: 0, fin: 365 });
     enLaBaseDePruebas(
