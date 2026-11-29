@@ -64,6 +64,9 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     # HU-029 CA-4: el asesor comercial consulta la bitácora de cobro (lectura).
     "cobros.ver": _solo(ADMIN, ASESOR, COBROS),
     "cobros.registrar": _solo(ADMIN, COBROS),
+    # HU-034 D7: cuadrar la caja (Cobros y Administrador) y anular recibos (sólo Administrador).
+    "caja.cuadrar": _solo(ADMIN, COBROS),
+    "caja.anular": _solo(ADMIN),
     "comisiones.ver": _solo(ADMIN),
     "configuracion.ver": _solo(ADMIN),
     "aseguradoras.ver": _todos(),

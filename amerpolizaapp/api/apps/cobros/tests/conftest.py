@@ -7,5 +7,6 @@ from apps.polizas.tests.conftest import (  # noqa: F401
     crear_poliza,
     crear_ramo,
     hoy_fijo,
+    sede_de_caja,
     sin_documentos_obligatorios,
 )

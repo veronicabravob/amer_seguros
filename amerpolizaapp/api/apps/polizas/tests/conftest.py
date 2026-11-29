@@ -36,6 +36,30 @@ def sin_documentos_obligatorios(request):
     RamoPrincipal.objects.exclude(documentos_obligatorios=[]).update(documentos_obligatorios=[])
 
 
+@pytest.fixture(autouse=True)
+def sede_de_caja(request):
+    """HU-034 D3: un pago recibido por AMER numera su recibo en una sede. Estas pruebas tienen
+    siempre la sede principal (Duitama, la de las cuentas de `crear_usuario`), como la semilla."""
+    nombres = set(request.fixturenames)
+    if "transactional_db" in nombres:
+        request.getfixturevalue("transactional_db")
+    elif "db" in nombres or request.node.get_closest_marker("django_db"):
+        request.getfixturevalue("db")
+    else:
+        return
+    from apps.sedes.models import Sede
+
+    if not Sede.objects.exists():
+        Sede.objects.create(
+            nombre="Duitama",
+            correo="duitama@amerseguros.com",
+            telefono="+57 (608) 700 1000",
+            direccion="Cra 1 # 2-3",
+            ciudad="Duitama",
+            es_principal=True,
+        )
+
+
 @pytest.fixture
 def hoy_fijo(monkeypatch):
     """Congela la fecha del sistema en `HOY` para los servicios y los modelos."""

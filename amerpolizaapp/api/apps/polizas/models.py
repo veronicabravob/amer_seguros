@@ -540,31 +540,62 @@ class PagoCobro(RegistroInmutable):
         LINK_ASEGURADORA = "link_aseguradora", "Link de pago de la aseguradora"
         OTRO = "otro", "Otro"
 
+    MENSAJE_VALOR = "El valor del pago debe ser mayor que cero"
+    MENSAJE_REVERSO = "El reverso de un pago lleva el valor en negativo"
+
     poliza = models.ForeignKey(
         Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="pagos_cobro"
     )
-    valor = models.DecimalField(
-        "valor",
-        max_digits=14,
-        decimal_places=2,
-        validators=[
-            MinValueValidator(Decimal("0.01"), "El valor del pago debe ser mayor que cero")
-        ],
-    )
+    # Positivo; negativo sólo en un reverso (HU-034 D5). Lo valida `clean` y la restricción.
+    valor = models.DecimalField("valor", max_digits=14, decimal_places=2)
     fecha = models.DateField("fecha del pago")
     referencia = models.CharField("referencia", max_length=120, blank=True)
     recibido_por = models.CharField(
         "recibido por", max_length=12, choices=RecibidoPor.choices, default=RecibidoPor.AMER
     )
     medio = models.CharField("medio de pago", max_length=20, choices=Medio.choices, blank=True)
+    # HU-034 D1/D4: el recibo de caja del pago recibido por AMER (nunca en los de la aseguradora).
+    recibo = models.ForeignKey(
+        "cobros.ReciboCaja",
+        verbose_name="recibo de caja",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pagos",
+    )
+    # HU-034 D5: el pago que este registro revierte al anular su recibo (valor negativo).
+    reversa_de = models.OneToOneField(
+        "self",
+        verbose_name="reverso del pago",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="reverso",
+    )
 
     class Meta:
         verbose_name = "pago"
         verbose_name_plural = "pagos"
         ordering = ["-creado_en", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(reversa_de__isnull=True, valor__gt=0)
+                | Q(reversa_de__isnull=False, valor__lt=0),
+                name="polizas_pago_signo_del_valor",
+            )
+        ]
 
     def __str__(self):
         return f"Pago de {self.valor} ({self.poliza})"
+
+    def clean(self):
+        super().clean()
+        if self.valor is None:
+            return
+        if self.reversa_de_id is None and self.valor <= 0:
+            raise ValidationError({"valor": self.MENSAJE_VALOR})
+        if self.reversa_de_id is not None and self.valor >= 0:
+            raise ValidationError({"valor": self.MENSAJE_REVERSO})
 
 
 class Cuota(ModeloAuditable):
@@ -600,7 +631,8 @@ class Cuota(ModeloAuditable):
 
 
 class AplicacionPago(models.Model):
-    """Parte de un pago aplicada a una cuota (HU-033 D6).
+    """Parte de un pago aplicada a una cuota (HU-033 D6). Un reverso (HU-034 D5) aplica a las
+    mismas cuotas del pago original el valor en negativo.
 
     `RESTRICT` sobre la cuota: una cuota con abonos no se borra (la regeneración la conserva),
     salvo cuando cae con su póliza (el pago también cae en cascada).
@@ -612,19 +644,18 @@ class AplicacionPago(models.Model):
     cuota = models.ForeignKey(
         Cuota, verbose_name="cuota", on_delete=models.RESTRICT, related_name="aplicaciones"
     )
-    valor = models.DecimalField(
-        "valor aplicado",
-        max_digits=14,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal("0.01"), "El valor aplicado debe ser positivo")],
-    )
+    # Negativo en las aplicaciones de un reverso (HU-034 D5); nunca cero.
+    valor = models.DecimalField("valor aplicado", max_digits=14, decimal_places=2)
 
     class Meta:
         verbose_name = "aplicación de pago"
         verbose_name_plural = "aplicaciones de pago"
         ordering = ["pago", "cuota__numero"]
         constraints = [
-            models.UniqueConstraint(fields=["pago", "cuota"], name="polizas_aplicacion_unica")
+            models.UniqueConstraint(fields=["pago", "cuota"], name="polizas_aplicacion_unica"),
+            models.CheckConstraint(
+                condition=~Q(valor=0), name="polizas_aplicacion_distinta_de_cero"
+            ),
         ]
 
     def __str__(self):

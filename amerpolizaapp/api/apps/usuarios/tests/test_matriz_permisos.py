@@ -32,6 +32,9 @@ ESPERADA = {
     "polizas.editar": {A: T, S: P},
     "cobros.ver": {A: T, S: T, C: T},
     "cobros.registrar": {A: T, C: T},
+    # HU-034 D7.
+    "caja.cuadrar": {A: T, C: T},
+    "caja.anular": {A: T},
     "comisiones.ver": {A: T},
     "configuracion.ver": {A: T},
     "aseguradoras.ver": {A: T, S: T, C: T, R: T},

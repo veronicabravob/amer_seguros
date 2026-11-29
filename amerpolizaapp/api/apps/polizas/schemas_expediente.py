@@ -174,8 +174,23 @@ class PagoOut(Schema):
     aplicaciones: list[AplicacionOut] = Field(
         default_factory=list, description="HU-033: a qué cuotas se aplicó"
     )
+    recibo_id: int | None = Field(None, description="HU-034: recibo (sólo si lo recibió AMER)")
+    recibo_numero: str | None = None
+    reversa_de_id: int | None = Field(
+        None, description="HU-034: si es un reverso, el pago que revierte (valor negativo)"
+    )
+    anulado: bool = Field(False, description="HU-034: el pago tiene reverso (su recibo se anuló)")
     registrado_por: str | None
     registrado_en: datetime
+
+    @staticmethod
+    def resolve_recibo_numero(obj) -> str | None:
+        recibo = obj.recibo or (obj.reversa_de.recibo if obj.reversa_de_id else None)
+        return recibo.numero if recibo else None
+
+    @staticmethod
+    def resolve_anulado(obj) -> bool:
+        return hasattr(obj, "reverso")
 
     @staticmethod
     def resolve_recibido_por_texto(obj) -> str:
