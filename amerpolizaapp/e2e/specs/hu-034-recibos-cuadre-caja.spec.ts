@@ -36,6 +36,12 @@ async function caja(page: Page, sedeId: number): Promise<CajaApi> {
   return cuerpo;
 }
 
+/** Entra con otra cuenta: sin cerrar la sesión anterior, `/login` llevaría al tablero. */
+async function cambiarA(page: Page, cuenta: 'administradora' | 'asesor') {
+  await page.context().clearCookies();
+  await entrarComo(page, cuenta);
+}
+
 const poliza = () => polizaConPlan({ numero: numeroUnico('REC'), periodicidad: 'Mensual', total: 1_200_000 });
 
 test.describe('Requirement · Recibo de caja por pago recibido por AMER', () => {
@@ -193,7 +199,7 @@ test.describe('Requirement · Anulación de recibos', () => {
     await pagar(page, id, 40_000);
     expect((await caja(page, cajero.sedeId)).efectivo_esperado).toBe('190000.00');
 
-    await entrarComo(page, 'administradora');
+    await cambiarA(page, 'administradora');
     await page.goto(`/cobros/recibos/${pago.recibo_id}`);
     await page.getByTestId('btn-anular-recibo').click();
     await page.getByTestId('anular-motivo').fill('El cliente pagó con un cheque devuelto');
@@ -223,7 +229,7 @@ test.describe('Requirement · Anulación de recibos', () => {
     const cierre = await llamarApi<{ id: number }>(page, 'POST', '/cobros/caja/cerrar', { efectivo_contado: '100000' });
     expect(cierre.estado).toBe(201);
 
-    await entrarComo(page, 'administradora');
+    await cambiarA(page, 'administradora');
     const anulado = await llamarApi(page, 'POST', `/cobros/recibos/${pago.recibo_id}/anular`, {
       motivo: 'Consignación rechazada por el banco',
     });
@@ -272,7 +278,7 @@ test.describe('Requirement · Permisos de caja', () => {
     });
     expect(anular.estado).toBe(403);
 
-    await entrarComo(page, 'asesor');
+    await cambiarA(page, 'asesor');
     await page.goto('/cobros/recibos');
     await expect(page.getByTestId('recibo-fila').first()).toBeVisible();
     await expect(page.getByTestId('caja')).toHaveCount(0);
