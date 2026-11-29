@@ -19,6 +19,11 @@ El resumen NO DEBE crecer con el número de pólizas.
 - **WHEN** el asesor abre el tablero y su cartera tiene pólizas vencidas y por vencer
 - **THEN** «Para hoy» muestra cuántas están vencidas sin renovar y cuántas vencen en 30 días, sin listarlas
 
+#### Scenario: Más de diez pendientes
+
+- **WHEN** la cartera tiene más de diez pólizas vencidas o por vencer
+- **THEN** «Para hoy» muestra sólo los conteos, del mismo tamaño que con una sola póliza, y el detalle se consulta en el listado
+
 #### Scenario: Más de tres compromisos de cobro
 
 - **WHEN** quien ve cobros tiene cinco compromisos de cobro para hoy
@@ -30,7 +35,7 @@ Cada conteo DEBE (MUST) llevar el color de su urgencia, tomado de los tokens del
 su texto: vencidas y cuotas vencidas en rojo (`--red`), por vencer y compromisos de cobro en ámbar
 (`--amb`). Un conteo en cero se muestra atenuado.
 
-#### Scenario: Elemento vencido y por vencer
+#### Scenario: Elemento vencido, por vencer y de renovación
 
 - **WHEN** «Para hoy» muestra pólizas vencidas y por vencer
 - **THEN** el conteo de vencidas lleva el punto rojo y el de por vencer el ámbar
@@ -46,7 +51,11 @@ póliza. Una póliza renovada (`estado = Renovada`) DEBE salir de los conteos in
 
 - **WHEN** el usuario presiona el conteo de pólizas por vencer
 - **THEN** el sistema abre `/polizas` con el chip «Por vencer» aplicado
-- **AND** cuando una de esas pólizas queda renovada, el conteo baja en uno
+
+#### Scenario: "Renovar" sobre un elemento
+
+- **WHEN** una de las pólizas por vencer de la cartera queda renovada
+- **THEN** el conteo de «Vencen en 30 días» baja en uno
 
 ### Requirement: Bandeja vacía
 
