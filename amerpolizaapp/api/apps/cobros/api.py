@@ -3,8 +3,9 @@
 `cobros.ver` (matriz de HU-020) para consultar Por cobrar y los recibos; el alcance lo decide
 `polizas.services.polizas_visibles`. HU-034 D7: `caja.cuadrar` para la caja y los cuadres,
 `caja.anular` para anular un recibo. HU-035 D7: `giros.registrar` para Por pagar a
-aseguradoras y los giros, `giros.anular` para anular un giro. HU-036 y HU-037 agregan aquí
-sus rutas.
+aseguradoras y los giros, `giros.anular` para anular un giro. HU-036 D7: `comisiones.cobrar`
+para las comisiones por cobrar y los pagos de comisiones, `comisiones.anular` para anular uno.
+HU-037 agrega aquí sus rutas.
 """
 
 from datetime import date
@@ -14,20 +15,25 @@ from ninja import Query, Router, Schema, Status
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import caja, giros, recibos, services
+from . import caja, comisiones, giros, recibos, services
 from .schemas import (
     AnularGiroIn,
     AnularReciboIn,
     CajaOut,
     CerrarCajaIn,
+    ComisionesPorCobrarOut,
     CuadreOut,
     CuadresPaginaOut,
+    DetalleComisionesOut,
     DetallePorPagarOut,
     EstadoPorCobrar,
     EstadoRecibo,
     GiroIn,
     GiroOut,
     GirosPaginaOut,
+    PagoComisionIn,
+    PagoComisionOut,
+    PagosComisionPaginaOut,
     PorCobrarPaginaOut,
     PorPagarOut,
     ReciboOut,
@@ -244,3 +250,78 @@ def anular_giro(request, giro_id: int, data: AnularGiroIn):
     """Exige `giros.anular`. Lo girado vuelve a quedar pendiente. 409 si ya está anulado."""
     giros.anular(request.auth, giro_id, data.motivo, request)
     return giros.detalle_giro(request.auth, giro_id)
+
+
+# --- HU-036: comisiones por cobrar y pagos de comisiones ------------------------------------
+
+
+@router.get(
+    "/comisiones-por-cobrar",
+    response={200: ComisionesPorCobrarOut, **ERRORES_LECTURA},
+    summary="Comisiones por cobrar a cada aseguradora (HU-036 CA-2)",
+)
+@requiere_permiso("comisiones.cobrar")
+def comisiones_por_cobrar(request):
+    """Por aseguradora: comisión causada por lo pagado (AMER y aseguradora directo, sin los pagos
+    sin dato), cobrada (pagos de comisiones y giros netos), por cobrar, cuotas y pago más
+    antiguo."""
+    return comisiones.resumen(request.auth)
+
+
+@router.get(
+    "/comisiones-por-cobrar/{aseguradora_id}",
+    response={200: DetalleComisionesOut, **ERRORES_DETALLE},
+    summary="Comisiones de una aseguradora por póliza y cuota (HU-036 CA-2)",
+)
+@requiere_permiso("comisiones.cobrar")
+def detalle_comisiones(request, aseguradora_id: int, saldadas: bool = False):
+    """Cuotas con comisión por cobrar o cobrada de más; con `saldadas`, también las cobradas."""
+    return comisiones.detalle(request.auth, aseguradora_id, saldadas)
+
+
+@router.post(
+    "/pagos-comision",
+    response={201: PagoComisionOut, **ERRORES_ESCRITURA},
+    summary="Registrar un pago de comisiones de una aseguradora (HU-036 CA-3)",
+)
+@requiere_permiso("comisiones.cobrar")
+def registrar_pago_comision(request, data: PagoComisionIn):
+    """Cuotas elegidas (con valor parcial) o `todo` (con `valor`, de lo más antiguo a lo más
+    nuevo). Lo cobrado de más se descuenta siempre. 409 si el pago no tiene saldo."""
+    pago = comisiones.registrar(request.auth, data.dict(), request)
+    return Status(201, comisiones.detalle_pago(request.auth, pago.pk))
+
+
+@router.get(
+    "/pagos-comision",
+    response={200: PagosComisionPaginaOut, **ERRORES_LECTURA},
+    summary="Pagos de comisiones recibidos (HU-036)",
+)
+@requiere_permiso("comisiones.cobrar")
+def listar_pagos_comision(
+    request, aseguradora: int | None = None, pagina: int = 1, tam: int = comisiones.TAM_PAGINA
+):
+    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
+    return comisiones.listar(request.auth, aseguradora, pagina, tam)
+
+
+@router.get(
+    "/pagos-comision/{pago_id}",
+    response={200: PagoComisionOut, **ERRORES_DETALLE},
+    summary="Comprobante de un pago de comisiones (HU-036)",
+)
+@requiere_permiso("comisiones.cobrar")
+def detalle_pago_comision(request, pago_id: int):
+    return comisiones.detalle_pago(request.auth, pago_id)
+
+
+@router.post(
+    "/pagos-comision/{pago_id}/anular",
+    response={200: PagoComisionOut, **ERRORES_ESCRITURA},
+    summary="Anular un pago de comisiones (HU-036 D6)",
+)
+@requiere_permiso("comisiones.anular")
+def anular_pago_comision(request, pago_id: int, data: AnularGiroIn):
+    """Exige `comisiones.anular`. Lo cobrado vuelve a quedar por cobrar. 409 si ya está anulado."""
+    comisiones.anular(request.auth, pago_id, data.motivo, request)
+    return comisiones.detalle_pago(request.auth, pago_id)

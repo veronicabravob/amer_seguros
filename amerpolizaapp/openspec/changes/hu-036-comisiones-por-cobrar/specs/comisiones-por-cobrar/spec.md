@@ -83,7 +83,7 @@ registrar un pago.
 
 #### Scenario: Cobrado de más descontado del pago siguiente
 
-- **WHEN** la comisión de $ 10.000 de una cuota ya se cobró, se anula su recibo y luego se causan $ 15.000 en otra cuota de la misma aseguradora
+- **WHEN** la comisión de $ 10.000 de una cuota ya se cobró, se anula su recibo y luego se causan $ 15.000 en otra póliza de la misma aseguradora
 - **THEN** el detalle muestra la cuota anulada como cobrado de más de −$ 10.000 y el saldo por cobrar de la aseguradora es $ 5.000
 - **AND** el pago siguiente de todo lo pendiente descuenta el cobrado de más y vale $ 5.000
 

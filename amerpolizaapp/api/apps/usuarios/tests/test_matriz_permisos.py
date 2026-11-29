@@ -39,6 +39,9 @@ ESPERADA = {
     "giros.registrar": {A: T, C: T},
     "giros.anular": {A: T},
     "comisiones.ver": {A: T},
+    # HU-036 D7.
+    "comisiones.cobrar": {A: T},
+    "comisiones.anular": {A: T},
     "configuracion.ver": {A: T},
     "aseguradoras.ver": {A: T, S: T, C: T, R: T},
     "aseguradoras.gestionar": {A: T},
@@ -74,6 +77,13 @@ def test_hu020_ca1_el_administrador_tiene_todas_las_acciones():
 def test_hu020_rn2_solo_el_administrador_ve_comisiones():
     for rol in (S, C, R):
         assert "comisiones.ver" not in acciones_del_rol(rol)
+
+
+@pytest.mark.parametrize("rol", list(Usuario.Rol))
+def test_hu036_d7_cobrar_y_anular_comisiones_exigen_ver_comisiones(rol):
+    acciones = acciones_del_rol(rol)
+    if "comisiones.cobrar" in acciones or "comisiones.anular" in acciones:
+        assert "comisiones.ver" in acciones
 
 
 def test_hu020_ca3_cobros_registra_gestiones_pero_no_crea_ni_edita_polizas():
