@@ -103,6 +103,7 @@ test.describe('Requirement · Alcance del perfil Administrador', () => {
       'Inicio',
       'Clientes',
       'Pólizas',
+      'Cobros',
       'Configuración',
     ]);
 
@@ -119,7 +120,7 @@ test.describe('Requirement · Alcance del perfil Asesor comercial', () => {
   test('@regresion CA-2 · asesor sin Configuración y con edición limitada a sus pólizas', async ({ page }, testInfo) => {
     await entrarComo(page, CUENTAS.asesor.correo);
 
-    await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas']);
+    await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas', 'Cobros']);
     await page.goto('/polizas');
     await expect(page.getByTestId('btn-crear-poliza')).toBeVisible();
     const lista = await acciones(page);
@@ -147,6 +148,8 @@ test.describe('Requirement · Alcance del perfil Cobros', () => {
     expect(lista).toEqual(expect.arrayContaining(['polizas.ver', 'cobros.ver', 'cobros.registrar']));
     expect(lista).not.toContain('polizas.crear');
     expect(lista).not.toContain('polizas.editar');
+    // HU-033: el perfil Cobros ve la sección Cobros.
+    await expect(page.getByTestId('menu-cobros')).toBeVisible();
 
     await page.goto('/polizas');
     await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
