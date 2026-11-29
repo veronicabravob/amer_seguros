@@ -9,8 +9,8 @@
   las cuotas, y evento en la actividad (CA-3).
 - `cambiar_periodicidad(...)`: HU-033 D5, regenera sólo las cuotas sin abonos.
 - `con_cobro_pendiente(polizas, dia)`: las pólizas cuyo próximo contacto ya llegó y aún deben
-  (CA-5) y, con `incluir_vencidas`, las que tienen cuotas vencidas (HU-033 D7). Es lo que conecta
-  `apps.tablero.services.cobros_pendientes` (HU-022).
+  (CA-5) y, con `incluir_vencidas`, las que tienen cuotas vencidas (HU-033 D7). Sin las vencidas,
+  alimenta los compromisos de cobro de «Para hoy» del tablero (HU-038 D7).
 
 Gestiones y pagos no se editan ni se borran (RN-2): se corrigen con un registro nuevo.
 """
@@ -149,8 +149,7 @@ def con_cobro_pendiente(
 
     Anota `proximo_cobro`, `pagado_cobro`, `primera_vencida`, `cuotas_vencidas`, `saldo_cuotas`
     y `fecha_cobro` (la más antigua entre el próximo contacto y la primera cuota vencida), que
-    ordena las filas de la bandeja "Requiere tu atención" (HU-022):
-    `apps.tablero.services.cobros_pendientes(polizas)`.
+    ordena los compromisos de cobro de «Para hoy» (`apps.tablero.services.para_hoy`, HU-038).
     """
     dia = dia or services.hoy()
     ultima = GestionCobro.objects.filter(poliza=OuterRef("pk")).order_by("-creado_en", "-id")

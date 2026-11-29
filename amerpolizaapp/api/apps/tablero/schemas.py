@@ -1,4 +1,4 @@
-"""Esquemas de salida del tablero (HU-021)."""
+"""Esquema de salida del tablero renovado (HU-038, `GET /api/dashboard/resumen`)."""
 
 from datetime import date
 from decimal import Decimal
@@ -6,88 +6,139 @@ from typing import Literal
 
 from ninja import Field, Schema
 
-DESC_VARIACION = "% frente al cierre del mes anterior, un decimal; null sin historia (CA-3)"
+DESC_VARIACION = "% frente al periodo anterior, un decimal; null si el anterior es cero"
 
 
-class IndicadorConteoOut(Schema):
+class ConteoComparadoOut(Schema):
     valor: int
     anterior: int = Field(..., description="Valor al cierre del mes anterior")
     variacion: float | None = Field(None, description=DESC_VARIACION)
 
 
-class IndicadorDineroOut(Schema):
+class DineroComparadoOut(Schema):
     valor: Decimal = Field(..., description="Pesos, de la liquidación guardada")
-    anterior: Decimal
+    anterior: Decimal = Field(..., description="Mismo periodo del mes anterior")
     variacion: float | None = Field(None, description=DESC_VARIACION)
 
 
-class IndicadorRenovacionesOut(IndicadorConteoOut):
-    vencidas: int = Field(..., description="Renovaciones abiertas cuya póliza ya venció")
+class PrimasMesOut(DineroComparadoOut):
+    polizas: int = Field(..., description="Pólizas expedidas en el mes, sin canceladas")
 
 
-class KpisOut(Schema):
-    fecha_corte: date = Field(..., description="Hoy, en la hora de Colombia")
-    fecha_comparacion: date = Field(..., description="Último día del mes anterior")
-    alcance: Literal["agencia", "propia"]
-    polizas_activas: IndicadorConteoOut
-    prima_cartera: IndicadorDineroOut
-    por_vencer: IndicadorConteoOut
-    renovaciones_abiertas: IndicadorRenovacionesOut
+class CarteraTotalOut(Schema):
+    saldo: Decimal = Field(..., description="Saldo de las cuotas por cobrar")
+    vencido: Decimal = Field(..., description="Saldo de las cuotas vencidas")
+    cuotas_vencidas: int
 
 
-TipoAtencion = Literal["vencida", "por_vencer", "renovacion", "cobro"]
-AccionAtencion = Literal["renovar", "contactar", "gestionar", "recordar"]
+class RenovacionesProximasOut(Schema):
+    polizas: int = Field(..., description="Renovables vigentes que vencen en 30 días")
+    prima: Decimal
+    vencidas_sin_renovar: int = Field(..., description="Renovables vencidas en los últimos 30 días")
 
 
-class ElementoAtencionOut(Schema):
-    poliza_id: int
-    numero: str
-    cliente_id: int
-    cliente: str
-    ramo: str
-    tipo: TipoAtencion
-    etiqueta_tipo: str
-    color: Literal["red", "amb", "teal"] = Field(..., description="Semáforo (tokens del diseño)")
-    dias_restantes: int = Field(..., description="Negativo si ya venció")
-    detalle: str = Field(..., description="Número · ramo · días")
-    accion: AccionAtencion
-    etiqueta_accion: str
-
-
-class PorTipoOut(Schema):
-    vencida: int
-    por_vencer: int
-    renovacion: int
-    cobro: int
-
-
-class AtencionOut(Schema):
-    total: int = Field(..., description="Todos los pendientes, aunque la bandeja muestre 10")
-    por_tipo: PorTipoOut
-    ver_todo: Literal["vencida", "por_vencer"] | None = Field(
-        None, description="Chip del listado para 'Ver todo'"
-    )
-    elementos: list[ElementoAtencionOut] = Field(..., max_length=10)
+class IndicadoresOut(Schema):
+    polizas_vigentes: ConteoComparadoOut
+    primas_mes: PrimasMesOut
+    comisiones_mes: DineroComparadoOut | None = Field(None, description="null sin comisiones.ver")
+    cartera: CarteraTotalOut | None = Field(None, description="null sin cobros.ver")
+    renovaciones: RenovacionesProximasOut
 
 
 class MesProduccionOut(Schema):
     mes: str = Field(..., description="AAAA-MM")
     etiqueta: str = Field(..., description="Ene … Dic")
-    nuevas: int = Field(..., description="Pólizas expedidas en el mes que no son renovación")
+    polizas: int = Field(..., description="Pólizas expedidas en el mes, sin canceladas")
     renovaciones: int
-    prima: Decimal = Field(..., description="Prima anual de las pólizas nuevas del mes")
+    prima: Decimal
+    comision: Decimal | None = Field(None, description="null sin comisiones.ver")
     actual: bool
 
 
 class ProduccionOut(Schema):
-    serie: list[MesProduccionOut]
-    mes_actual: int = Field(..., description="Pólizas nuevas del mes en curso")
-    variacion: float | None = Field(None, description="% frente al mes anterior; null si fue 0")
+    serie: list[MesProduccionOut] = Field(..., min_length=12, max_length=12)
+    prima_total: Decimal = Field(..., description="Primas de los doce meses")
 
 
-class RamoCarteraOut(Schema):
-    ramo: str = Field(..., description="Ramo principal")
+class VentanaRenovacionOut(Schema):
+    desde: int = Field(..., description="Días desde hoy")
+    hasta: int
     polizas: int
-    prima: Decimal = Field(..., description="Prima anual guardada de las pólizas vigentes")
-    comision: Decimal | None = Field(None, description="null sin el permiso comisiones.ver")
-    porcentaje: int = Field(..., ge=0, le=100, description="Barra frente al ramo de mayor prima")
+    prima: Decimal
+
+
+class ResultadoRenovacionOut(Schema):
+    dias: int = Field(..., description="Vencimientos de los últimos N días")
+    renovadas: int
+    sin_renovar: int
+    no_renovables: int
+    porcentaje_renovado: float | None = Field(None, description="null si no hubo vencimientos")
+
+
+class RenovacionesOut(Schema):
+    ventanas: list[VentanaRenovacionOut]
+    resultado: ResultadoRenovacionOut
+
+
+class TramoMoraOut(Schema):
+    clave: Literal["al_dia", "d1_30", "d31_60", "d60"]
+    etiqueta: str
+    saldo: Decimal
+    cuotas: int
+    porcentaje: float = Field(..., description="% del saldo total")
+
+
+class CarteraEdadesOut(Schema):
+    saldo: Decimal
+    tramos: list[TramoMoraOut]
+
+
+class GrupoOut(Schema):
+    nombre: str
+    otros: int = Field(0, description="En «Otros», cuántos grupos suma")
+    polizas: int
+    prima: Decimal
+    comision: Decimal | None = Field(None, description="null sin comisiones.ver")
+    porcentaje: float = Field(..., description="% de la prima vigente")
+
+
+class ComposicionOut(Schema):
+    aseguradoras: list[GrupoOut]
+    ramos: list[GrupoOut]
+    vendedores: list[GrupoOut] | None = Field(None, description="null con cartera propia")
+
+
+class CuotasVencidasOut(Schema):
+    cuotas: int
+    saldo: Decimal
+
+
+class CompromisoOut(Schema):
+    poliza_id: int
+    numero: str
+    cliente: str
+    saldo: Decimal
+    fecha: date = Field(..., description="Próximo contacto comprometido")
+
+
+class CompromisosOut(Schema):
+    total: int
+    elementos: list[CompromisoOut] = Field(..., max_length=3)
+
+
+class ParaHoyOut(Schema):
+    vencidas: int = Field(..., description="Vigentes con fin anterior a hoy")
+    por_vencer: int = Field(..., description="Vigentes que vencen en 30 días")
+    cuotas_vencidas: CuotasVencidasOut | None = Field(None, description="null sin cobros.registrar")
+    compromisos: CompromisosOut | None = Field(None, description="null sin cobros.ver")
+
+
+class ResumenOut(Schema):
+    fecha_corte: date = Field(..., description="Hoy, en la hora de Colombia")
+    alcance: Literal["agencia", "propia"]
+    indicadores: IndicadoresOut
+    produccion: ProduccionOut
+    renovaciones: RenovacionesOut
+    cartera: CarteraEdadesOut | None = Field(None, description="null sin cobros.ver")
+    composicion: ComposicionOut
+    para_hoy: ParaHoyOut

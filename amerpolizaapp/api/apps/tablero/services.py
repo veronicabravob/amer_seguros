@@ -1,33 +1,56 @@
-"""Tablero: indicadores (HU-021), bandeja "Requiere tu atención" (HU-022), producción mensual y
-cartera por ramo (HU-023).
+"""Tablero renovado (HU-038): indicadores, producción, renovaciones, cartera por edades,
+composición de la cartera vigente y «Para hoy», en una sola respuesta (design D1).
 
 Todo parte de `cartera(usuario)`, que a su vez parte de `polizas.services.polizas_visibles`: el
 tablero no decide por su cuenta qué pólizas ve cada perfil ni cada sede. Encima de eso sólo
 recorta la cartera propia cuando la matriz de HU-020 da a `dashboard.ver` alcance `propias`
 (el Asesor comercial ve las pólizas donde es el asesor asignado).
 
-Los valores monetarios se leen de la liquidación congelada en cada póliza (HU-015 RN-3): nunca se
-recalculan. El estado de vigencia se traduce a rangos de `fecha_fin` contra `hoy()`, en la hora de
-Colombia, con las mismas constantes de `apps.polizas.vigencia`.
+Los valores monetarios se leen de la liquidación congelada en cada póliza (HU-015 RN-3) y de las
+cuotas (HU-033): nunca se recalculan. Las fechas se comparan contra `hoy()`, en la hora de
+Colombia. Cada bloque es un número fijo de consultas agregadas (D9): nada recorre las pólizas.
 """
 
 import calendar
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.db.models import Count, DecimalField, Exists, OuterRef, Q, QuerySet, Sum, Value
+from django.db.models import (
+    Count,
+    DecimalField,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Sum,
+    Value,
+)
 from django.db.models.functions import Coalesce, TruncMonth
 
 from apps.core.busqueda import normalizar
-from apps.polizas import cobros, vigencia
+from apps.polizas import cobros, cuotas, vigencia
 from apps.polizas import services as polizas_services
-from apps.polizas.models import Poliza
+from apps.polizas.models import Cuota, Poliza
 from apps.usuarios.permisos import Alcance, alcance, puede
 
-# D3: una renovación sigue "abierta" hasta 30 días después del vencimiento sin renovar.
-DIAS_RENOVACION_VENCIDA = 30
-
 CERO = Decimal("0")
+DINERO = DecimalField(max_digits=18, decimal_places=2)
+SALDO = F("valor") - F("valor_pagado")
+
+DIAS_RENOVACION = 30  # tarjeta "Renovaciones en 30 días" y vencidas sin renovar (D2)
+VENTANAS_RENOVACION = ((0, 30), (31, 60), (61, 90))  # D4
+DIAS_RESULTADO = 90  # D4: vencimientos recientes
+TRAMOS_MORA = (  # D5: (clave, etiqueta, desde días de mora, hasta días de mora)
+    ("al_dia", "Al día", None, 0),
+    ("d1_30", "1–30 días", 1, 30),
+    ("d31_60", "31–60 días", 31, 60),
+    ("d60", "Más de 60 días", 61, None),
+)
+MESES_PRODUCCION = 12  # D3
+MAX_GRUPOS = 5  # D6: cinco grupos y "Otros"
+MAX_COMPROMISOS = 3  # D7
+NOMBRES_MES = ("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
 
 
 def hoy() -> date:
@@ -35,7 +58,7 @@ def hoy() -> date:
     return polizas_services.hoy()
 
 
-# --- alcance (D1) ---------------------------------------------------------------------------
+# --- alcance ------------------------------------------------------------------------------
 
 
 def es_cartera_propia(usuario) -> bool:
@@ -55,289 +78,18 @@ def cartera(usuario) -> QuerySet:
     return polizas
 
 
-# --- fechas de comparación (D2) -------------------------------------------------------------
+# --- fechas -------------------------------------------------------------------------------
 
 
 def cierre_mes_anterior(dia: date) -> date:
-    """Último día del mes anterior a `dia`: el corte contra el que se compara."""
+    """Último día del mes anterior a `dia`: el corte contra el que se comparan las vigentes."""
     return dia.replace(day=1) - timedelta(days=1)
 
 
-# --- condiciones (D2, D3) -------------------------------------------------------------------
-
-
-def _vigentes_hoy() -> Q:
-    """Hoy manda el ciclo de vida guardado: sólo `estado = Vigente` (igual que los chips)."""
-    return Q(estado=Poliza.Estado.VIGENTE)
-
-
-def _vigentes_al(corte: date) -> Q:
-    """Pólizas que en `corte` figuraban con `estado = Vigente`, reconstruidas por fechas.
-
-    - Ya estaban expedidas (`fecha_expedicion <= corte`).
-    - No están Canceladas: la fecha de cancelación no se guarda y se excluyen siempre (D2).
-    - Una Renovada sigue contando mientras su renovación no se había expedido en `corte`.
-    """
-    renovada_antes = Exists(
-        Poliza.objects.filter(poliza_origen=OuterRef("pk"), fecha_expedicion__lte=corte)
-    )
-    return (
-        Q(fecha_expedicion__lte=corte)
-        & ~Q(estado=Poliza.Estado.CANCELADA)
-        & ~(Q(estado=Poliza.Estado.RENOVADA) & Q(renovada_antes))
-    )
-
-
-def condiciones(dia: date, es_hoy: bool) -> dict[str, Q]:
-    """Las condiciones de cada indicador evaluadas en `dia`.
-
-    - Activas: vigentes en sentido amplio (Vigente y Por vencer), `fecha_fin >= dia`.
-    - Por vencer: `dia <= fecha_fin <= dia + 30` (HU-012 RN-1, la misma regla del listado).
-    - Renovaciones abiertas: renovables, con `dia - 30 <= fecha_fin <= dia + 30` (D3).
-    """
-    base = _vigentes_hoy() if es_hoy else _vigentes_al(dia)
-    limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
-    abiertas_desde = dia - timedelta(days=DIAS_RENOVACION_VENCIDA)
-    renovaciones = base & Q(renovable=True, fecha_fin__gte=abiertas_desde, fecha_fin__lte=limite)
-    return {
-        "activas": base & Q(fecha_fin__gte=dia),
-        "por_vencer": base & Q(fecha_fin__gte=dia, fecha_fin__lte=limite),
-        "renovaciones": renovaciones,
-        "renovaciones_vencidas": renovaciones & Q(fecha_fin__lt=dia),
-    }
-
-
-def _suma(campo: str, condicion: Q):
-    return Coalesce(
-        Sum(campo, filter=condicion),
-        Value(CERO),
-        output_field=DecimalField(max_digits=16, decimal_places=2),
-    )
-
-
-# --- variación (D2) -------------------------------------------------------------------------
-
-
-def variacion(actual, anterior) -> float | None:
-    """% de cambio frente al corte anterior, con un decimal; `None` sin historia (CA-3).
-
-    Sin valor en el corte anterior no hay base para un porcentaje: se omite en lugar de
-    mostrarse como 0 % o como infinito.
-    """
-    anterior = Decimal(anterior or 0)
-    if anterior == 0:
-        return None
-    cambio = (Decimal(actual) - anterior) * 100 / anterior
-    return float(cambio.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-
-
-def pesos(valor) -> Decimal:
-    """Un agregado monetario con dos decimales (SQLite devuelve la suma sin escala)."""
-    return Decimal(valor or 0).quantize(Decimal("0.01"))
-
-
-def _indicador(actual, anterior, **extra) -> dict:
-    return {
-        "valor": actual,
-        "anterior": anterior,
-        "variacion": variacion(actual, anterior),
-        **extra,
-    }
-
-
-# --- indicadores (HU-021) -------------------------------------------------------------------
-
-
-def kpis(usuario) -> dict:
-    """`GET /api/dashboard/kpis`: los cuatro indicadores con su comparativo, en una consulta.
-
-    RN-3: un solo `aggregate` con agregados condicionales (la reconstrucción de las Renovadas
-    va como subconsulta dentro de la misma sentencia).
-    """
-    dia = hoy()
-    corte = cierre_mes_anterior(dia)
-    actual = condiciones(dia, es_hoy=True)
-    previo = condiciones(corte, es_hoy=False)
-    datos = (
-        cartera(usuario)
-        .order_by()
-        .aggregate(
-            activas=Count("pk", filter=actual["activas"]),
-            activas_ant=Count("pk", filter=previo["activas"]),
-            prima=_suma("prima_total", actual["activas"]),
-            prima_ant=_suma("prima_total", previo["activas"]),
-            por_vencer=Count("pk", filter=actual["por_vencer"]),
-            por_vencer_ant=Count("pk", filter=previo["por_vencer"]),
-            renovaciones=Count("pk", filter=actual["renovaciones"]),
-            renovaciones_ant=Count("pk", filter=previo["renovaciones"]),
-            renovaciones_vencidas=Count("pk", filter=actual["renovaciones_vencidas"]),
-        )
-    )
-    return {
-        "fecha_corte": dia,
-        "fecha_comparacion": corte,
-        "alcance": "propia" if es_cartera_propia(usuario) else "agencia",
-        "polizas_activas": _indicador(datos["activas"], datos["activas_ant"]),
-        "prima_cartera": _indicador(pesos(datos["prima"]), pesos(datos["prima_ant"])),
-        "por_vencer": _indicador(datos["por_vencer"], datos["por_vencer_ant"]),
-        "renovaciones_abiertas": _indicador(
-            datos["renovaciones"],
-            datos["renovaciones_ant"],
-            vencidas=datos["renovaciones_vencidas"],
-        ),
-    }
-
-
-# --- bandeja "Requiere tu atención" (HU-022) ------------------------------------------------
-
-MAX_ATENCION = 10  # RN-2
-
-# Tipos de la bandeja en orden de urgencia (RN-1) y su color del semáforo (CA-2).
-VENCIDA = "vencida"
-POR_VENCER = "por_vencer"
-RENOVACION = "renovacion"
-COBRO = "cobro"
-TIPOS = (VENCIDA, POR_VENCER, RENOVACION, COBRO)
-ETIQUETAS = {
-    VENCIDA: "Vencida",
-    POR_VENCER: "Por vencer",
-    RENOVACION: "Renovación",
-    COBRO: "Cobro",
-}
-COLORES = {VENCIDA: "red", POR_VENCER: "amb", RENOVACION: "teal", COBRO: "amb"}
-ACCIONES = {
-    "renovar": "Renovar",
-    "contactar": "Contactar",
-    "gestionar": "Gestionar",
-    "recordar": "Recordar",
-}
-
-
-def _detalle(poliza: Poliza, calculo) -> str:
-    """ "AUT-4451-08 · Autos · vencida hace 26 días" (el texto de la fila del prototipo)."""
-    etiqueta = calculo.etiqueta
-    principal = poliza.ramo.ramo_principal.nombre
-    return f"{poliza.numero} · {principal} · {etiqueta[0].lower()}{etiqueta[1:]}"
-
-
-def _detalle_cobro(poliza: Poliza) -> str:
-    """ "AUT-4451-08 · Autos · saldo $ 1.190.000" (HU-029 CA-5): lo que falta por cobrar.
-
-    HU-033 D7: con cuotas vencidas, "… · 2 cuotas vencidas · saldo $ 2.380.000".
-    """
-    saldo = cobros.saldo_de_fila(poliza)
-    pesos_saldo = "$ " + f"{saldo:,.0f}".replace(",", ".")
-    vencidas = getattr(poliza, "cuotas_vencidas", 0) or 0
-    partes = [poliza.numero, poliza.ramo.ramo_principal.nombre]
-    if vencidas:
-        partes.append("1 cuota vencida" if vencidas == 1 else f"{vencidas} cuotas vencidas")
-    partes.append(f"saldo {pesos_saldo}")
-    return " · ".join(partes)
-
-
-def _accion(usuario, poliza: Poliza, tipo: str) -> str:
-    """CA-3: "Renovar" si la póliza es renovable y el usuario puede editarla (HU-020).
-
-    Las filas de cobro (HU-029 CA-5) siempre llevan "Recordar": abren la bitácora de cobro.
-    """
-    if tipo == COBRO:
-        return "recordar"
-    if poliza.renovable and polizas_services.puede_editar(usuario, poliza):
-        return "renovar"
-    return "gestionar" if tipo == VENCIDA else "contactar"
-
-
-def _elemento(usuario, poliza: Poliza, tipo: str, dia: date) -> dict:
-    calculo = vigencia.calcular(poliza, dia)
-    accion = _accion(usuario, poliza, tipo)
-    return {
-        "poliza_id": poliza.pk,
-        "numero": poliza.numero,
-        "cliente_id": poliza.cliente_id,
-        "cliente": poliza.cliente.nombre,
-        "ramo": polizas_services.nombre_ramo(poliza.ramo),
-        "tipo": tipo,
-        "etiqueta_tipo": ETIQUETAS[tipo],
-        "color": COLORES[tipo],
-        "dias_restantes": calculo.dias_restantes,
-        "detalle": _detalle_cobro(poliza) if tipo == COBRO else _detalle(poliza, calculo),
-        "accion": accion,
-        "etiqueta_accion": ACCIONES[accion],
-    }
-
-
-def renovaciones_en_curso(polizas: QuerySet) -> QuerySet:
-    """Punto de extensión (HU-016): renovaciones iniciadas y sin emitir.
-
-    Siguen sin existir: la renovación de HU-016 emite la póliza nueva y cierra la de origen en una
-    sola operación (`polizas.renovacion.renovar`), sin estado intermedio. Si algún día la renovación
-    guarda borradores enlazados a su origen, aquí se filtran las pólizas con borrador abierto.
-    """
-    return polizas.none()
-
-
-def cobros_pendientes(polizas: QuerySet, incluir_vencidas: bool = True) -> QuerySet:
-    """HU-029 CA-5: pólizas con saldo cuyo próximo contacto de cobro ya llegó (hoy o antes) y,
-    con `incluir_vencidas` (HU-033 D7), las que tienen cuotas vencidas."""
-    return cobros.con_cobro_pendiente(polizas, hoy(), incluir_vencidas=incluir_vencidas)
-
-
-def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
-    """`GET /api/dashboard/atencion`: hasta 10 elementos priorizados y el total por tipo."""
-    dia = hoy()
-    base = cartera(usuario).filter(estado=Poliza.Estado.VIGENTE)
-    limite_por_vencer = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
-    grupos = {
-        VENCIDA: base.filter(fecha_fin__lt=dia),
-        POR_VENCER: base.filter(fecha_fin__gte=dia, fecha_fin__lte=limite_por_vencer),
-        RENOVACION: renovaciones_en_curso(base),
-        # HU-029 CA-4: las filas de cobro sólo para quien ve la bitácora de cobro. HU-033 D7: las
-        # cuotas vencidas, sólo para quien gestiona cobros (`cobros.registrar`).
-        COBRO: cobros_pendientes(base, incluir_vencidas=puede(usuario, "cobros.registrar")),
-    }
-    if not puede(usuario, "cobros.ver"):
-        grupos[COBRO] = grupos[COBRO].none()
-    orden = {COBRO: ("fecha_cobro", "fecha_fin", "id")}
-    por_tipo = {tipo: grupos[tipo].count() for tipo in TIPOS}
-    elementos = []
-    for tipo in TIPOS:
-        faltan = limite - len(elementos)
-        if faltan <= 0:
-            break
-        polizas = (
-            grupos[tipo]
-            .select_related("cliente", "ramo__ramo_principal")
-            .order_by(*orden.get(tipo, ("fecha_fin", "id")))
-        )
-        elementos += [_elemento(usuario, p, tipo, dia) for p in polizas[:faltan]]
-    return {
-        "total": sum(por_tipo.values()),
-        "por_tipo": por_tipo,
-        "elementos": elementos,
-        "ver_todo": ver_todo(por_tipo, limite),
-    }
-
-
-def ver_todo(por_tipo: dict, limite: int) -> str | None:
-    """CA-6: el filtro del listado para "Ver todo".
-
-    El del primer tipo que no cupo completo en la bandeja (el resto se consulta allí, RN-2); si
-    todo cupo, el del tipo más urgente presente. Sólo vencidas y por vencer tienen chip.
-    """
-    acumulado = 0
-    presentes = [t for t in (VENCIDA, POR_VENCER) if por_tipo[t]]
-    for tipo in TIPOS:
-        acumulado += por_tipo[tipo]
-        if acumulado > limite and tipo in (VENCIDA, POR_VENCER):
-            return tipo
-    return presentes[0] if presentes else None
-
-
-# --- producción mensual y cartera por ramo (HU-023) -----------------------------------------
-
-MESES_PRODUCCION = 6
-MESES_MAXIMO = 24
-NOMBRES_MES = ("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+def mismo_periodo_anterior(dia: date) -> tuple[date, date]:
+    """D2: del día 1 al mismo día del mes anterior (o a su último día si es más corto)."""
+    fin = cierre_mes_anterior(dia)
+    return fin.replace(day=1), fin.replace(day=min(dia.day, fin.day))
 
 
 def inicio_de_mes(dia: date, meses_atras: int = 0) -> date:
@@ -350,47 +102,190 @@ def fin_de_mes(dia: date) -> date:
     return dia.replace(day=calendar.monthrange(dia.year, dia.month)[1])
 
 
-def produccion(usuario, meses: int = MESES_PRODUCCION) -> dict:
-    """`GET /api/dashboard/produccion?meses=6`: pólizas expedidas por mes (RN-1), en una consulta.
+# --- utilidades ---------------------------------------------------------------------------
 
-    Los `meses` incluyen el actual y aparecen todos, también los que no tuvieron pólizas (CA-4).
-    `nuevas` cuenta las que no son renovación (el gráfico); `renovaciones` y `prima` van aparte.
+
+def _suma(campo, condicion: Q | None = None):
+    return Coalesce(Sum(campo, filter=condicion), Value(CERO), output_field=DINERO)
+
+
+def pesos(valor) -> Decimal:
+    """Un agregado monetario con dos decimales (SQLite devuelve la suma sin escala)."""
+    return Decimal(valor or 0).quantize(Decimal("0.01"))
+
+
+def variacion(actual, anterior) -> float | None:
+    """% de cambio frente al valor anterior, con un decimal; `None` sin base (HU-021 CA-3)."""
+    anterior = Decimal(anterior or 0)
+    if anterior == 0:
+        return None
+    cambio = (Decimal(actual) - anterior) * 100 / anterior
+    return float(cambio.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def porcentaje(parte, total) -> float | None:
+    """`parte` sobre `total` en %, con un decimal; `None` si el total es cero."""
+    total = Decimal(total or 0)
+    if total == 0:
+        return None
+    valor = Decimal(parte) * 100 / total
+    return float(valor.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def _comparado(actual, anterior, **extra) -> dict:
+    return {
+        "valor": actual,
+        "anterior": anterior,
+        "variacion": variacion(actual, anterior),
+        **extra,
+    }
+
+
+# --- condiciones --------------------------------------------------------------------------
+
+
+def vigentes_hoy(dia: date) -> Q:
+    """Pólizas vigentes hoy: `estado = Vigente` y fin hoy o después (la primera tarjeta)."""
+    return Q(estado=Poliza.Estado.VIGENTE, fecha_fin__gte=dia)
+
+
+def vigentes_al(corte: date) -> Q:
+    """Pólizas que en `corte` figuraban vigentes, reconstruidas por fechas (HU-021 D2).
+
+    - Ya estaban expedidas (`fecha_expedicion <= corte`) y su fin era `corte` o posterior.
+    - No están Canceladas: la fecha de cancelación no se guarda y se excluyen siempre.
+    - Una Renovada sigue contando mientras su renovación no se había expedido en `corte`.
     """
-    dia = hoy()
-    meses = max(1, min(meses, MESES_MAXIMO))
-    desde = inicio_de_mes(dia, meses - 1)
+    renovada_antes = Exists(
+        Poliza.objects.filter(poliza_origen=OuterRef("pk"), fecha_expedicion__lte=corte)
+    )
+    return (
+        Q(fecha_expedicion__lte=corte, fecha_fin__gte=corte)
+        & ~Q(estado=Poliza.Estado.CANCELADA)
+        & ~(Q(estado=Poliza.Estado.RENOVADA) & Q(renovada_antes))
+    )
+
+
+def emitidas_entre(desde: date, hasta: date) -> Q:
+    """Producción (D2): expedidas en el rango, nuevas y renovaciones, sin las canceladas."""
+    return Q(fecha_expedicion__gte=desde, fecha_expedicion__lte=hasta) & ~Q(
+        estado=Poliza.Estado.CANCELADA
+    )
+
+
+def renovables_entre(desde: date, hasta: date) -> Q:
+    """Renovables vigentes cuyo fin cae en el rango (D2, D4)."""
+    return Q(
+        estado=Poliza.Estado.VIGENTE, renovable=True, fecha_fin__gte=desde, fecha_fin__lte=hasta
+    )
+
+
+def cuotas_de(polizas: QuerySet) -> QuerySet:
+    """Cuotas con saldo de las pólizas no canceladas de `polizas` (HU-033 D4)."""
+    return Cuota.objects.filter(
+        cuotas.CON_SALDO,
+        poliza__in=polizas.exclude(estado=Poliza.Estado.CANCELADA).order_by().values("pk"),
+    )
+
+
+# --- indicadores (D2) ---------------------------------------------------------------------
+
+
+def indicadores(usuario, polizas: QuerySet, dia: date) -> dict:
+    """Las cinco tarjetas en dos consultas: una sobre pólizas y otra sobre cuotas."""
+    corte = cierre_mes_anterior(dia)
+    ant_desde, ant_hasta = mismo_periodo_anterior(dia)
+    mes = emitidas_entre(dia.replace(day=1), dia)
+    mes_ant = emitidas_entre(ant_desde, ant_hasta)
+    proximas = renovables_entre(dia, dia + timedelta(days=DIAS_RENOVACION))
+    vencidas = renovables_entre(dia - timedelta(days=DIAS_RENOVACION), dia - timedelta(days=1))
+    datos = polizas.order_by().aggregate(
+        vigentes=Count("pk", filter=vigentes_hoy(dia)),
+        vigentes_ant=Count("pk", filter=vigentes_al(corte)),
+        polizas_mes=Count("pk", filter=mes),
+        primas=_suma("prima_total", mes),
+        primas_ant=_suma("prima_total", mes_ant),
+        comisiones=_suma("valor_comision", mes),
+        comisiones_ant=_suma("valor_comision", mes_ant),
+        renovaciones=Count("pk", filter=proximas),
+        renovaciones_prima=_suma("prima_total", proximas),
+        renovaciones_vencidas=Count("pk", filter=vencidas),
+    )
+    comisiones = None
+    if puede(usuario, "comisiones.ver"):
+        comisiones = _comparado(pesos(datos["comisiones"]), pesos(datos["comisiones_ant"]))
+    return {
+        "polizas_vigentes": _comparado(datos["vigentes"], datos["vigentes_ant"]),
+        "primas_mes": _comparado(
+            pesos(datos["primas"]), pesos(datos["primas_ant"]), polizas=datos["polizas_mes"]
+        ),
+        "comisiones_mes": comisiones,
+        "cartera": _cartera_total(usuario, polizas, dia),
+        "renovaciones": {
+            "polizas": datos["renovaciones"],
+            "prima": pesos(datos["renovaciones_prima"]),
+            "vencidas_sin_renovar": datos["renovaciones_vencidas"],
+        },
+    }
+
+
+def _cartera_total(usuario, polizas: QuerySet, dia: date) -> dict | None:
+    if not puede(usuario, "cobros.ver"):
+        return None
+    datos = (
+        cuotas_de(polizas)
+        .order_by()
+        .aggregate(
+            saldo=_suma(SALDO),
+            vencido=_suma(SALDO, Q(fecha_vencimiento__lt=dia)),
+            cuotas_vencidas=Count("pk", filter=Q(fecha_vencimiento__lt=dia)),
+        )
+    )
+    return {
+        "saldo": pesos(datos["saldo"]),
+        "vencido": pesos(datos["vencido"]),
+        "cuotas_vencidas": datos["cuotas_vencidas"],
+    }
+
+
+# --- producción (D3) ----------------------------------------------------------------------
+
+
+def produccion(usuario, polizas: QuerySet, dia: date) -> dict:
+    """Primas, comisiones y pólizas emitidas por mes en los últimos doce, en una consulta."""
+    desde = inicio_de_mes(dia, MESES_PRODUCCION - 1)
     filas = (
-        cartera(usuario)
-        .filter(fecha_expedicion__gte=desde, fecha_expedicion__lte=fin_de_mes(dia))
+        polizas.filter(emitidas_entre(desde, fin_de_mes(dia)))
         .annotate(mes=TruncMonth("fecha_expedicion"))
         .order_by()
         .values("mes")
         .annotate(
-            nuevas=Count("pk", filter=Q(es_renovacion=False)),
+            polizas=Count("pk"),
             renovaciones=Count("pk", filter=Q(es_renovacion=True)),
-            prima=_suma("prima_total", Q(es_renovacion=False)),
+            prima=_suma("prima_total"),
+            comision=_suma("valor_comision"),
         )
     )
     por_mes = {_como_fecha(f["mes"]): f for f in filas}
+    ve_comision = puede(usuario, "comisiones.ver")
     serie = []
-    for atras in range(meses - 1, -1, -1):
+    for atras in range(MESES_PRODUCCION - 1, -1, -1):
         inicio = inicio_de_mes(dia, atras)
         fila = por_mes.get(inicio, {})
         serie.append(
             {
                 "mes": inicio.strftime("%Y-%m"),
                 "etiqueta": NOMBRES_MES[inicio.month - 1],
-                "nuevas": fila.get("nuevas", 0),
+                "polizas": fila.get("polizas", 0),
                 "renovaciones": fila.get("renovaciones", 0),
                 "prima": pesos(fila.get("prima")),
+                "comision": pesos(fila.get("comision")) if ve_comision else None,
                 "actual": atras == 0,
             }
         )
-    anterior = serie[-2]["nuevas"] if len(serie) > 1 else 0
     return {
         "serie": serie,
-        "mes_actual": serie[-1]["nuevas"],
-        "variacion": variacion(serie[-1]["nuevas"], anterior),
+        "prima_total": pesos(sum((m["prima"] for m in serie), CERO)),
     }
 
 
@@ -399,42 +294,217 @@ def _como_fecha(valor) -> date:
     return valor.date() if hasattr(valor, "date") and callable(valor.date) else valor
 
 
-def cartera_por_ramo(usuario) -> list[dict]:
-    """`GET /api/dashboard/cartera-ramo`: pólizas en vigor por ramo principal (RN-2).
+# --- renovaciones (D4) --------------------------------------------------------------------
 
-    Ordenado de mayor a menor prima (empates por nombre); `porcentaje` es la barra frente al ramo
-    de mayor prima (CA-3). La comisión sólo sale con `comisiones.ver` (HU-020 RN-2).
-    """
-    ve_comision = puede(usuario, "comisiones.ver")
-    filas = (
-        cartera(usuario)
-        .filter(_vigentes_hoy(), fecha_fin__gte=hoy())
-        .order_by()
-        .values("ramo__ramo_principal__nombre")
-        .annotate(
-            polizas=Count("pk"),
-            prima=_suma("prima_total", Q()),
-            comision=_suma("valor_comision", Q()),
-        )
+
+def renovaciones(polizas: QuerySet, dia: date) -> dict:
+    """Ventanas de 30/60/90 días y resultado de los vencimientos recientes, en una consulta."""
+    agregados = {}
+    for desde, hasta in VENTANAS_RENOVACION:
+        condicion = renovables_entre(dia + timedelta(days=desde), dia + timedelta(days=hasta))
+        agregados[f"n_{desde}"] = Count("pk", filter=condicion)
+        agregados[f"p_{desde}"] = _suma("prima_total", condicion)
+    recientes = Q(fecha_fin__gte=dia - timedelta(days=DIAS_RESULTADO), fecha_fin__lt=dia) & ~Q(
+        estado=Poliza.Estado.CANCELADA
     )
-    ramos = [
+    vigente = Q(estado=Poliza.Estado.VIGENTE)
+    agregados.update(
+        renovadas=Count("pk", filter=recientes & Q(estado=Poliza.Estado.RENOVADA)),
+        sin_renovar=Count("pk", filter=recientes & vigente & Q(renovable=True)),
+        no_renovables=Count("pk", filter=recientes & vigente & Q(renovable=False)),
+    )
+    datos = polizas.order_by().aggregate(**agregados)
+    total = datos["renovadas"] + datos["sin_renovar"] + datos["no_renovables"]
+    return {
+        "ventanas": [
+            {
+                "desde": desde,
+                "hasta": hasta,
+                "polizas": datos[f"n_{desde}"],
+                "prima": pesos(datos[f"p_{desde}"]),
+            }
+            for desde, hasta in VENTANAS_RENOVACION
+        ],
+        "resultado": {
+            "dias": DIAS_RESULTADO,
+            "renovadas": datos["renovadas"],
+            "sin_renovar": datos["sin_renovar"],
+            "no_renovables": datos["no_renovables"],
+            "porcentaje_renovado": porcentaje(datos["renovadas"], total),
+        },
+    }
+
+
+# --- cartera por edades (D5) --------------------------------------------------------------
+
+
+def _condicion_tramo(dia: date, desde: int | None, hasta: int | None) -> Q:
+    """Cuotas cuyo atraso (días desde el vencimiento) está en `[desde, hasta]`."""
+    if desde is None:  # al día: aún no vence
+        return Q(fecha_vencimiento__gte=dia)
+    condicion = Q(fecha_vencimiento__lte=dia - timedelta(days=desde))
+    if hasta is not None:
+        condicion &= Q(fecha_vencimiento__gte=dia - timedelta(days=hasta))
+    return condicion
+
+
+def cartera_por_edades(usuario, polizas: QuerySet, dia: date) -> dict | None:
+    """Saldo por tramo de mora, sólo con `cobros.ver`; una consulta."""
+    if not puede(usuario, "cobros.ver"):
+        return None
+    agregados = {}
+    for clave, _, desde, hasta in TRAMOS_MORA:
+        condicion = _condicion_tramo(dia, desde, hasta)
+        agregados[f"s_{clave}"] = _suma(SALDO, condicion)
+        agregados[f"n_{clave}"] = Count("pk", filter=condicion)
+    datos = cuotas_de(polizas).order_by().aggregate(**agregados)
+    tramos = [
         {
-            "ramo": f["ramo__ramo_principal__nombre"],
+            "clave": clave,
+            "etiqueta": etiqueta,
+            "saldo": pesos(datos[f"s_{clave}"]),
+            "cuotas": datos[f"n_{clave}"],
+        }
+        for clave, etiqueta, _, _ in TRAMOS_MORA
+    ]
+    total = sum((t["saldo"] for t in tramos), CERO)
+    for t in tramos:
+        t["porcentaje"] = porcentaje(t["saldo"], total) or 0.0
+    return {"saldo": total, "tramos": tramos}
+
+
+# --- composición de la cartera vigente (D6) -----------------------------------------------
+
+DIMENSIONES = {
+    "aseguradoras": ("aseguradora__nombre", "Sin aseguradora"),
+    "ramos": ("ramo__ramo_principal__nombre", "Sin ramo"),
+    "vendedores": ("vendedor__nombre", "Sin vendedor"),
+}
+
+
+def _grupos(polizas: QuerySet, campo: str, sin_nombre: str, ve_comision: bool) -> list[dict]:
+    filas = (
+        polizas.order_by()
+        .values(campo)
+        .annotate(polizas=Count("pk"), prima=_suma("prima_total"), comision=_suma("valor_comision"))
+    )
+    grupos = [
+        {
+            "nombre": f[campo] or sin_nombre,
             "polizas": f["polizas"],
             "prima": pesos(f["prima"]),
-            "comision": pesos(f["comision"]) if ve_comision else None,
+            "comision": pesos(f["comision"]),
         }
         for f in filas
     ]
-    ramos.sort(key=lambda r: (-r["prima"], normalizar(r["ramo"])))
-    mayor = ramos[0]["prima"] if ramos else CERO
-    for r in ramos:
-        r["porcentaje"] = _proporcion(r["prima"], mayor)
-    return ramos
+    grupos.sort(key=lambda g: (-g["prima"], normalizar(g["nombre"])))
+    if len(grupos) > MAX_GRUPOS + 1:
+        resto = grupos[MAX_GRUPOS:]
+        grupos = grupos[:MAX_GRUPOS] + [
+            {
+                "nombre": "Otros",
+                "otros": len(resto),
+                "polizas": sum(g["polizas"] for g in resto),
+                "prima": sum((g["prima"] for g in resto), CERO),
+                "comision": sum((g["comision"] for g in resto), CERO),
+            }
+        ]
+    total = sum((g["prima"] for g in grupos), CERO)
+    for g in grupos:
+        g.setdefault("otros", 0)
+        g["porcentaje"] = porcentaje(g["prima"], total) or 0.0
+        if not ve_comision:
+            g["comision"] = None
+    return grupos
 
 
-def _proporcion(valor: Decimal, mayor: Decimal) -> int:
-    """% de `valor` frente a `mayor`, redondeado (CA-3); 0 si no hay mayor."""
-    if not mayor:
-        return 0
-    return int((valor * 100 / mayor).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+def composicion(usuario, polizas: QuerySet, dia: date) -> dict:
+    """Prima vigente por aseguradora, ramo principal y (sólo con alcance agencia) vendedor."""
+    vigentes = polizas.filter(vigentes_hoy(dia))
+    ve_comision = puede(usuario, "comisiones.ver")
+    datos = {}
+    for clave, (campo, sin_nombre) in DIMENSIONES.items():
+        if clave == "vendedores" and es_cartera_propia(usuario):
+            datos[clave] = None
+            continue
+        datos[clave] = _grupos(vigentes, campo, sin_nombre, ve_comision)
+    return datos
+
+
+# --- «Para hoy» (D7) ----------------------------------------------------------------------
+
+
+def para_hoy(usuario, polizas: QuerySet, dia: date) -> dict:
+    """Conteos con enlace al listado filtrado y hasta tres compromisos de cobro de hoy."""
+    limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
+    vigente = Q(estado=Poliza.Estado.VIGENTE)
+    conteos = polizas.order_by().aggregate(
+        vencidas=Count("pk", filter=vigente & Q(fecha_fin__lt=dia)),
+        por_vencer=Count("pk", filter=vigente & Q(fecha_fin__gte=dia, fecha_fin__lte=limite)),
+    )
+    cuotas_vencidas = None
+    if puede(usuario, "cobros.registrar"):
+        datos = (
+            cuotas_de(polizas)
+            .filter(fecha_vencimiento__lt=dia)
+            .order_by()
+            .aggregate(n=Count("pk"), saldo=_suma(SALDO))
+        )
+        cuotas_vencidas = {"cuotas": datos["n"], "saldo": pesos(datos["saldo"])}
+    compromisos = None
+    if puede(usuario, "cobros.ver"):
+        pendientes = cobros.con_cobro_pendiente(
+            polizas.filter(vigente), dia, incluir_vencidas=False
+        )
+        primeros = (
+            pendientes.select_related("cliente")
+            .annotate(tiene_cuotas=Exists(Cuota.objects.filter(poliza=OuterRef("pk"))))
+            .order_by("fecha_cobro", "fecha_fin", "id")
+        )
+        compromisos = {
+            "total": pendientes.count(),
+            "elementos": [
+                {
+                    "poliza_id": p.pk,
+                    "numero": p.numero,
+                    "cliente": p.cliente.nombre,
+                    "saldo": pesos(_saldo_compromiso(p)),
+                    "fecha": p.fecha_cobro,
+                }
+                for p in primeros[:MAX_COMPROMISOS]
+            ],
+        }
+    return {
+        "vencidas": conteos["vencidas"],
+        "por_vencer": conteos["por_vencer"],
+        "cuotas_vencidas": cuotas_vencidas,
+        "compromisos": compromisos,
+    }
+
+
+def _saldo_compromiso(poliza: Poliza) -> Decimal:
+    """`cobros.saldo_de_fila` sin la consulta por fila: la existencia de cuotas viene anotada."""
+    if poliza.saldo_cuotas is not None:
+        return poliza.saldo_cuotas
+    if poliza.tiene_cuotas:
+        return CERO
+    return max(CERO, poliza.total_pagar - poliza.pagado_cobro)
+
+
+# --- respuesta completa (D1) --------------------------------------------------------------
+
+
+def resumen(usuario) -> dict:
+    """`GET /api/dashboard/resumen`: todos los bloques del tablero con la misma fecha de corte."""
+    dia = hoy()
+    polizas = cartera(usuario)
+    return {
+        "fecha_corte": dia,
+        "alcance": "propia" if es_cartera_propia(usuario) else "agencia",
+        "indicadores": indicadores(usuario, polizas, dia),
+        "produccion": produccion(usuario, polizas, dia),
+        "renovaciones": renovaciones(polizas, dia),
+        "cartera": cartera_por_edades(usuario, polizas, dia),
+        "composicion": composicion(usuario, polizas, dia),
+        "para_hoy": para_hoy(usuario, polizas, dia),
+    }
