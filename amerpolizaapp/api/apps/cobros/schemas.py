@@ -226,7 +226,9 @@ class SaldoAseguradoraOut(Schema):
     girado: Decimal = Field(..., description="Detalles de giros registrados")
     saldo: Decimal = Field(..., description="Recibido − girado (negativo: saldo a favor de AMER)")
     a_favor: Decimal = Field(..., description="Suma de las cuotas con saldo a favor (≤ 0)")
-    comision: Decimal = Field(..., description="Comisión a descontar si gira neto")
+    comision: Decimal | None = Field(
+        ..., description="Comisión a descontar si gira neto; null sin `comisiones.ver`"
+    )
     neto: Decimal = Field(..., description="Saldo − comisión")
     cuotas: int = Field(..., description="Cuotas con saldo por girar")
     desde: date | None = Field(..., description="Pago más antiguo por girar")
@@ -265,7 +267,8 @@ class CuotaPorGirarOut(Schema):
     recibido: Decimal
     girado: Decimal
     pendiente: Decimal = Field(..., description="Negativo: saldo a favor (se descuenta)")
-    comision: Decimal
+    comision: Decimal | None = Field(..., description="null sin `comisiones.ver`")
+    neto: Decimal = Field(..., description="Pendiente − comisión (lo que se gira)")
     a_favor: bool
 
 
@@ -273,7 +276,7 @@ class TotalesPorGirarOut(Schema):
     por_girar: Decimal
     a_favor: Decimal
     saldo: Decimal
-    comision: Decimal
+    comision: Decimal | None
     neto: Decimal
     cuotas: int
 
@@ -313,7 +316,7 @@ class GiroFilaOut(Schema):
     referencia: str
     gira_neto: bool
     total_primas: Decimal
-    total_comision: Decimal
+    total_comision: Decimal | None = Field(..., description="null sin `comisiones.ver`")
     valor: Decimal = Field(..., description="Primas − comisión")
     estado: str
     estado_texto: str
@@ -337,7 +340,7 @@ class CuotaGiradaOut(Schema):
     documento: str
     recibos: list[str]
     valor: Decimal
-    comision: Decimal
+    comision: Decimal | None
 
 
 class GiroOut(GiroFilaOut):

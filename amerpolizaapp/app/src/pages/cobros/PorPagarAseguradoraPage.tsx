@@ -181,7 +181,9 @@ export default function PorPagarAseguradoraPage() {
                     <td className="money" data-testid="giro-cuota-girado">{pesosConSigno(c.girado)}</td>
                     <td className="money" data-testid="giro-cuota-pendiente">
                       {pesosConSigno(c.pendiente)}
-                      {d.aseguradora.gira_neto && Number(c.comision) !== 0 && <div className="cli-doc">Comisión {pesosConSigno(c.comision)}</div>}
+                      {d.aseguradora.gira_neto && c.comision !== null && Number(c.comision) !== 0 && (
+                        <div className="cli-doc" data-testid="giro-cuota-comision">Comisión {pesosConSigno(c.comision)}</div>
+                      )}
                     </td>
                     <td>
                       {c.a_favor ? (
@@ -237,14 +239,17 @@ function montos(seleccion: Record<number, string>): Record<number, string> {
 
 function Resumen({ detalle: d }: { detalle: DetallePorPagar }) {
   const t = d.totales;
+  // HU-020 RN-2: sin `comisiones.ver` la comisión llega en null y su tarjeta no se muestra.
   const tarjetas = [
     { etiqueta: `Por girar · ${t.cuotas} cuota${t.cuotas === 1 ? '' : 's'}`, valor: t.por_girar, testid: 'detalle-por-girar' },
     { etiqueta: 'Saldo a favor de AMER', valor: t.a_favor, testid: 'detalle-a-favor' },
-    { etiqueta: d.aseguradora.gira_neto ? 'Comisión a descontar' : 'Comisión (no gira neto)', valor: d.aseguradora.gira_neto ? `-${t.comision}` : '0', testid: 'detalle-comision' },
-    { etiqueta: 'Saldo neto a girar', valor: t.neto, testid: 'detalle-neto' },
+    ...(t.comision === null
+      ? []
+      : [{ etiqueta: d.aseguradora.gira_neto ? 'Comisión a descontar' : 'Comisión (no gira neto)', valor: `-${t.comision}`, testid: 'detalle-comision' }]),
+    { etiqueta: d.aseguradora.gira_neto ? 'Saldo neto a girar (sin comisión)' : 'Saldo neto a girar', valor: t.neto, testid: 'detalle-neto' },
   ];
   return (
-    <div className="kpis">
+    <div className="kpis" style={{ gridTemplateColumns: `repeat(${tarjetas.length}, 1fr)` }}>
       {tarjetas.map((k) => (
         <div key={k.testid} className="card kpi">
           <div className="kpi-num money" style={{ fontSize: 21 }} data-testid={k.testid}>{pesosConSigno(k.valor)}</div>
@@ -311,14 +316,16 @@ function ModalGiro({
           <span className="v money" data-testid="giro-modal-a-favor">{pesosConSigno(vista.aFavor)}</span>
         </div>
       )}
-      {d.aseguradora.gira_neto && (
+      {d.aseguradora.gira_neto && d.totales.comision !== null && (
         <div className="kv" style={{ padding: '8px 0' }}>
           <span className="k">Comisión de la agencia (gira neto)</span>
           <span className="v money" data-testid="giro-modal-comision">{pesosConSigno(-vista.comision)}</span>
         </div>
       )}
       <div className="kv" style={{ padding: '8px 0', marginBottom: 12 }}>
-        <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>Valor del giro</span>
+        <span className="k" style={{ fontWeight: 700, color: 'var(--ink)' }}>
+          Valor del giro{d.aseguradora.gira_neto && d.totales.comision === null ? ' (neto de comisión)' : ''}
+        </span>
         <span className="v money" data-testid="giro-modal-valor">{pesosConSigno(vista.valor)}</span>
       </div>
       <div className="fgrid">

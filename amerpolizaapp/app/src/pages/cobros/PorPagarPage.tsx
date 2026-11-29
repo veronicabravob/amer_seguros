@@ -14,6 +14,7 @@ import { claseDeGiro, listarGiros, obtenerPorPagar } from '../../api/giros';
 import { fechaDeDia } from '../../api/polizas';
 import { pesosConSigno } from '../../api/recibos';
 import { useConsulta } from '../../api/useConsulta';
+import { usePuede } from '../../components/auth/permisos';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { pesos } from '../../data/helpers';
 import CobrosTabs from './CobrosTabs';
@@ -99,7 +100,7 @@ function SaldosPorAseguradora() {
                   <td className="money" data-testid="por-pagar-girado">{pesos(a.girado)}</td>
                   <td className="money" data-testid="por-pagar-saldo">
                     {pesosConSigno(a.saldo)}
-                    {a.gira_neto && Number(a.comision) !== 0 && <div className="cli-doc">Neto {pesosConSigno(a.neto)}</div>}
+                    {a.gira_neto && Number(a.neto) !== Number(a.saldo) && <div className="cli-doc">Neto {pesosConSigno(a.neto)}</div>}
                     {Number(a.a_favor) < 0 && <div className="cli-doc">A favor {pesosConSigno(a.a_favor)}</div>}
                   </td>
                   <td data-testid="por-pagar-cuotas">{a.cuotas}</td>
@@ -119,6 +120,8 @@ function SaldosPorAseguradora() {
 
 function HistorialGiros() {
   const navigate = useNavigate();
+  // HU-020 RN-2: la columna de comisión sólo existe con `comisiones.ver`.
+  const veComisiones = usePuede()('comisiones.ver');
   const [aseguradora, setAseguradora] = useState<number | null>(null);
   const [pagina, setPagina] = useState(1);
   const { datos, error } = useConsulta((signal) => listarGiros(aseguradora, pagina, signal), [aseguradora, pagina]);
@@ -164,7 +167,7 @@ function HistorialGiros() {
                   <th>Aseguradora</th>
                   <th>Medio y referencia</th>
                   <th>Primas</th>
-                  <th>Comisión</th>
+                  {veComisiones && <th>Comisión</th>}
                   <th>Valor</th>
                   <th>Estado</th>
                 </tr>
@@ -184,7 +187,9 @@ function HistorialGiros() {
                       <div className="cli-doc mono">{g.referencia}</div>
                     </td>
                     <td className="money">{pesos(g.total_primas)}</td>
-                    <td className="money">{Number(g.total_comision) === 0 ? '—' : pesosConSigno(-Number(g.total_comision))}</td>
+                    {veComisiones && (
+                      <td className="money">{Number(g.total_comision ?? 0) === 0 ? '—' : pesosConSigno(-Number(g.total_comision))}</td>
+                    )}
                     <td className="money" data-testid="giro-valor">{g.estado === 'anulado' ? <s>{pesos(g.valor)}</s> : pesos(g.valor)}</td>
                     <td data-testid="giro-estado"><StatusBadge label={g.estado_texto} cls={claseDeGiro(g.estado)} /></td>
                   </tr>

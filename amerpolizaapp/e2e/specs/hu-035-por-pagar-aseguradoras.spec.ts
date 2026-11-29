@@ -163,7 +163,8 @@ test.describe('Requirement · Giro neto de comisión', () => {
     const a = aseguradoraParaGiros(true);
     const id = poliza(a, 'Unica');
     fijarComisionNeta(id, 100_000);
-    await entrarComo(page, 'cobros');
+    // La comisión sólo la ve quien tiene `comisiones.ver` (HU-020 RN-2): la administradora.
+    await entrarComo(page, 'administradora');
     await pagar(page, id, 120_000);
 
     await page.goto(`/cobros/por-pagar/${a.id}`);
@@ -272,10 +273,21 @@ test.describe('Requirement · Anulación de un giro', () => {
 
 test.describe('Requirement · Permisos de giros a aseguradoras', () => {
   test('@regresion Cobros gira pero no anula y el asesor no ve lo adeudado', async ({ page }) => {
-    const a = aseguradoraParaGiros();
-    const id = poliza(a);
+    const a = aseguradoraParaGiros(true);
+    const id = poliza(a, 'Unica');
+    fijarComisionNeta(id, 100_000);
     await entrarComo(page, 'cobros');
     await pagar(page, id, 60_000);
+
+    // Gira neto: Cobros ve el neto a girar ($ 60.000 − $ 5.000) pero no la comisión.
+    await page.goto(`/cobros/por-pagar/${a.id}`);
+    await expect(page.getByTestId('detalle-neto')).toHaveText('$ 55.000');
+    await expect(page.getByTestId('detalle-comision')).toHaveCount(0);
+    await expect(page.getByTestId('giro-cuota-comision')).toHaveCount(0);
+    await page.getByTestId('btn-girar-todo').click();
+    await expect(page.getByTestId('giro-modal-valor')).toHaveText('$ 55.000');
+    await expect(page.getByTestId('giro-modal-comision')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cancelar' }).click();
     const giro = await girarTodo(page, a.id, 'TRF-PERMISOS');
 
     await page.goto('/cobros');
@@ -283,6 +295,8 @@ test.describe('Requirement · Permisos de giros a aseguradoras', () => {
     await page.goto(`/cobros/giros/${giro.id}`);
     await expect(page.getByTestId('giro-numero')).toHaveText(giro.numero);
     await expect(page.getByTestId('btn-anular-giro')).toHaveCount(0);
+    await expect(page.getByTestId('giro-total')).toHaveText('$ 55.000');
+    await expect(page.getByTestId('giro-comision')).toHaveCount(0);
     const anular = await llamarApi(page, 'POST', `/cobros/giros/${giro.id}/anular`, { motivo: 'Intento sin permiso de anular' });
     expect(anular.estado).toBe(403);
 

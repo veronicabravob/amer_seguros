@@ -107,6 +107,13 @@ banco; el giro no se edita.
   historial y el comprobante, y registrar giros. La pestaña sólo aparece con la acción; el asesor
   comercial (que tiene `cobros.ver`) no ve lo adeudado a las aseguradoras.
 - `giros.anular` (Administrador): separa quien gira de quien puede deshacerlo (como `caja.anular`).
+- **Comisión y HU-020 RN-2** («Comisiones sólo para el Administrador»): los valores de comisión
+  (por cuota, totales y `total_comision` del giro) sólo los entrega el API a quien tiene
+  `comisiones.ver`; los demás reciben `null` y la interfaz oculta esas filas y columnas. Cobros
+  sí recibe el **neto** de cada cuota y el valor del giro, porque es lo que transfiere (la
+  comisión se puede deducir de primas − valor; se acepta porque sin el neto no se puede girar).
+  Alternativa descartada: que sólo el Administrador registre giros de aseguradoras que giran
+  neto. Se pregunta a AMER.
 
 ### D8 — Bitácora
 

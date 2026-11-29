@@ -52,6 +52,7 @@ const cuota = (id: number, extra: Partial<api.CuotaPorGirar> = {}): api.CuotaPor
   girado: '0.00',
   pendiente: '100000.00',
   comision: '8333.00',
+  neto: '91667.00',
   a_favor: false,
   ...extra,
 });
@@ -67,7 +68,7 @@ const aseguradora = (gira_neto = false): api.AseguradoraGiro => ({
 
 const detalle = (extra: Partial<api.DetallePorPagar> = {}): api.DetallePorPagar => ({
   aseguradora: aseguradora(),
-  cuotas: [cuota(1), cuota(2, { pendiente: '50000.00', recibido: '50000.00' })],
+  cuotas: [cuota(1), cuota(2, { pendiente: '50000.00', recibido: '50000.00', neto: '50000.00' })],
   totales: { por_girar: '150000.00', a_favor: '0.00', saldo: '150000.00', comision: '0.00', neto: '150000.00', cuotas: 2 },
   puede_girar: true,
   ...extra,
@@ -284,14 +285,14 @@ describe('HU-035 · detalle y registro del giro', () => {
       detalle({
         aseguradora: aseguradora(true),
         cuotas: [
-          cuota(1, { pendiente: '120000.00', comision: '10000.00' }),
-          cuota(2, { pendiente: '-20000.00', comision: '-1667.00', a_favor: true, recibos: [] }),
+          cuota(1, { pendiente: '120000.00', comision: '10000.00', neto: '110000.00' }),
+          cuota(2, { pendiente: '-20000.00', comision: '-1667.00', neto: '-18333.00', a_favor: true, recibos: [] }),
         ],
         totales: { por_girar: '120000', a_favor: '-20000', saldo: '100000', comision: '8333', neto: '91667', cuotas: 1 },
       }),
     );
     const usuario = userEvent.setup();
-    montar('/cobros/por-pagar/3');
+    montar('/cobros/por-pagar/3', 'Administrador');
     const filas = await screen.findAllByTestId('giro-cuota');
     expect(screen.getByTestId('detalle-gira-neto')).toBeInTheDocument();
     expect(screen.getByTestId('detalle-comision')).toHaveTextContent('−$ 8.333');
@@ -391,6 +392,43 @@ describe('HU-035 · comprobante', () => {
   });
 });
 
+describe('HU-035 · comisión oculta sin comisiones.ver (HU-020 RN-2)', () => {
+  it('Cobros ve el neto a girar sin la comisión en el detalle, el modal y el comprobante', async () => {
+    vi.mocked(api.obtenerDetallePorPagar).mockResolvedValue(
+      detalle({
+        aseguradora: aseguradora(true),
+        cuotas: [cuota(1, { pendiente: '60000.00', comision: null, neto: '55000.00' })],
+        totales: { por_girar: '60000', a_favor: '0', saldo: '60000', comision: null, neto: '55000', cuotas: 1 },
+      }),
+    );
+    vi.mocked(api.obtenerGiro).mockResolvedValue(giro({ gira_neto: true, total_comision: null, valor: '55000.00' }));
+    const usuario = userEvent.setup();
+    const { unmount } = montar('/cobros/por-pagar/3');
+    await screen.findAllByTestId('giro-cuota');
+    expect(screen.queryByTestId('detalle-comision')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('giro-cuota-comision')).not.toBeInTheDocument();
+    expect(screen.getByTestId('detalle-neto')).toHaveTextContent('$ 55.000');
+    await usuario.click(screen.getByTestId('btn-girar-todo'));
+    expect(screen.queryByTestId('giro-modal-comision')).not.toBeInTheDocument();
+    expect(screen.getByTestId('giro-modal-valor')).toHaveTextContent('$ 55.000');
+    unmount();
+    montar('/cobros/giros/9');
+    expect(await screen.findByTestId('giro-total')).toHaveTextContent('$ 55.000');
+    expect(screen.queryByTestId('giro-comision')).not.toBeInTheDocument();
+    expect(screen.getByText(/neto de comisión/)).toBeInTheDocument();
+  });
+
+  it('el historial muestra la columna de comisión sólo a la administradora', async () => {
+    const { unmount } = montar('/cobros/por-pagar');
+    await screen.findAllByTestId('giro-fila');
+    expect(screen.queryByRole('columnheader', { name: 'Comisión' })).not.toBeInTheDocument();
+    unmount();
+    montar('/cobros/por-pagar', 'Administrador');
+    await screen.findAllByTestId('giro-fila');
+    expect(screen.getByRole('columnheader', { name: 'Comisión' })).toBeInTheDocument();
+  });
+});
+
 describe('HU-035 · utilidades', () => {
   it('valorValido acepta entre 1 y el pendiente', () => {
     expect(api.valorValido('40.000', '100000.00')).toBe(true);
@@ -402,7 +440,11 @@ describe('HU-035 · utilidades', () => {
   });
 
   it('previsualizarGiro suma lo elegido, descuenta el saldo a favor y la comisión', () => {
-    const cuotas = [cuota(1, { pendiente: '120000', comision: '10000' }), cuota(2, { pendiente: '-20000', comision: '-1667', a_favor: true }), cuota(3)];
+    const cuotas = [
+      cuota(1, { pendiente: '120000', comision: '10000', neto: '110000' }),
+      cuota(2, { pendiente: '-20000', comision: '-1667', neto: '-18333', a_favor: true }),
+      cuota(3),
+    ];
     expect(api.previsualizarGiro(cuotas, { 1: '60000', 3: 'x' }, true)).toEqual({
       seleccionado: 60000,
       aFavor: -20000,

@@ -42,6 +42,8 @@ export default function GiroPage() {
   if (g === null) return <div className="card empty">Cargando giro…</div>;
 
   const a = g.aseguradora_detalle;
+  // HU-020 RN-2: sin `comisiones.ver` el API no manda la comisión y sus filas no se muestran.
+  const conComision = g.gira_neto && g.total_comision !== null;
   return (
     <>
       <div className="det-back no-print" onClick={() => navigate(`/cobros/por-pagar/${g.aseguradora_id}`)} role="link" data-testid="btn-volver-giro">
@@ -114,7 +116,7 @@ export default function GiroPage() {
                 <th>Cuota</th>
                 <th>Recibos</th>
                 <th>Primas giradas</th>
-                {g.gira_neto && <th>Comisión</th>}
+                {conComision && <th>Comisión</th>}
               </tr>
             </thead>
             <tbody>
@@ -128,7 +130,7 @@ export default function GiroPage() {
                   <td>{c.etiqueta}</td>
                   <td className="mono">{c.recibos.join(', ') || '—'}</td>
                   <td className="money" data-testid="giro-cuota-valor">{pesosConSigno(c.valor)}</td>
-                  {g.gira_neto && <td className="money" data-testid="giro-cuota-comision">{pesosConSigno(-Number(c.comision))}</td>}
+                  {conComision && <td className="money" data-testid="giro-cuota-comision">{pesosConSigno(-Number(c.comision))}</td>}
                 </tr>
               ))}
             </tbody>
@@ -136,9 +138,9 @@ export default function GiroPage() {
               <tr>
                 <td colSpan={4} style={{ fontWeight: 700 }}>Primas{Number(g.saldo_a_favor) !== 0 && ` (incluye saldo a favor ${pesosConSigno(g.saldo_a_favor)})`}</td>
                 <td className="money" style={{ fontWeight: 700 }} data-testid="giro-primas">{pesosConSigno(g.total_primas)}</td>
-                {g.gira_neto && <td />}
+                {conComision && <td />}
               </tr>
-              {g.gira_neto && (
+              {conComision && (
                 <tr>
                   <td colSpan={4} style={{ fontWeight: 700 }}>Comisión de la agencia descontada</td>
                   <td />
@@ -146,7 +148,9 @@ export default function GiroPage() {
                 </tr>
               )}
               <tr>
-                <td colSpan={g.gira_neto ? 5 : 4} style={{ fontWeight: 700 }}>Valor girado</td>
+                <td colSpan={conComision ? 5 : 4} style={{ fontWeight: 700 }}>
+                  Valor girado{g.gira_neto && !conComision ? ' (neto de comisión)' : ''}
+                </td>
                 <td className="money rc-total" data-testid="giro-total">{pesos(g.valor)}</td>
               </tr>
             </tfoot>

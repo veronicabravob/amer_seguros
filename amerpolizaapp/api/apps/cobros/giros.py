@@ -7,6 +7,8 @@
 - `registrar(...)`: reparte el valor de cada cuota entre sus aplicaciones (D3), descuenta siempre
   los saldos a favor, la comisión si la aseguradora gira neto (D4) y deja la bitácora (D8).
 - `anular(...)`: el giro deja de contar como girado (D6).
+- HU-020 RN-2 (D7): los valores de comisión sólo van a quien tiene `comisiones.ver`; los demás
+  reciben `null` y el neto a girar (lo que necesitan para transferir).
 """
 
 import math
@@ -79,6 +81,11 @@ def comision_de(poliza: Poliza, valor: Decimal) -> Decimal:
         return CERO
     bruta = poliza.comision_neta * valor / poliza.total_pagar
     return bruta.quantize(PESO, ROUND_HALF_UP).quantize(CENTAVO)
+
+
+def ve_comisiones(usuario) -> bool:
+    """HU-020 RN-2: sólo con `comisiones.ver` el API entrega valores de comisión (D7)."""
+    return puede(usuario, "comisiones.ver")
 
 
 def _sumas(consulta: QuerySet, clave: str) -> dict:
@@ -185,6 +192,9 @@ def resumen(usuario) -> dict:
             }
         )
     filas.sort(key=lambda f: (-f["saldo"], normalizar(f["aseguradora"])))
+    if not ve_comisiones(usuario):
+        for f in filas:
+            f["comision"] = None
     return {
         "resultados": filas,
         "totales": {
@@ -255,12 +265,17 @@ def detalle(usuario, aseguradora_id: int) -> dict:
                 "girado": girado_cuota.get(c.cuota.pk, CERO),
                 "pendiente": c.pendiente,
                 "comision": c.comision(aseguradora.gira_neto),
+                "neto": c.pendiente - c.comision(aseguradora.gira_neto),
                 "a_favor": c.pendiente < 0,
             }
         )
     por_girar = sum((f["pendiente"] for f in filas if f["pendiente"] > 0), CERO)
     a_favor = sum((f["pendiente"] for f in filas if f["pendiente"] < 0), CERO)
     comision = sum((f["comision"] for f in filas), CERO)
+    ve = ve_comisiones(usuario)
+    if not ve:
+        for f in filas:
+            f["comision"] = None
     return {
         "aseguradora": _datos_aseguradora(aseguradora),
         "cuotas": filas,
@@ -268,7 +283,7 @@ def detalle(usuario, aseguradora_id: int) -> dict:
             "por_girar": por_girar,
             "a_favor": a_favor,
             "saldo": por_girar + a_favor,
-            "comision": comision,
+            "comision": comision if ve else None,
             "neto": por_girar + a_favor - comision,
             "cuotas": sum(1 for f in filas if f["pendiente"] > 0),
         },
@@ -444,7 +459,7 @@ def anular(usuario, giro_id: int, motivo: str | None, request=None) -> GiroAsegu
 # --- consulta (D9) --------------------------------------------------------------------------
 
 
-def fila(giro: GiroAseguradora) -> dict:
+def fila(giro: GiroAseguradora, ve: bool = True) -> dict:
     return {
         "id": giro.pk,
         "numero": giro.numero,
@@ -456,7 +471,7 @@ def fila(giro: GiroAseguradora) -> dict:
         "referencia": giro.referencia,
         "gira_neto": giro.gira_neto,
         "total_primas": giro.total_primas,
-        "total_comision": giro.total_comision,
+        "total_comision": giro.total_comision if ve else None,
         "valor": giro.valor,
         "estado": giro.estado,
         "estado_texto": giro.get_estado_display(),
@@ -478,7 +493,7 @@ def listar(usuario, aseguradora_id: int | None, pagina: int = 1, tam: int = TAM_
         pk__in=GiroAseguradora.objects.values("aseguradora_id")
     )
     return {
-        "resultados": [fila(g) for g in giros],
+        "resultados": [fila(g, ve_comisiones(usuario)) for g in giros],
         "total": total,
         "pagina": pagina,
         "tam": tam,
@@ -513,8 +528,9 @@ def detalle_giro(usuario, giro_id: int) -> dict:
             datos["recibos"].append(numero)
     totales = _total_cuotas({c.poliza_id for c in cuotas.values()})
     orden = sorted(cuotas.values(), key=lambda c: (c.poliza.numero, c.numero))
+    ve = ve_comisiones(usuario)
     return {
-        **fila(giro),
+        **fila(giro, ve),
         "observacion": giro.observacion,
         "aseguradora_detalle": _datos_aseguradora(giro.aseguradora),
         "registrado_por": giro.creado_por.nombre if giro.creado_por_id else None,
@@ -533,7 +549,7 @@ def detalle_giro(usuario, giro_id: int) -> dict:
                 "documento": c.poliza.cliente.documento,
                 "recibos": por_cuota[c.pk]["recibos"],
                 "valor": por_cuota[c.pk]["valor"],
-                "comision": por_cuota[c.pk]["comision"],
+                "comision": por_cuota[c.pk]["comision"] if ve else None,
             }
             for c in orden
         ],

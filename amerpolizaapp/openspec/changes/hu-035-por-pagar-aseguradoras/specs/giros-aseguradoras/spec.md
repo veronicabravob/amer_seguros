@@ -56,11 +56,12 @@ Cuando la aseguradora está marcada «Gira neto de comisión», el giro DEBE (MU
 comisión neta de la agencia proporcional a lo girado de cada cuota (`comision_neta × girado /
 total a pagar`, redondeada al peso): el valor del giro es primas − comisión. La comisión
 descontada DEBE quedar registrada en el giro por cuota para contarse como comisión cobrada
-(HU-036).
+(HU-036). Los valores de comisión sólo se muestran a quien tiene `comisiones.ver` (HU-020); los
+demás perfiles ven el valor neto a girar sin las filas de comisión.
 
 #### Scenario: Valor sugerido neto de comisión
 
-- **WHEN** la aseguradora gira neto y se gira una cuota de $ 120.000 de una póliza de $ 1.200.000 con comisión neta de $ 100.000
+- **WHEN** la administradora gira una cuota de $ 120.000 de una póliza de $ 1.200.000 con comisión neta de $ 100.000 a una aseguradora que gira neto
 - **THEN** el modal muestra primas $ 120.000, comisión −$ 10.000 y valor del giro $ 110.000
 - **AND** el comprobante registra la comisión descontada de esa cuota
 

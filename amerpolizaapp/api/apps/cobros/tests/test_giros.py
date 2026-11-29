@@ -85,8 +85,8 @@ def girar(usuario, aseguradora, **datos):
     return giros.registrar(usuario, {"aseguradora_id": aseguradora.pk, **datos})
 
 
-def saldo_de(aseguradora):
-    filas = giros.resumen(None)["resultados"]
+def saldo_de(aseguradora, usuario=None):
+    filas = giros.resumen(usuario)["resultados"]
     return next(f for f in filas if f["aseguradora_id"] == aseguradora.pk)
 
 
@@ -101,7 +101,8 @@ def test_hu035_ca1_saldo_y_detalle_por_aseguradora(cobrador, aseguradora, mensua
     fila = saldo_de(aseguradora)
     assert (fila["recibido"], fila["girado"], fila["saldo"]) == (D("150000"), D(0), D("150000"))
     assert (fila["cuotas"], fila["desde"], fila["gira_neto"]) == (2, HOY - timedelta(days=3), False)
-    assert fila["comision"] == D(0) and fila["neto"] == D("150000")
+    # HU-020 RN-2: sin `comisiones.ver` no hay valores de comisión, sólo el neto.
+    assert fila["comision"] is None and fila["neto"] == D("150000")
 
     detalle = giros.detalle(cobrador, aseguradora.pk)
     assert detalle["aseguradora"]["cuenta_bancaria"] == "Bancolombia 123-456"
@@ -257,20 +258,27 @@ def test_hu035_cuota_de_otra_aseguradora(
 # --- giro neto de comisión (CA-4, D4) -------------------------------------------------------
 
 
-def test_hu035_ca4_giro_neto_de_comision(cobrador, aseguradora, mensual):
+def test_hu035_ca4_giro_neto_de_comision(cobrador, admin, aseguradora, mensual):
     aseguradora.gira_neto = True
     aseguradora.save()
     pagar(cobrador, mensual, "120000")
 
-    fila = saldo_de(aseguradora)
+    fila = saldo_de(aseguradora, admin)
     assert (fila["saldo"], fila["comision"], fila["neto"]) == (
         D("120000"),
         D("10000"),
         D("110000"),
     )
-    detalle = giros.detalle(cobrador, aseguradora.pk)
+    detalle = giros.detalle(admin, aseguradora.pk)
     assert [c["comision"] for c in detalle["cuotas"]] == [D("8333"), D("1667")]
+    assert [c["neto"] for c in detalle["cuotas"]] == [D("91667"), D("18333")]
     assert detalle["totales"]["neto"] == D("110000")
+    # Cobros gira sin ver la comisión (HU-020 RN-2): sólo el neto a girar.
+    para_cobros = giros.detalle(cobrador, aseguradora.pk)
+    assert [c["comision"] for c in para_cobros["cuotas"]] == [None, None]
+    assert para_cobros["totales"]["comision"] is None
+    assert para_cobros["totales"]["neto"] == D("110000")
+    assert saldo_de(aseguradora, cobrador)["comision"] is None
 
     giro = girar(cobrador, aseguradora, todo=True)
 
@@ -280,8 +288,13 @@ def test_hu035_ca4_giro_neto_de_comision(cobrador, aseguradora, mensual):
         D("10000"),
         D("110000"),
     )
-    comprobante = giros.detalle_giro(cobrador, giro.pk)
+    comprobante = giros.detalle_giro(admin, giro.pk)
     assert [c["comision"] for c in comprobante["cuotas"]] == [D("8333"), D("1667")]
+    oculto = giros.detalle_giro(cobrador, giro.pk)
+    assert oculto["total_comision"] is None and oculto["valor"] == D("110000")
+    assert [c["comision"] for c in oculto["cuotas"]] == [None, None]
+    assert giros.listar(cobrador, None)["resultados"][0]["total_comision"] is None
+    assert giros.listar(admin, None)["resultados"][0]["total_comision"] == D("10000")
     assert sum(DetalleGiro.objects.values_list("comision", flat=True)) == D("10000")
 
 

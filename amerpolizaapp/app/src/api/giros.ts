@@ -15,7 +15,8 @@ export type SaldoAseguradora = {
   /** Recibido − girado; negativo = saldo a favor de AMER. */
   saldo: string;
   a_favor: string;
-  comision: string;
+  /** `null` sin `comisiones.ver` (HU-020 RN-2). */
+  comision: string | null;
   neto: string;
   cuotas: number;
   desde: string | null;
@@ -48,14 +49,17 @@ export type CuotaPorGirar = {
   girado: string;
   /** Negativo: saldo a favor de AMER, se descuenta del giro. */
   pendiente: string;
-  comision: string;
+  /** `null` sin `comisiones.ver` (HU-020 RN-2). */
+  comision: string | null;
+  /** Pendiente − comisión: lo que se gira de la cuota. */
+  neto: string;
   a_favor: boolean;
 };
 
 export type DetallePorPagar = {
   aseguradora: AseguradoraGiro;
   cuotas: CuotaPorGirar[];
-  totales: { por_girar: string; a_favor: string; saldo: string; comision: string; neto: string; cuotas: number };
+  totales: { por_girar: string; a_favor: string; saldo: string; comision: string | null; neto: string; cuotas: number };
   puede_girar: boolean;
 };
 
@@ -81,7 +85,8 @@ export type GiroFila = {
   referencia: string;
   gira_neto: boolean;
   total_primas: string;
-  total_comision: string;
+  /** `null` sin `comisiones.ver` (HU-020 RN-2). */
+  total_comision: string | null;
   valor: string;
   estado: 'registrado' | 'anulado';
   estado_texto: string;
@@ -105,7 +110,7 @@ export type CuotaGirada = {
   documento: string;
   recibos: string[];
   valor: string;
-  comision: string;
+  comision: string | null;
 };
 
 export type Giro = GiroFila & {
@@ -163,7 +168,8 @@ export function claseDeGiro(estado: GiroFila['estado']): string {
 /**
  * Totales del giro que se va a registrar (D3, D4, D5): las cuotas elegidas por su valor, más los
  * saldos a favor (siempre se descuentan) y, si la aseguradora gira neto, la comisión proporcional
- * a lo elegido. El servidor recalcula y manda; esto es la vista previa del modal.
+ * a lo elegido (sale del neto de cada cuota, que llega aunque el perfil no vea la comisión). El
+ * servidor recalcula y manda; esto es la vista previa del modal.
  */
 export function previsualizarGiro(
   cuotas: CuotaPorGirar[],
@@ -176,9 +182,10 @@ export function previsualizarGiro(
   let n = 0;
   for (const c of cuotas) {
     const pendiente = Number(c.pendiente);
+    const comisionCuota = giraNeto ? pendiente - Number(c.neto) : 0;
     if (pendiente < 0) {
       aFavor += pendiente;
-      if (giraNeto) comision += Number(c.comision);
+      comision += comisionCuota;
       continue;
     }
     if (!(c.cuota_id in seleccion)) continue;
@@ -186,7 +193,7 @@ export function previsualizarGiro(
     if (!Number.isFinite(valor)) continue;
     n += 1;
     seleccionado += valor;
-    if (giraNeto && pendiente > 0) comision += Math.round((Number(c.comision) * valor) / pendiente);
+    if (pendiente > 0) comision += Math.round((comisionCuota * valor) / pendiente);
   }
   const primas = seleccionado + aFavor;
   return { seleccionado, aFavor, primas, comision, valor: primas - comision, cuotas: n };

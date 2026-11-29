@@ -26,6 +26,9 @@ const RUTAS = [
   '/cobros/recibos', // HU-034
   '/cobros/recibos/1',
   '/cobros/cuadres/1',
+  '/cobros/por-pagar', // HU-035
+  '/cobros/por-pagar/1',
+  '/cobros/giros/1',
   '/configuracion',
   '/configuracion/usuarios',
   '/configuracion/usuarios/nuevo',
