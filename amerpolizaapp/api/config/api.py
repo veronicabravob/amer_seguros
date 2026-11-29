@@ -27,6 +27,7 @@ from ninja.errors import AuthenticationError, HttpError, ValidationError
 
 from apps.catalogos.api import aseguradoras_router, ramos_router
 from apps.clientes.api import router as clientes_router
+from apps.cobros.api import router as cobros_router
 from apps.comisiones.api import comisiones_router
 from apps.comisiones.api import router as vendedores_router
 from apps.core.excepciones import ReglaDeNegocio
@@ -71,6 +72,8 @@ api.add_router("/archivos", archivos_router)
 api.add_router("/siniestros", siniestros_router)
 api.add_router("/vendedores", vendedores_router)
 api.add_router("/comisiones", comisiones_router)
+# HU-033: módulo Cobros de la agencia (Por cobrar; HU-034 a HU-037 agregan sus rutas).
+api.add_router("/cobros", cobros_router)
 
 
 def _error(request, estado: int, codigo: str, mensaje: str, campo=None, detalle=None):

@@ -169,14 +169,78 @@ export type GestionCobro = {
   registrado_en: string;
 };
 
+/** HU-033: quién recibió el pago (`sin_dato` sólo en los pagos anteriores a HU-033). */
+export type RecibidoPor = 'amer' | 'aseguradora' | 'sin_dato';
+
+export type AplicacionPago = { cuota_id: number; numero: number; valor: string };
+
 export type PagoCobro = {
   id: number;
   valor: string;
   fecha: string;
   referencia: string;
+  recibido_por: RecibidoPor;
+  recibido_por_texto: string;
+  medio: string;
+  medio_texto: string;
+  aplicaciones: AplicacionPago[];
   registrado_por: string | null;
   registrado_en: string;
 };
+
+/** HU-033 D4: estado derivado de la cuota. */
+export type EstadoCuota = 'Pagada' | 'Vencida' | 'Parcial' | 'Pendiente';
+
+export type CuotaCartera = {
+  id: number;
+  numero: number;
+  total_cuotas: number;
+  /** "3/12". */
+  etiqueta: string;
+  fecha_vencimiento: string;
+  valor: string;
+  pagado: string;
+  saldo: string;
+  estado: EstadoCuota;
+  dias_mora: number;
+};
+
+export type Periodicidad = 'Unica' | 'Anual' | 'Semestral' | 'Trimestral' | 'Bimestral' | 'Mensual';
+
+/** HU-033 D1, en el orden en que se ofrecen. */
+export const PERIODICIDADES: readonly { valor: Periodicidad; texto: string }[] = [
+  { valor: 'Unica', texto: 'Única (contado)' },
+  { valor: 'Anual', texto: 'Anual' },
+  { valor: 'Semestral', texto: 'Semestral' },
+  { valor: 'Trimestral', texto: 'Trimestral' },
+  { valor: 'Bimestral', texto: 'Bimestral' },
+  { valor: 'Mensual', texto: 'Mensual' },
+];
+
+/** HU-033 D6: quién recibió un pago nuevo. */
+export const RECIBIDO_POR: readonly { valor: Exclude<RecibidoPor, 'sin_dato'>; texto: string }[] = [
+  { valor: 'amer', texto: 'AMER' },
+  { valor: 'aseguradora', texto: 'Aseguradora directo' },
+];
+
+export const MEDIOS_PAGO = [
+  { valor: 'efectivo', texto: 'Efectivo' },
+  { valor: 'transferencia', texto: 'Transferencia' },
+  { valor: 'consignacion', texto: 'Consignación' },
+  { valor: 'tarjeta', texto: 'Tarjeta' },
+  { valor: 'link_aseguradora', texto: 'Link de pago de la aseguradora' },
+  { valor: 'otro', texto: 'Otro' },
+] as const;
+
+/** "Vencida · 10 días" para las vencidas; el estado tal cual para las demás. */
+export function textoDeEstadoCuota(c: Pick<CuotaCartera, 'estado' | 'dias_mora'>): string {
+  if (c.estado !== 'Vencida') return c.estado;
+  return `Vencida · ${c.dias_mora} ${c.dias_mora === 1 ? 'día' : 'días'}`;
+}
+
+export function claseDeEstadoCuota(estado: EstadoCuota): string {
+  return { Pagada: 'st-vigente', Vencida: 'st-vencida', Parcial: 'st-vencer', Pendiente: 'st-off' }[estado];
+}
 
 export type BitacoraCobro = {
   estado: EstadoCobro;
@@ -190,6 +254,13 @@ export type BitacoraCobro = {
   puede_registrar: boolean;
   gestiones: GestionCobro[];
   pagos: PagoCobro[];
+  /** HU-033: cartera. */
+  periodicidad: string | null;
+  periodicidad_valor: Periodicidad | null;
+  puede_cambiar_periodicidad: boolean;
+  cuotas_vencidas: number;
+  saldo_vencido: string;
+  cuotas: CuotaCartera[];
 };
 
 export type EntradaGestion = {
@@ -249,11 +320,31 @@ export function entradasDeBitacora(b: Pick<BitacoraCobro, 'gestiones' | 'pagos'>
     clave: `p${p.id}`,
     titulo: `Pago de ${pesos(p.valor)}`,
     etiqueta: null,
-    detalle: [`Fecha del pago: ${fechaIso(p.fecha)}`, p.referencia ? `Ref. ${p.referencia}` : ''].filter(Boolean).join(' · '),
+    detalle: [
+      `Fecha del pago: ${fechaIso(p.fecha)}`,
+      recibidoDe(p),
+      p.referencia ? `Ref. ${p.referencia}` : '',
+      cuotasDe(p),
+    ]
+      .filter(Boolean)
+      .join(' · '),
     autor: p.registrado_por,
     fecha: p.registrado_en,
   }));
   return [...gestiones, ...pagos].sort((a, b2) => b2.fecha.localeCompare(a.fecha));
+}
+
+/** HU-033: "Recibió AMER · Transferencia" (sin medio en los pagos anteriores). */
+export function recibidoDe(p: Pick<PagoCobro, 'recibido_por_texto' | 'medio_texto'>): string {
+  return [`Recibió ${p.recibido_por_texto}`, p.medio_texto].filter(Boolean).join(' · ');
+}
+
+/** HU-033: "Cuotas 1 y 2" / "Cuota 3" a las que se aplicó el pago. */
+export function cuotasDe(p: Pick<PagoCobro, 'aplicaciones'>): string {
+  const numeros = [...p.aplicaciones].sort((a, b) => a.numero - b.numero).map((a) => String(a.numero));
+  if (numeros.length === 0) return '';
+  if (numeros.length === 1) return `Cuota ${numeros[0]}`;
+  return `Cuotas ${numeros.slice(0, -1).join(', ')} y ${numeros[numeros.length - 1]}`;
 }
 
 export function obtenerBitacoraCobro(polizaId: number, signal?: AbortSignal): Promise<BitacoraCobro> {
@@ -264,11 +355,23 @@ export function registrarGestion(polizaId: number, entrada: EntradaGestion): Pro
   return pedir<GestionCobro>(`/polizas/${polizaId}/cobros`, { metodo: 'POST', cuerpo: entrada });
 }
 
-export function registrarPago(
-  polizaId: number,
-  entrada: { valor: string | null; fecha: string; referencia: string },
-): Promise<PagoCobro> {
+export type EntradaPago = {
+  valor: string | null;
+  fecha: string;
+  referencia: string;
+  recibido_por: Exclude<RecibidoPor, 'sin_dato'>;
+  medio: string;
+  /** Cuota a la que se abona primero; `null` = las más antiguas. */
+  cuota_id: number | null;
+};
+
+export function registrarPago(polizaId: number, entrada: EntradaPago): Promise<PagoCobro> {
   return pedir<PagoCobro>(`/polizas/${polizaId}/pagos`, { metodo: 'POST', cuerpo: entrada });
+}
+
+/** HU-033: `PUT /api/polizas/{id}/periodicidad`; devuelve la cartera actualizada. */
+export function cambiarPeriodicidad(polizaId: number, periodicidad: Periodicidad): Promise<BitacoraCobro> {
+  return pedir<BitacoraCobro>(`/polizas/${polizaId}/periodicidad`, { metodo: 'PUT', cuerpo: { periodicidad } });
 }
 
 // --- HU-030: siniestros e historial ---------------------------------------------------------

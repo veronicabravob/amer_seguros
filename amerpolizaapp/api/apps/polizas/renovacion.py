@@ -7,7 +7,6 @@
   porcentajes **vigentes** del ramo y la aseguradora (CA-5).
 """
 
-import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -18,8 +17,9 @@ from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
 
-from . import emision, services
+from . import cuotas, emision, services
 from .models import Poliza
+from .vigencia import meses_de_vigencia, sumar_meses
 
 DIAS_VENCIDA_RENOVABLE = 30  # RN-3
 
@@ -55,22 +55,7 @@ def disponibilidad(poliza: Poliza, hoy: date | None = None) -> Disponibilidad:
 
 
 # --- vigencia propuesta (RN-1) --------------------------------------------------------------
-
-
-def sumar_meses(dia: date, meses: int) -> date:
-    """`dia` + `meses`; si el día no existe en el mes de llegada, el último.
-
-    29-feb-2024 + 12 meses → 28-feb-2025.
-    """
-    total = dia.month - 1 + meses
-    anio, mes = dia.year + total // 12, total % 12 + 1
-    return date(anio, mes, min(dia.day, calendar.monthrange(anio, mes)[1]))
-
-
-def meses_de_vigencia(inicio: date, fin: date) -> int:
-    """Meses calendario entre inicio y fin (al menos 1): 12 en una póliza anual."""
-    meses = (fin.year - inicio.year) * 12 + fin.month - inicio.month
-    return max(1, meses)
+# `sumar_meses` y `meses_de_vigencia` viven en `vigencia` (también los usa HU-033).
 
 
 def vigencia_siguiente(poliza: Poliza) -> tuple[date, date]:
@@ -117,6 +102,8 @@ def propuesta(usuario, poliza_id: int, request=None) -> dict:
             "valor_asegurado": poliza.valor_asegurado,
             # El vendedor sólo se hereda si sigue activo (HU-017 RN-2).
             "vendedor_id": vendedor.pk if vendedor else None,
+            # HU-033 D1: la renovación hereda la periodicidad.
+            "periodicidad": poliza.periodicidad or cuotas.periodicidad_inicial(poliza)[0],
         },
     }
 

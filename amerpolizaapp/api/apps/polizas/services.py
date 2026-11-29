@@ -24,7 +24,7 @@ from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
 from apps.usuarios.permisos import puede
 
-from . import documentos, liquidacion, vigencia
+from . import cuotas, documentos, liquidacion, vigencia
 from .models import Poliza
 
 TAM_PAGINA = 25  # RN-4
@@ -266,8 +266,10 @@ def registrar_alta(usuario, poliza: Poliza) -> Poliza:
 
     Si la póliza queda en vigor, su tomador pasa de Prospecto a Cliente
     (`marcar_cliente_por_poliza_vigente`). La emisión de HU-014 y la semilla pasan por aquí.
+    HU-033 D5: aquí nace su plan de cuotas (emisión, renovación, multipart de HU-032, semilla).
     """
     guardar(poliza, usuario)
+    cuotas.sincronizar(poliza, usuario)
     registrar_evento(
         usuario,
         Bitacora.Accion.CREAR,
@@ -352,6 +354,7 @@ def detalle(usuario, poliza_id: int) -> dict:
         "fecha_expedicion": poliza.fecha_expedicion,
         "renovable": poliza.renovable,
         "forma_pago": poliza.forma_pago,
+        "periodicidad": poliza.get_periodicidad_display() if poliza.periodicidad else None,
         "asesor_id": poliza.asesor_id,
         "vendedor_id": poliza.vendedor_id,
         "vendedor": poliza.vendedor.nombre if poliza.vendedor_id else None,

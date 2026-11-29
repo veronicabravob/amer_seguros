@@ -29,7 +29,7 @@ function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
     { key: 'tomador', label: 'Tomador y asegurado' },
     { key: 'anexos', label: 'Anexos', count: String(d.contadores.anexos) },
     { key: 'archivos', label: 'Archivos', count: String(d.contadores.archivos) },
-    { key: 'cobros', label: 'Bitácora de cobro' },
+    { key: 'cobros', label: 'Cartera y cobro' },
     { key: 'bitacora', label: 'Historial' },
     { key: 'siniestros', label: 'Siniestros', count: String(d.contadores.siniestros) },
     { key: 'actividad', label: 'Actividad' },
@@ -233,6 +233,7 @@ export default function PolizaDetailPage() {
               <InfoItem campo="fin" label="Fecha fin" value={fechaDeDia(d.fecha_fin)} />
               <InfoItem campo="renovable" label="Es renovable" value={d.renovable ? 'Sí' : 'No'} />
               <InfoItem campo="forma-pago" label="Forma de pago" value={d.forma_pago} />
+              <InfoItem campo="periodicidad" label="Periodicidad del pago" value={d.periodicidad ?? '—'} />
               <InfoItem campo="asesor" label="Asesor" value={d.asesor ?? 'Sin asignar'} />
               {/* HU-016 RN-2: cadena de renovaciones. */}
               {d.poliza_origen !== null && (

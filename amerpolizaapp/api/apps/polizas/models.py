@@ -91,6 +91,16 @@ class Poliza(ModeloAuditable):
         FINANCIADO = "Financiado", "Financiado"
         FRACCIONADO = "Fraccionado", "Fraccionado"
 
+    class Periodicidad(models.TextChoices):
+        """HU-033 D1: cada cuánto se paga. Única = un solo pago sin importar la vigencia."""
+
+        UNICA = "Unica", "Única (contado)"
+        ANUAL = "Anual", "Anual"
+        SEMESTRAL = "Semestral", "Semestral"
+        TRIMESTRAL = "Trimestral", "Trimestral"
+        BIMESTRAL = "Bimestral", "Bimestral"
+        MENSUAL = "Mensual", "Mensual"
+
     class Relacion(models.TextChoices):
         """Relación entre el tomador y el asegurado (HU-013 CA-3)."""
 
@@ -179,6 +189,11 @@ class Poliza(ModeloAuditable):
     )
     forma_pago = models.CharField(
         "forma de pago", max_length=12, choices=FormaPago.choices, default=FormaPago.CONTADO
+    )
+    # HU-033 D1: vacío sólo en pólizas anteriores hasta que se materializan sus cuotas
+    # (`cuotas.asegurar` o `manage.py generar_cuotas`); toda póliza nueva nace con un valor.
+    periodicidad = models.CharField(
+        "periodicidad del pago", max_length=12, choices=Periodicidad.choices, blank=True
     )
 
     # --- campos por tipo (HU-014 CA-3) ------------------------------------------------------
@@ -506,7 +521,24 @@ class GestionCobro(RegistroInmutable):
 
 
 class PagoCobro(RegistroInmutable):
-    """Pago registrado por Cobros (HU-029 CA-3). Disminuye el saldo pendiente (D4)."""
+    """Pago registrado por Cobros (HU-029 CA-3). Disminuye el saldo pendiente (D4).
+
+    HU-033 D6: quién lo recibió (AMER o la aseguradora directamente) y el medio; se reparte entre
+    las cuotas con `AplicacionPago`. Los pagos anteriores a HU-033 quedan con `sin_dato`.
+    """
+
+    class RecibidoPor(models.TextChoices):
+        AMER = "amer", "AMER"
+        ASEGURADORA = "aseguradora", "Aseguradora directo"
+        SIN_DATO = "sin_dato", "Sin dato"
+
+    class Medio(models.TextChoices):
+        EFECTIVO = "efectivo", "Efectivo"
+        TRANSFERENCIA = "transferencia", "Transferencia"
+        CONSIGNACION = "consignacion", "Consignación"
+        TARJETA = "tarjeta", "Tarjeta"
+        LINK_ASEGURADORA = "link_aseguradora", "Link de pago de la aseguradora"
+        OTRO = "otro", "Otro"
 
     poliza = models.ForeignKey(
         Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="pagos_cobro"
@@ -521,6 +553,10 @@ class PagoCobro(RegistroInmutable):
     )
     fecha = models.DateField("fecha del pago")
     referencia = models.CharField("referencia", max_length=120, blank=True)
+    recibido_por = models.CharField(
+        "recibido por", max_length=12, choices=RecibidoPor.choices, default=RecibidoPor.AMER
+    )
+    medio = models.CharField("medio de pago", max_length=20, choices=Medio.choices, blank=True)
 
     class Meta:
         verbose_name = "pago"
@@ -529,6 +565,70 @@ class PagoCobro(RegistroInmutable):
 
     def __str__(self):
         return f"Pago de {self.valor} ({self.poliza})"
+
+
+class Cuota(ModeloAuditable):
+    """Cuota del plan de pagos de la póliza (HU-033 D4).
+
+    `valor_pagado` es la suma de sus `AplicacionPago` (desnormalizada para filtrar y sumar en el
+    listado Por cobrar); sólo la escribe `apps.polizas.cuotas`. El estado (Pendiente, Parcial,
+    Vencida, Pagada) no se guarda: depende de hoy (`cuotas.estado_de_cuota`).
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="cuotas"
+    )
+    numero = models.PositiveSmallIntegerField("número de cuota")
+    fecha_vencimiento = models.DateField("fecha de vencimiento", db_index=True)
+    valor = _dinero("valor")
+    valor_pagado = _dinero("valor pagado")
+
+    class Meta:
+        verbose_name = "cuota"
+        verbose_name_plural = "cuotas"
+        ordering = ["poliza", "numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["poliza", "numero"], name="polizas_cuota_consecutiva")
+        ]
+
+    def __str__(self):
+        return f"Cuota {self.numero} de {self.poliza}"
+
+    @property
+    def saldo(self) -> Decimal:
+        return max(Decimal("0"), self.valor - self.valor_pagado)
+
+
+class AplicacionPago(models.Model):
+    """Parte de un pago aplicada a una cuota (HU-033 D6).
+
+    `RESTRICT` sobre la cuota: una cuota con abonos no se borra (la regeneración la conserva),
+    salvo cuando cae con su póliza (el pago también cae en cascada).
+    """
+
+    pago = models.ForeignKey(
+        PagoCobro, verbose_name="pago", on_delete=models.CASCADE, related_name="aplicaciones"
+    )
+    cuota = models.ForeignKey(
+        Cuota, verbose_name="cuota", on_delete=models.RESTRICT, related_name="aplicaciones"
+    )
+    valor = models.DecimalField(
+        "valor aplicado",
+        max_digits=14,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"), "El valor aplicado debe ser positivo")],
+    )
+
+    class Meta:
+        verbose_name = "aplicación de pago"
+        verbose_name_plural = "aplicaciones de pago"
+        ordering = ["pago", "cuota__numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["pago", "cuota"], name="polizas_aplicacion_unica")
+        ]
+
+    def __str__(self):
+        return f"{self.valor} del pago {self.pago_id} a la cuota {self.cuota_id}"
 
 
 class Siniestro(ModeloAuditable):

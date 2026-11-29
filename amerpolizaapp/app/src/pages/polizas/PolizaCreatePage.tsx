@@ -33,7 +33,7 @@ import {
   type FormularioPoliza,
   type TipoPoliza,
 } from '../../api/emision';
-import { validarArchivo } from '../../api/expediente';
+import { PERIODICIDADES, validarArchivo, type Periodicidad } from '../../api/expediente';
 import { fechaDeDia, liquidarPoliza, porcentaje, type LiquidacionCalculada } from '../../api/polizas';
 import { listarRamos } from '../../api/ramos';
 import { useConsulta } from '../../api/useConsulta';
@@ -756,6 +756,21 @@ export default function PolizaCreatePage() {
                         onChange={(e) => cambiar('prima_neta', soloDigitos(e.target.value))}
                         data-testid="campo-prima_neta"
                       />
+                    </Campo>
+                    {/* HU-033 D1: de ella salen las cuotas de la cartera. */}
+                    <Campo id="periodicidad" label="Periodicidad del pago" requerido error={errores.periodicidad}>
+                      <select
+                        id="periodicidad"
+                        className="sel"
+                        style={{ height: 42 }}
+                        value={form.periodicidad}
+                        onChange={(e) => cambiar('periodicidad', e.target.value as Periodicidad)}
+                        data-testid="campo-periodicidad"
+                      >
+                        {PERIODICIDADES.map((p) => (
+                          <option key={p.valor} value={p.valor}>{p.texto}</option>
+                        ))}
+                      </select>
                     </Campo>
                     <Campo id="valor_asegurado" label="Valor asegurado" error={errores.valor_asegurado}>
                       <input

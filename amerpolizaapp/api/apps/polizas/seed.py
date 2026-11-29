@@ -22,6 +22,7 @@ from apps.comisiones.models import Vendedor
 from apps.comisiones.services import congelar
 from apps.usuarios.models import Usuario
 
+from .cuotas import PERIODICIDAD_POR_FORMA
 from .liquidacion import liquidar_para
 from .models import Poliza
 
@@ -102,6 +103,7 @@ POLIZAS = [
         "fin": 360,
         "asesor": LAURA,
         "forma_pago": F.FRACCIONADO,
+        "periodicidad": Poliza.Periodicidad.TRIMESTRAL,  # HU-033
         "beneficiario": FIDUCIARIA,
         "valor_asegurado": 896_000_000,
     },
@@ -235,6 +237,9 @@ def _valores(datos: dict, hoy) -> dict | None:
         # HU-017: el vendedor enlazado a la cuenta del asesor (semilla de comisiones).
         "vendedor": Vendedor.objects.filter(usuario=asesor).first(),
         "forma_pago": datos.get("forma_pago", F.CONTADO),
+        # HU-033 D1: la de la entrada o la que corresponde a la forma de pago.
+        "periodicidad": datos.get("periodicidad")
+        or PERIODICIDAD_POR_FORMA[datos.get("forma_pago", F.CONTADO)],
         "riesgo": datos["riesgo"],
         "fecha_inicio": inicio,
         "fecha_fin": hoy + timedelta(days=datos["fin"]),
@@ -251,6 +256,7 @@ def _valores(datos: dict, hoy) -> dict | None:
 
 def sembrar(stdout) -> None:
     """Crea las pólizas que falten y repone las existentes (fechas incluidas). Idempotente."""
+    from .cuotas import sincronizar
     from .services import registrar_alta
 
     hoy = timezone.localdate()
@@ -272,6 +278,8 @@ def sembrar(stdout) -> None:
         for campo, valor in valores.items():
             setattr(poliza, campo, valor)
         congelar(poliza).save()
+        # HU-033 D5: las fechas se mueven con hoy; las cuotas sin abonos siguen a la póliza.
+        sincronizar(poliza)
         actualizadas += 1
     stdout.write(f"polizas: creadas {creadas} · actualizadas {actualizadas} · omitidas {omitidas}")
 
@@ -290,5 +298,6 @@ def limpiar(stdout) -> None:
             aseguradora__nit=datos["aseguradora"], numero_normalizado=datos["numero"].lower()
         )
         Notificacion.objects.filter(poliza__in=demo).delete()
-        borradas += demo.delete()[0]
+        # Sólo las pólizas: sus cuotas (HU-033) y demás caen en cascada sin contarse aquí.
+        borradas += demo.delete()[1].get(Poliza._meta.label, 0)
     stdout.write(f"polizas: registros borrados {borradas}")

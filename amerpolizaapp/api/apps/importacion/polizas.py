@@ -2,8 +2,12 @@
 
 Llave natural: (aseguradora, número normalizado). La liquidación se copia **tal cual** del origen
 y queda congelada (HU-015 RN-3): no se recalcula con `liquidacion`. Lo que la póliza del origen
-trae y la aplicación no tiene (quién la creó, observaciones, estado de cartera, periodicidad…)
-queda en su `RegistroImportado`.
+trae y la aplicación no tiene (quién la creó, observaciones, estado de cartera…) queda en su
+`RegistroImportado`.
+
+HU-033 D9: la periodicidad del origen pasa a la póliza y se generan sus cuotas
+(`cuotas.sincronizar`). El estado de cartera del origen **nunca** crea pagos: "Pendiente por
+pagar" y "Sin pagos Asignados" dejan todas las cuotas pendientes.
 
 El sistema anterior repite números de póliza dentro de una misma aseguradora (otra vigencia u
 otro ramo con el mismo número). La aplicación exige número único por aseguradora (HU-014 RN-1):
@@ -16,6 +20,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from apps.core.busqueda import normalizar
+from apps.polizas import cuotas
 from apps.polizas.models import DIAS_EXPEDICION_ANTES_DEL_INICIO, Poliza, numero_para_buscar
 
 from . import clientes as cli
@@ -66,13 +71,17 @@ C_BENEFICIARIO_DOC = ("cedula del beneficiario",)
 C_ONEROSO = ("beneficiario oneroso",)
 C_BANCO = ("banco",)
 C_TIPO = ("tipo poliza", "tipo de poliza")
+C_PERIODICIDAD = (cuotas.COLUMNA_PERIODICIDAD,)  # HU-033
+C_ESTADO_CARTERA = (cuotas.COLUMNA_ESTADO_CARTERA,)  # HU-033: se queda en la procedencia
+# Estados de cartera del origen que se entienden sin pagos (HU-033 D9).
+CARTERA_SIN_PAGOS = {"", "pendiente por pagar", "sin pagos asignados"}
 USADAS = {
     c
     for g in (
         C_ID, C_NUMERO, C_RIESGO, C_VALOR_ASEGURADO, C_ASEGURADORA, C_PRINCIPAL, C_SUBRAMO,
         C_NUEVA, C_PRIMA, C_PCT_IVA, C_GASTOS, C_IVA, C_TOTAL, C_PCT_COMISION, C_COMISION,
         C_FORMA_PAGO, C_VENDEDOR, C_EXPEDICION, C_INICIO, C_FIN, C_CREACION, C_ESTADO, C_SEDE,
-        C_ONEROSO, C_TIPO,
+        C_ONEROSO, C_TIPO, C_PERIODICIDAD,
     )
     for c in g
 } | cli.COLUMNAS_PARTES_POLIZA  # fmt: skip
@@ -308,6 +317,9 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
             )
         )
 
+    periodicidad = _periodicidad(fila, forma, avisos)
+    _estado_cartera(fila, avisos)
+
     renovacion = normalizar(v.texto(fila.get(*C_NUEVA))) in {"renovada", "renovacion"}
 
     valores = {
@@ -321,6 +333,7 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
         "estado": estado,
         "es_renovacion": renovacion,
         "forma_pago": forma,
+        "periodicidad": periodicidad,
         "beneficiario_en_remision": False,
         **valores_economicos(fila, avisos),
     }
@@ -337,6 +350,38 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
     valores["valor_asegurado"] = valor_asegurado
     valores.update(_beneficiario(fila, avisos))
     return Mapeo(valores, avisos)
+
+
+def _periodicidad(fila: Fila, forma: str, avisos: list) -> str:
+    """HU-033 D9: la del origen; vacía o desconocida, la que corresponde a la forma de pago."""
+    texto = v.texto(fila.get(*C_PERIODICIDAD))
+    periodicidad = cuotas.periodicidad_de_texto(texto)
+    if periodicidad is not None:
+        return periodicidad
+    por_forma = cuotas.PERIODICIDAD_POR_FORMA.get(forma, Poliza.Periodicidad.UNICA)
+    etiqueta = Poliza.Periodicidad(por_forma).label
+    if texto:
+        motivo = f"Periodicidad desconocida: se usa la de la forma de pago ({etiqueta})"
+        avisos.append(Aviso(fila.columna(*C_PERIODICIDAD), texto, motivo))
+    else:
+        motivo = f"Sin periodicidad: se usa la de la forma de pago ({etiqueta})"
+        avisos.append(Aviso(fila.columna(*C_PERIODICIDAD), "", motivo, INFO))
+    return por_forma
+
+
+def _estado_cartera(fila: Fila, avisos: list) -> None:
+    """HU-033 D9: el estado de cartera no crea pagos; uno desconocido se reporta."""
+    texto = v.texto(fila.get(*C_ESTADO_CARTERA))
+    if normalizar(texto) not in CARTERA_SIN_PAGOS:
+        avisos.append(
+            Aviso(
+                fila.columna(*C_ESTADO_CARTERA),
+                texto,
+                "El estado de cartera no se traduce a pagos: las cuotas quedan pendientes; "
+                "registra los pagos en la cartera de la póliza",
+                INFO,
+            )
+        )
 
 
 def _beneficiario(fila: Fila, avisos: list) -> dict:
@@ -554,6 +599,10 @@ def _importar_una(ctx: Contexto, p: Pendiente, numero: str, vistos: set) -> Poli
     except v.ValorInvalido:
         creado = None
     fijar_creado_en(poliza, creado)
+    # HU-033 D9: el plan de cuotas (idempotente: si nada cambió no se escribe).
+    cambio = cuotas.sincronizar(poliza, ctx.usuario)
+    if cambio.creadas:
+        ctx.resumen_extra["polizas"]["con cuotas generadas o regeneradas"] += 1
     extra = {
         k: val
         for k, val in fila.no_vacias(USADAS).items()

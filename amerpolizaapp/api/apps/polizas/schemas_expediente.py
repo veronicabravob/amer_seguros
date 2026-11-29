@@ -1,6 +1,7 @@
 """Esquemas del expediente de la póliza (E9): anexos, archivos, cobros, siniestros e historial."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from ninja import Field, Schema
@@ -138,6 +139,27 @@ class PagoIn(Schema):
     valor: Dinero | None = None
     fecha: date | None = Field(None, description="Por defecto, hoy; no puede ser futura")
     referencia: str = Field("", max_length=120)
+    recibido_por: str = Field(
+        "amer", description="HU-033: `amer` (AMER) o `aseguradora` (la aseguradora directo)"
+    )
+    medio: str = Field(
+        "otro",
+        description="HU-033: efectivo, transferencia, consignacion, tarjeta, "
+        "link_aseguradora u otro",
+    )
+    cuota_id: int | None = Field(
+        None, description="HU-033: cuota a la que se abona primero; el resto, a las más antiguas"
+    )
+
+
+class AplicacionOut(Schema):
+    cuota_id: int
+    numero: int
+    valor: Dinero
+
+    @staticmethod
+    def resolve_numero(obj) -> int:
+        return obj.cuota.numero
 
 
 class PagoOut(Schema):
@@ -145,8 +167,27 @@ class PagoOut(Schema):
     valor: Dinero
     fecha: date
     referencia: str
+    recibido_por: str
+    recibido_por_texto: str
+    medio: str
+    medio_texto: str
+    aplicaciones: list[AplicacionOut] = Field(
+        default_factory=list, description="HU-033: a qué cuotas se aplicó"
+    )
     registrado_por: str | None
     registrado_en: datetime
+
+    @staticmethod
+    def resolve_recibido_por_texto(obj) -> str:
+        return obj.get_recibido_por_display()
+
+    @staticmethod
+    def resolve_medio_texto(obj) -> str:
+        return obj.get_medio_display() if obj.medio else ""
+
+    @staticmethod
+    def resolve_aplicaciones(obj) -> list:
+        return sorted(obj.aplicaciones.all(), key=lambda a: a.cuota.numero)
 
     @staticmethod
     def resolve_registrado_por(obj) -> str | None:
@@ -155,6 +196,21 @@ class PagoOut(Schema):
     @staticmethod
     def resolve_registrado_en(obj) -> datetime:
         return obj.creado_en
+
+
+class CuotaOut(Schema):
+    """Una cuota de la cartera (HU-033 D4)."""
+
+    id: int
+    numero: int
+    total_cuotas: int
+    etiqueta: str = Field(..., description='"3/12"')
+    fecha_vencimiento: date
+    valor: Dinero
+    pagado: Dinero
+    saldo: Dinero
+    estado: str = Field(..., description="Pagada, Vencida, Parcial o Pendiente (derivado)")
+    dias_mora: int
 
 
 class BitacoraCobroOut(Schema):
@@ -168,6 +224,19 @@ class BitacoraCobroOut(Schema):
     puede_registrar: bool
     gestiones: list[GestionOut]
     pagos: list[PagoOut]
+    # HU-033: cartera.
+    periodicidad: str | None = Field(None, description="Texto de la periodicidad")
+    periodicidad_valor: str | None = Field(None, description="Valor: Unica, Anual, … Mensual")
+    puede_cambiar_periodicidad: bool = False
+    cuotas_vencidas: int = 0
+    saldo_vencido: Dinero = Decimal("0")
+    cuotas: list[CuotaOut] = Field(default_factory=list)
+
+
+class PeriodicidadIn(Schema):
+    periodicidad: str | None = Field(
+        None, description="Unica, Anual, Semestral, Trimestral, Bimestral o Mensual"
+    )
 
 
 # --- HU-030: siniestros e historial ---------------------------------------------------------

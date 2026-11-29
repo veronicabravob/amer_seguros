@@ -47,8 +47,9 @@ def _solo(*roles: str) -> dict[str, Alcance]:
     return dict.fromkeys(roles, T)
 
 
-# Orden del menú: Principal (Inicio, Clientes), Operación (Pólizas), Sistema (Configuración).
-SECCIONES = ("dashboard", "clientes", "polizas", "configuracion")
+# Orden del menú: Principal (Inicio, Clientes), Operación (Pólizas, Cobros), Sistema
+# (Configuración). HU-033: la sección Cobros sale de `cobros.ver`.
+SECCIONES = ("dashboard", "clientes", "polizas", "cobros", "configuracion")
 
 # Matriz definitiva (design.md D1). El orden es el de `acciones` en `/me`.
 MATRIZ: dict[str, dict[str, Alcance]] = {

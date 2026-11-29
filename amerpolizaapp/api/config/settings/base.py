@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "apps.notificaciones",
     "apps.comisiones",
     "apps.importacion",
+    "apps.cobros",
 ]
 
 MIDDLEWARE = [
@@ -149,6 +150,12 @@ DEFAULT_FROM_EMAIL = "AMER Seguros <no-responder@amerseguros.example>"
 NOTIFICACIONES_VENTANAS_DIAS = (30, 7)
 # CA-4: reintentos tras el primer fallo (4 intentos en total).
 NOTIFICACIONES_MAX_REINTENTOS = 3
+# HU-033: días antes del vencimiento de una cuota en que sale el aviso "cobro por vencer".
+# Vacío por omisión (sin avisos de cobro) hasta que AMER apruebe el texto y la ventana; se
+# activa con la variable `NOTIFICACIONES_VENTANAS_COBRO_DIAS` (p. ej. `5` o `7,2`).
+NOTIFICACIONES_VENTANAS_COBRO_DIAS = tuple(
+    int(d) for d in os.environ.get("NOTIFICACIONES_VENTANAS_COBRO_DIAS", "").split(",") if d.strip()
+)
 
 # --- Liquidación (HU-015 D7) ---------------------------------------------------
 # ¿La agencia es responsable de IVA? Si lo es, la aseguradora le practica ReteIVA sobre el IVA de

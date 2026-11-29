@@ -14,10 +14,11 @@ Variables de entorno:
   (587), `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS` (1),
   `DJANGO_EMAIL_USE_SSL` (0), `DJANGO_EMAIL_TIMEOUT` (segundos, 20) y
   `DJANGO_DEFAULT_FROM_EMAIL` (remitente). Las credenciales nunca van al repositorio.
-- Avisos: `NOTIFICACIONES_VENTANAS_DIAS` (días separados por coma, por omisión `30,7`) y
-  `NOTIFICACIONES_MAX_REINTENTOS` (por omisión 3). El proceso diario es
-  `python manage.py enviar_avisos`, programado con cron o el Programador de tareas (ver el
-  comando en `apps/notificaciones/management/commands/enviar_avisos.py`).
+- Avisos: `NOTIFICACIONES_VENTANAS_DIAS` (días separados por coma, por omisión `30,7`),
+  `NOTIFICACIONES_VENTANAS_COBRO_DIAS` (HU-033, días antes del vencimiento de una cuota; vacío
+  por omisión = sin avisos de cobro) y `NOTIFICACIONES_MAX_REINTENTOS` (por omisión 3). El
+  proceso diario es `python manage.py enviar_avisos`, programado con cron o el Programador de
+  tareas (ver el comando en `apps/notificaciones/management/commands/enviar_avisos.py`).
 """
 
 import os

@@ -1,12 +1,16 @@
-"""Bitácora de cobro de la póliza (HU-029, design D1–D9).
+"""Bitácora de cobro y cartera de la póliza (HU-029 design D1–D9, HU-033 D5–D8).
 
-- `estado_de_cobro(poliza)`: saldo pendiente (total a pagar − pagos, RN-3 y D4) y estado de cobro
-  derivado (Pagada, Pago comprometido, En mora, Pendiente; D3).
-- `bitacora(usuario, poliza_id)`: estado, gestiones y pagos, del más reciente al más antiguo (CA-1).
+- `estado_de_cobro(poliza)`: saldo pendiente (suma de los saldos de las cuotas; sin cuotas, total a
+  pagar − pagos; RN-3 y D4) y estado de cobro derivado (Pagada, Pago comprometido, En mora,
+  Pendiente; D3). HU-033 D7: una cuota vencida también deja la póliza En mora.
+- `bitacora(usuario, poliza_id)`: estado, cuotas, gestiones y pagos (CA-1 y la cartera de HU-033).
 - `registrar_gestion(...)`: canal (RN-1), resultado, observación y próximo contacto (CA-1, CA-2).
-- `registrar_pago(...)`: valor ≤ saldo (RN-3) y evento en la actividad (CA-3).
+- `registrar_pago(...)`: valor ≤ saldo (RN-3), quién lo recibió y el medio (HU-033 D6), aplicado a
+  las cuotas, y evento en la actividad (CA-3).
+- `cambiar_periodicidad(...)`: HU-033 D5, regenera sólo las cuotas sin abonos.
 - `con_cobro_pendiente(polizas, dia)`: las pólizas cuyo próximo contacto ya llegó y aún deben
-  (CA-5). Es lo que conecta `apps.tablero.services.cobros_pendientes` (HU-022).
+  (CA-5) y, con `incluir_vencidas`, las que tienen cuotas vencidas (HU-033 D7). Es lo que conecta
+  `apps.tablero.services.cobros_pendientes` (HU-022).
 
 Gestiones y pagos no se editan ni se borran (RN-2): se corrigen con un registro nuevo.
 """
@@ -17,16 +21,29 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import DecimalField, F, OuterRef, QuerySet, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import (
+    Count,
+    DecimalField,
+    F,
+    IntegerField,
+    Min,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+)
+from django.db.models.functions import Coalesce, Least
 
+from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
 from apps.usuarios.permisos import puede
 
-from . import services
-from .models import GestionCobro, PagoCobro, Poliza
+from . import cuotas, services
+from .models import Cuota, GestionCobro, PagoCobro, Poliza
 
 CERO = Decimal("0")
 CENTAVO = Decimal("0.01")
@@ -44,6 +61,15 @@ MENSAJE_VALOR = "El valor del pago debe ser mayor que cero"
 MENSAJE_EXCEDE = "El pago no puede exceder el saldo pendiente ({saldo})"
 MENSAJE_FECHA_FUTURA = "La fecha del pago no puede ser posterior a hoy"
 MENSAJE_SIN_SALDO = "La póliza no tiene saldo pendiente"
+MENSAJE_RECIBIDO = "Indica quién recibió el pago: AMER o la aseguradora"
+MENSAJE_MEDIO = "Elige un medio de pago válido"
+MENSAJE_CUOTA = "La cuota no es de esta póliza o ya está pagada"
+MENSAJE_PERIODICIDAD = "Elige una periodicidad válida"
+MENSAJE_CANCELADA = "La póliza está cancelada: su plan de cuotas no cambia"
+
+# HU-033 D6: quién recibió un pago nuevo (`sin_dato` sólo lo deja la migración).
+RECIBIDO_VALIDO = (PagoCobro.RecibidoPor.AMER.value, PagoCobro.RecibidoPor.ASEGURADORA.value)
+DINERO = DecimalField(max_digits=14, decimal_places=2)
 
 
 def _pesos(valor: Decimal) -> str:
@@ -59,6 +85,10 @@ class EstadoCobro:
     fecha_compromiso: date | None
     proximo_contacto: date | None
     pendiente: bool
+    # HU-033 D7.
+    periodicidad: str | None = None
+    cuotas_vencidas: int = 0
+    saldo_vencido: Decimal = CERO
 
 
 def _ultima_gestion(poliza: Poliza) -> GestionCobro | None:
@@ -69,7 +99,16 @@ def estado_de_cobro(poliza: Poliza, hoy: date | None = None) -> EstadoCobro:
     """D3 y D4: estado y saldo derivados; nunca se guardan ni se capturan a mano."""
     hoy = hoy or services.hoy()
     pagado = (poliza.pagos_cobro.aggregate(t=Sum("valor"))["t"] or CERO).quantize(CENTAVO)
-    saldo = max(CERO, poliza.total_pagar - pagado)
+    plan = list(Cuota.objects.filter(poliza=poliza))
+    if plan:
+        saldo = sum((c.saldo for c in plan), CERO)
+    else:
+        saldo = max(CERO, poliza.total_pagar - pagado)
+    vencidas = (
+        [c for c in plan if c.saldo > CERO and c.fecha_vencimiento < hoy]
+        if cuotas.se_cobra(poliza)
+        else []
+    )
     ultima = _ultima_gestion(poliza)
     compromiso = (
         ultima.fecha_compromiso
@@ -81,7 +120,7 @@ def estado_de_cobro(poliza: Poliza, hoy: date | None = None) -> EstadoCobro:
         estado = ESTADO_PAGADA
     elif compromiso is not None and compromiso >= hoy:
         estado = ESTADO_COMPROMETIDO
-    elif compromiso is not None:
+    elif compromiso is not None or vencidas:
         estado = ESTADO_MORA
     else:
         estado = ESTADO_PENDIENTE
@@ -93,18 +132,25 @@ def estado_de_cobro(poliza: Poliza, hoy: date | None = None) -> EstadoCobro:
         fecha_compromiso=compromiso,
         proximo_contacto=proximo,
         pendiente=saldo > CERO and proximo is not None and proximo <= hoy,
+        periodicidad=poliza.get_periodicidad_display() if poliza.periodicidad else None,
+        cuotas_vencidas=len(vencidas),
+        saldo_vencido=sum((c.saldo for c in vencidas), CERO),
     )
 
 
 # --- CA-5: cobros pendientes para la bandeja ------------------------------------------------
 
 
-def con_cobro_pendiente(polizas: QuerySet, dia: date | None = None) -> QuerySet:
-    """Pólizas de `polizas` con saldo cuyo próximo contacto (de la última gestión) es hoy o antes.
+def con_cobro_pendiente(
+    polizas: QuerySet, dia: date | None = None, incluir_vencidas: bool = True
+) -> QuerySet:
+    """Pólizas de `polizas` con saldo cuyo próximo contacto (de la última gestión) es hoy o antes
+    y, con `incluir_vencidas` (HU-033 D7), las no canceladas con alguna cuota vencida.
 
-    Punto de conexión de la bandeja "Requiere tu atención" (HU-022): en E7,
-    `apps.tablero.services.cobros_pendientes(polizas)` devuelve
-    `cobros.con_cobro_pendiente(polizas, hoy())`.
+    Anota `proximo_cobro`, `pagado_cobro`, `primera_vencida`, `cuotas_vencidas`, `saldo_cuotas`
+    y `fecha_cobro` (la más antigua entre el próximo contacto y la primera cuota vencida), que
+    ordena las filas de la bandeja "Requiere tu atención" (HU-022):
+    `apps.tablero.services.cobros_pendientes(polizas)`.
     """
     dia = dia or services.hoy()
     ultima = GestionCobro.objects.filter(poliza=OuterRef("pk")).order_by("-creado_en", "-id")
@@ -115,34 +161,79 @@ def con_cobro_pendiente(polizas: QuerySet, dia: date | None = None) -> QuerySet:
         .annotate(t=Sum("valor"))
         .values("t")
     )
-    dinero = DecimalField(max_digits=14, decimal_places=2)
-    return (
-        polizas.annotate(
-            proximo_cobro=Subquery(ultima.values("proximo_contacto")[:1]),
-            pagado_cobro=Coalesce(
-                Subquery(pagado, output_field=dinero), Value(CERO), output_field=dinero
-            ),
+    de_la_poliza = Cuota.objects.filter(poliza=OuterRef("pk")).order_by().values("poliza")
+    vencidas = de_la_poliza.filter(cuotas.condicion_estado("vencida", dia))
+    con_saldo = de_la_poliza.filter(cuotas.CON_SALDO)
+    anotadas = polizas.annotate(
+        proximo_cobro=Subquery(ultima.values("proximo_contacto")[:1]),
+        pagado_cobro=Coalesce(
+            Subquery(pagado, output_field=DINERO), Value(CERO), output_field=DINERO
+        ),
+        primera_vencida=Subquery(vencidas.annotate(m=Min("fecha_vencimiento")).values("m")),
+        cuotas_vencidas=Coalesce(
+            Subquery(vencidas.annotate(n=Count("pk")).values("n"), output_field=IntegerField()),
+            Value(0),
+        ),
+        saldo_cuotas=Subquery(
+            con_saldo.annotate(t=Sum(F("valor") - F("valor_pagado"))).values("t"),
+            output_field=DINERO,
+        ),
+    )
+    condicion = Q(proximo_cobro__isnull=False, proximo_cobro__lte=dia) & Q(
+        total_pagar__gt=F("pagado_cobro")
+    )
+    if not incluir_vencidas:
+        return anotadas.filter(condicion).annotate(fecha_cobro=F("proximo_cobro"))
+    condicion |= Q(primera_vencida__isnull=False) & ~Q(estado=Poliza.Estado.CANCELADA)
+    # LEAST con nulos difiere entre motores: se le pasan dos valores nunca nulos a la vez.
+    return anotadas.filter(condicion).annotate(
+        fecha_cobro=Least(
+            Coalesce("proximo_cobro", "primera_vencida"),
+            Coalesce("primera_vencida", "proximo_cobro"),
         )
-        .filter(proximo_cobro__isnull=False, proximo_cobro__lte=dia)
-        .filter(total_pagar__gt=F("pagado_cobro"))
     )
 
 
-# --- consulta (CA-1, CA-4) ------------------------------------------------------------------
+def saldo_de_fila(poliza: Poliza) -> Decimal:
+    """El saldo de una póliza anotada por `con_cobro_pendiente`: el de sus cuotas o, si no
+    tiene, total − pagos."""
+    saldo_cuotas = getattr(poliza, "saldo_cuotas", None)
+    if saldo_cuotas is not None:
+        return saldo_cuotas
+    if Cuota.objects.filter(poliza=poliza).exists():
+        return CERO
+    return max(CERO, poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO))
+
+
+# --- consulta (CA-1, CA-4, HU-033 cartera) --------------------------------------------------
+
+
+def _puede_cambiar_periodicidad(usuario, poliza: Poliza) -> bool:
+    return cuotas.se_cobra(poliza) and services.puede_editar(usuario, poliza)
 
 
 def bitacora(usuario, poliza_id: int) -> dict:
-    """`GET /api/polizas/{id}/cobros`: estado, gestiones y pagos (lectura con `cobros.ver`)."""
+    """`GET /api/polizas/{id}/cobros`: estado, cuotas, gestiones y pagos (con `cobros.ver`).
+
+    HU-033 D8: si la póliza es anterior y aún no tiene cuotas, se materializan aquí (una vez).
+    """
     poliza = services.obtener_poliza(usuario, poliza_id)
-    estado = estado_de_cobro(poliza)
+    cuotas.asegurar(poliza, usuario)
+    hoy = services.hoy()
+    estado = estado_de_cobro(poliza, hoy)
     return {
         **estado.__dict__,
+        "periodicidad_valor": poliza.periodicidad or None,
         "puede_registrar": puede(usuario, "cobros.registrar"),
+        "puede_cambiar_periodicidad": _puede_cambiar_periodicidad(usuario, poliza),
+        "cuotas": cuotas.filas(poliza, hoy),
         "gestiones": list(
             poliza.gestiones_cobro.select_related("creado_por").order_by("-creado_en", "-id")
         ),
         "pagos": list(
-            poliza.pagos_cobro.select_related("creado_por").order_by("-creado_en", "-id")
+            poliza.pagos_cobro.select_related("creado_por")
+            .prefetch_related("aplicaciones__cuota")
+            .order_by("-creado_en", "-id")
         ),
     }
 
@@ -205,17 +296,11 @@ def registrar_gestion(usuario, poliza_id: int, datos: dict, request=None) -> Ges
     return gestion
 
 
-# --- registro de pagos (CA-3, RN-3) ---------------------------------------------------------
+# --- registro de pagos (CA-3, RN-3, HU-033 D6) ----------------------------------------------
 
 
-@transaction.atomic
-def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCobro:
-    """`POST /api/polizas/{id}/pagos`. El valor no puede exceder el saldo (RN-3)."""
-    verificar_permiso(usuario, "cobros.registrar", request=request)
-    poliza = services.obtener_poliza(usuario, poliza_id)
-    poliza = Poliza.objects.select_for_update().get(pk=poliza.pk)
-    hoy = services.hoy()
-    saldo = estado_de_cobro(poliza, hoy).saldo
+def _validar_pago(poliza: Poliza, datos: dict, saldo: Decimal, hoy: date) -> tuple:
+    """Errores de formato (422) del pago; devuelve (fecha, recibido_por, medio, cuota)."""
     valor = datos.get("valor")
     errores = {}
     if valor is None or valor <= 0:
@@ -227,17 +312,53 @@ def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCo
     fecha = datos.get("fecha") or hoy
     if fecha > hoy:
         errores["fecha"] = MENSAJE_FECHA_FUTURA
+    recibido_por = datos.get("recibido_por") or PagoCobro.RecibidoPor.AMER
+    if recibido_por not in RECIBIDO_VALIDO:
+        errores["recibido_por"] = MENSAJE_RECIBIDO
+    medio = datos.get("medio") or PagoCobro.Medio.OTRO
+    if medio not in PagoCobro.Medio.values:
+        errores["medio"] = MENSAJE_MEDIO
+    cuota = None
+    if datos.get("cuota_id") is not None:
+        cuota = (
+            Cuota.objects.filter(pk=datos["cuota_id"], poliza=poliza)
+            .filter(cuotas.CON_SALDO)
+            .first()
+        )
+        if cuota is None:
+            errores["cuota_id"] = MENSAJE_CUOTA
     if errores:
         raise ValidationError(errores)
+    return fecha, recibido_por, medio, cuota
+
+
+@transaction.atomic
+def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCobro:
+    """`POST /api/polizas/{id}/pagos`. El valor no puede exceder el saldo (RN-3).
+
+    HU-033 D6: registra quién lo recibió y el medio, y lo aplica a las cuotas más antiguas (o
+    primero a la cuota elegida).
+    """
+    verificar_permiso(usuario, "cobros.registrar", request=request)
+    poliza = services.obtener_poliza(usuario, poliza_id)
+    poliza = Poliza.objects.select_for_update().get(pk=poliza.pk)
+    cuotas.asegurar(poliza, usuario)
+    hoy = services.hoy()
+    saldo = estado_de_cobro(poliza, hoy).saldo
+    fecha, recibido_por, medio, cuota = _validar_pago(poliza, datos, saldo, hoy)
+    valor = datos["valor"]
     pago = guardar(
         PagoCobro(
             poliza=poliza,
             valor=valor,
             fecha=fecha,
             referencia=" ".join((datos.get("referencia") or "").split()),
+            recibido_por=recibido_por,
+            medio=medio,
         ),
         usuario,
     )
+    aplicaciones = cuotas.aplicar(pago, valor, cuota)
     nuevo = saldo - valor
     registrar_evento(
         usuario,
@@ -247,7 +368,51 @@ def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCo
         datos={
             "tipo": "pago",
             "pago_id": pago.pk,
+            "recibido_por": recibido_por,
+            "medio": medio,
+            "cuotas": [{"cuota_id": a.cuota_id, "valor": a.valor} for a in aplicaciones],
             "cambios": {"saldo": {"antes": saldo, "despues": nuevo}},
         },
     )
     return pago
+
+
+# --- periodicidad (HU-033 D5) ---------------------------------------------------------------
+
+
+@transaction.atomic
+def cambiar_periodicidad(usuario, poliza_id: int, periodicidad: str | None, request=None) -> Poliza:
+    """`PUT /api/polizas/{id}/periodicidad`: exige poder editar la póliza (403) y que no esté
+    cancelada (409). Regenera sólo las cuotas sin abonos."""
+    poliza = services.obtener_poliza(usuario, poliza_id)
+    services.exigir_edicion(usuario, poliza, request)
+    poliza = Poliza.objects.select_for_update().get(pk=poliza.pk)
+    if not cuotas.se_cobra(poliza):
+        raise ReglaDeNegocio("poliza_cancelada", MENSAJE_CANCELADA)
+    if periodicidad not in Poliza.Periodicidad.values:
+        raise ValidationError({"periodicidad": MENSAJE_PERIODICIDAD})
+    cuotas.asegurar(poliza, usuario)
+    anterior = poliza.periodicidad
+    if anterior == periodicidad:
+        return poliza
+    poliza.periodicidad = periodicidad
+    poliza.forma_pago = cuotas.forma_para(
+        periodicidad, poliza.fecha_inicio, poliza.fecha_fin, poliza.forma_pago
+    )
+    guardar(poliza, usuario)
+    cambio = cuotas.sincronizar(poliza, usuario)
+    etiquetas = dict(Poliza.Periodicidad.choices)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        poliza,
+        resumen=f"Cambió la periodicidad de {etiquetas.get(anterior, '—')} a "
+        f"{etiquetas[periodicidad]}",
+        datos={
+            "tipo": "periodicidad",
+            "cambios": {"periodicidad": {"antes": anterior, "despues": periodicidad}},
+            "cuotas_creadas": cambio.creadas,
+            "cuotas_borradas": cambio.borradas,
+        },
+    )
+    return poliza

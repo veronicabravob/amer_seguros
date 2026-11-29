@@ -379,3 +379,10 @@ textarea.inp{resize:vertical;font-family:inherit;line-height:1.5}
 .tbl-pol thead th:first-child,.tbl-pol tbody td:first-child{padding-left:16px}
 .tbl-pol .money{white-space:nowrap}
 .tbl-pol .pnum{white-space:nowrap}
+/* HU-033: cartera de la póliza y listado Por cobrar (Cobros). */
+.tbl tfoot td{padding:11px 14px;border-top:1px solid var(--line);background:var(--bg)}
+.tbl-pol tfoot td{padding-left:10px;padding-right:10px}.tbl-pol tfoot td:first-child{padding-left:16px}
+.tbl-cob .nowrap{white-space:nowrap}
+.tbl-cob .pnum{text-decoration:none}
+.sel-fecha{height:34px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font:inherit;font-size:12.5px;font-weight:600;color:var(--ink2);background:#fff}
+.sel-fecha:focus{outline:none;border-color:var(--brand)}

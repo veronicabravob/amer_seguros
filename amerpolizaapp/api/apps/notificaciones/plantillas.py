@@ -70,6 +70,32 @@ def aviso_vencimiento(poliza, dias: int, nombre_ramo: str) -> Mensaje:
     return Mensaje(asunto=asunto[:200], cuerpo=cuerpo)
 
 
+def aviso_cobro(cuota, total_cuotas: int, dias: int, nombre_ramo: str) -> Mensaje:
+    """HU-033: aviso de cuota por vencer. Sin valores (sólo la cuota, la póliza y la fecha)."""
+    poliza = cuota.poliza
+    cliente = poliza.cliente
+    fecha = cuota.fecha_vencimiento
+    cuando = "vence hoy" if dias == 0 else f"vence el {fecha_larga(fecha)}"
+    asunto = f"Tu cuota {cuota.numero} de {total_cuotas} de la póliza {poliza.numero} {cuando}"
+    cuerpo = "\n".join(
+        [
+            f"Hola, {cliente.nombre}:",
+            "",
+            f"Te recordamos que la cuota {cuota.numero} de {total_cuotas} de tu póliza "
+            f"{poliza.numero} de {nombre_ramo} con {poliza.aseguradora.nombre} {cuando}.",
+            "",
+            "Si ya la pagaste, ignora este mensaje. Si tienes dudas, comunícate con tu asesor.",
+            "",
+            settings.AGENCIA_NOMBRE,
+            "",
+            "Recibes este mensaje porque autorizaste el tratamiento de tus datos y los avisos de "
+            "cobros por vencer. Si no quieres recibirlos, responde a este correo o avísale a tu "
+            "asesor.",
+        ]
+    )
+    return Mensaje(asunto=asunto[:200], cuerpo=cuerpo)
+
+
 def reporte_al_asesor(notificacion) -> Mensaje:
     """CA-4: el aviso no se pudo entregar; el asesor debe contactar al cliente por otro medio."""
     poliza = notificacion.poliza

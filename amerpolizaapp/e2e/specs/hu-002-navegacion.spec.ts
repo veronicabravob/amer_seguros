@@ -5,8 +5,8 @@
  * `openspec/changes/archive/2026-11-10-hu-002-navegacion/specs/navegacion/spec.md`
  * (sincronizado en `openspec/specs/navegacion/spec.md`).
  *
- * La matriz de permisos es la provisional de `api/apps/usuarios/permisos.py` (hasta HU-020):
- * el Administrador ve todo y el Asesor comercial todo menos Configuración.
+ * La matriz de permisos es la de `api/apps/usuarios/permisos.py` (HU-020): el Administrador ve
+ * todo y el Asesor comercial todo menos Configuración. HU-033 agrega Cobros al grupo Operación.
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -19,6 +19,7 @@ const ITEMS = [
   { testid: 'menu-dashboard', etiqueta: 'Inicio', ruta: '/dashboard' },
   { testid: 'menu-clientes', etiqueta: 'Clientes', ruta: '/clientes' },
   { testid: 'menu-polizas', etiqueta: 'Pólizas', ruta: '/polizas' },
+  { testid: 'menu-cobros', etiqueta: 'Cobros', ruta: '/cobros' },
   { testid: 'menu-configuracion', etiqueta: 'Configuración', ruta: '/configuracion' },
 ] as const;
 
@@ -128,7 +129,7 @@ test.describe('Requirement · Identidad del usuario y de la agencia', () => {
       ['acciones', 'agencia', 'correo', 'estado', 'iniciales', 'nombre', 'permisos', 'rol', 'sede'].sort(),
     );
     expect(cuerpo.agencia).toBe(AGENCIA);
-    expect(cuerpo.permisos).toEqual(['dashboard', 'clientes', 'polizas']);
+    expect(cuerpo.permisos).toEqual(['dashboard', 'clientes', 'polizas', 'cobros']);
   });
 });
 
@@ -136,7 +137,7 @@ test.describe('Requirement · Menú según permisos', () => {
   test('@regresion CA-5 · rol sin acceso a Configuración', async ({ page }, testInfo) => {
     await entrarComo(page, CUENTAS.asesor.correo);
 
-    await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas']);
+    await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas', 'Cobros']);
     await expect(page.getByTestId('menu-configuracion')).toHaveCount(0);
     await expect(menu(page).getByText('Sistema', { exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('hu-002-ca5-menu-recortado.png'), fullPage: true });

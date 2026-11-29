@@ -21,7 +21,7 @@ from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.parametros.models import MotivoPoliza
 
-from . import liquidacion, services
+from . import cuotas, liquidacion, services
 from .models import Anexo, Poliza
 
 MENSAJE_CANCELADA = "La póliza está cancelada: no admite anexos"
@@ -175,6 +175,8 @@ def registrar(usuario, poliza_id: int, datos: dict, request=None) -> Anexo:
         for campo, valor_nuevo in nueva.items():
             setattr(poliza, campo, valor_nuevo)
         guardar(poliza, usuario)
+        # HU-033 D5: el nuevo total se reparte en las cuotas sin abonos; lo pagado no se toca.
+        cuotas.sincronizar(poliza, usuario)
         cambios = {
             campo: {"antes": anterior[campo], "despues": nueva[campo]}
             for campo in CAMPOS_VISIBLES

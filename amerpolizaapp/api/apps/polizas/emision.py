@@ -22,8 +22,8 @@ from apps.comisiones import vendedores
 from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 
+from . import cuotas, services
 from . import documentos as docs
-from . import services
 from .models import (
     MENSAJE_NUMERO_DUPLICADO,
     BorradorPoliza,
@@ -191,6 +191,17 @@ def crear_poliza(
             errores["prima_neta"] = errores.pop("prima")
         raise ValidationError(errores) from error
     tipo = datos.get("tipo") or Poliza.Tipo.INDIVIDUAL
+    # HU-033 D1: la elegida; si no, la de la póliza de origen (renovación) o Única.
+    periodicidad = datos.get("periodicidad") or (
+        origen.periodicidad if origen is not None and origen.periodicidad else None
+    )
+    periodicidad = periodicidad or Poliza.Periodicidad.UNICA
+    forma_pago = cuotas.forma_para(
+        periodicidad,
+        datos["fecha_inicio"],
+        datos["fecha_fin"],
+        origen.forma_pago if origen is not None else None,
+    )
     colectiva, agrupadora = tipo == Poliza.Tipo.COLECTIVA, tipo == Poliza.Tipo.AGRUPADORA
     poliza = Poliza(
         numero=datos["numero"],
@@ -211,6 +222,8 @@ def crear_poliza(
         fecha_expedicion=datos.get("fecha_expedicion")
         or expedicion_por_defecto(datos["fecha_inicio"], services.hoy()),
         renovable=datos.get("renovable", True),
+        periodicidad=periodicidad,
+        forma_pago=forma_pago,
         estado=Poliza.Estado.VIGENTE,
         es_renovacion=origen is not None,
         poliza_origen=origen,

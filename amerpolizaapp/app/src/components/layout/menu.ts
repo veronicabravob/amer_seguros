@@ -8,7 +8,7 @@
 
 import type { Seccion } from '../../api/sesion';
 
-export type IconoMenu = 'inicio' | 'clientes' | 'polizas' | 'configuracion';
+export type IconoMenu = 'inicio' | 'clientes' | 'polizas' | 'cobros' | 'configuracion';
 
 export type ItemMenu = {
   seccion: Seccion;
@@ -23,7 +23,8 @@ export type GrupoMenu = {
   items: ItemMenu[];
 };
 
-/** Grupos y orden del prototipo: Principal (Inicio, Clientes), Operación, Sistema. */
+/** Grupos y orden del prototipo: Principal (Inicio, Clientes), Operación (Pólizas y, desde HU-033,
+ * Cobros), Sistema. */
 export const MENU: readonly GrupoMenu[] = [
   {
     titulo: 'Principal',
@@ -36,6 +37,7 @@ export const MENU: readonly GrupoMenu[] = [
     titulo: 'Operación',
     items: [
       { seccion: 'polizas', ruta: '/polizas', etiqueta: 'Pólizas', icono: 'polizas', testid: 'menu-polizas' },
+      { seccion: 'cobros', ruta: '/cobros', etiqueta: 'Cobros', icono: 'cobros', testid: 'menu-cobros' },
     ],
   },
   {

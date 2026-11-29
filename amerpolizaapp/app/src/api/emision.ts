@@ -2,6 +2,7 @@
 
 import { pedir } from './client';
 import { campoDocumento, type DocumentoExigible } from './documentos';
+import type { Periodicidad } from './expediente';
 import type { PolizaDetalle } from './polizas';
 
 export type TipoPoliza = 'Individual' | 'Colectiva' | 'Agrupadora';
@@ -41,6 +42,8 @@ export type FormularioPoliza = {
   pct_comision: string;
   vendedor_id: number | null;
   fecha_expedicion: string;
+  /** HU-033 D1: por omisión Única (contado); al renovar, la de la póliza de origen. */
+  periodicidad: Periodicidad;
 };
 
 export function formularioVacio(): FormularioPoliza {
@@ -66,6 +69,7 @@ export function formularioVacio(): FormularioPoliza {
     pct_comision: '',
     vendedor_id: null,
     fecha_expedicion: '',
+    periodicidad: 'Unica',
   };
 }
 
@@ -129,6 +133,7 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   pct_iva: 3,
   pct_comision: 3,
   pct_retencion: 3,
+  periodicidad: 3,
   vendedor_id: 4,
   fecha_expedicion: 4,
 };
@@ -168,6 +173,7 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     pct_comision: porcentajeDe(f.pct_comision),
     vendedor_id: f.vendedor_id,
     fecha_expedicion: opcional(f.fecha_expedicion),
+    periodicidad: f.periodicidad,
   };
 }
 
@@ -270,6 +276,7 @@ export type PropuestaRenovacion = {
     prima_neta: string;
     valor_asegurado: string;
     vendedor_id: number | null;
+    periodicidad: Periodicidad;
   };
 };
 
@@ -301,6 +308,7 @@ export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza
     prima_neta: pesosEnteros(d.prima_neta),
     valor_asegurado: pesosEnteros(d.valor_asegurado),
     vendedor_id: d.vendedor_id,
+    periodicidad: d.periodicidad,
   };
 }
 

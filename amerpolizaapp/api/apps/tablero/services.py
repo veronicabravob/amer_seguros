@@ -221,10 +221,18 @@ def _detalle(poliza: Poliza, calculo) -> str:
 
 
 def _detalle_cobro(poliza: Poliza) -> str:
-    """ "AUT-4451-08 · Autos · saldo $ 1.190.000" (HU-029 CA-5): lo que falta por cobrar."""
-    saldo = max(CERO, poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO))
+    """ "AUT-4451-08 · Autos · saldo $ 1.190.000" (HU-029 CA-5): lo que falta por cobrar.
+
+    HU-033 D7: con cuotas vencidas, "… · 2 cuotas vencidas · saldo $ 2.380.000".
+    """
+    saldo = cobros.saldo_de_fila(poliza)
     pesos_saldo = "$ " + f"{saldo:,.0f}".replace(",", ".")
-    return f"{poliza.numero} · {poliza.ramo.ramo_principal.nombre} · saldo {pesos_saldo}"
+    vencidas = getattr(poliza, "cuotas_vencidas", 0) or 0
+    partes = [poliza.numero, poliza.ramo.ramo_principal.nombre]
+    if vencidas:
+        partes.append("1 cuota vencida" if vencidas == 1 else f"{vencidas} cuotas vencidas")
+    partes.append(f"saldo {pesos_saldo}")
+    return " · ".join(partes)
 
 
 def _accion(usuario, poliza: Poliza, tipo: str) -> str:
@@ -268,9 +276,10 @@ def renovaciones_en_curso(polizas: QuerySet) -> QuerySet:
     return polizas.none()
 
 
-def cobros_pendientes(polizas: QuerySet) -> QuerySet:
-    """HU-029 CA-5: pólizas con saldo cuyo próximo contacto de cobro ya llegó (hoy o antes)."""
-    return cobros.con_cobro_pendiente(polizas, hoy())
+def cobros_pendientes(polizas: QuerySet, incluir_vencidas: bool = True) -> QuerySet:
+    """HU-029 CA-5: pólizas con saldo cuyo próximo contacto de cobro ya llegó (hoy o antes) y,
+    con `incluir_vencidas` (HU-033 D7), las que tienen cuotas vencidas."""
+    return cobros.con_cobro_pendiente(polizas, hoy(), incluir_vencidas=incluir_vencidas)
 
 
 def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
@@ -282,12 +291,13 @@ def atencion(usuario, limite: int = MAX_ATENCION) -> dict:
         VENCIDA: base.filter(fecha_fin__lt=dia),
         POR_VENCER: base.filter(fecha_fin__gte=dia, fecha_fin__lte=limite_por_vencer),
         RENOVACION: renovaciones_en_curso(base),
-        # HU-029 CA-4: las filas de cobro sólo para quien ve la bitácora de cobro.
-        COBRO: cobros_pendientes(base),
+        # HU-029 CA-4: las filas de cobro sólo para quien ve la bitácora de cobro. HU-033 D7: las
+        # cuotas vencidas, sólo para quien gestiona cobros (`cobros.registrar`).
+        COBRO: cobros_pendientes(base, incluir_vencidas=puede(usuario, "cobros.registrar")),
     }
     if not puede(usuario, "cobros.ver"):
         grupos[COBRO] = grupos[COBRO].none()
-    orden = {COBRO: ("proximo_cobro", "fecha_fin", "id")}
+    orden = {COBRO: ("fecha_cobro", "fecha_fin", "id")}
     por_tipo = {tipo: grupos[tipo].count() for tipo in TIPOS}
     elementos = []
     for tipo in TIPOS:

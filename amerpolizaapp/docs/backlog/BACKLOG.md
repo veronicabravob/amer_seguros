@@ -37,6 +37,7 @@ Una épica se da por cerrada sólo cuando:
 | E7 | Tablero y alertas | HU-021, HU-022, HU-023 | Tablero con indicadores calculados y bandeja "Requiere tu atención" que lleva a la acción | E4, E5 | M |
 | E8 | Operación masiva y comunicaciones | HU-024, HU-025, HU-026 | Selección múltiple con exportación a Excel y aviso automático de vencimiento | E4, E3 | M |
 | E9 | Expediente de la póliza y del cliente | HU-027 … HU-032 | Pestañas de anexos, archivos, bitácora de cobro, siniestros e historial con datos reales, y archivos del cliente en su ficha | E5, E3 | L |
+| E10 | Cobros | HU-033 … HU-037 | Cuotas por póliza, pagos con quién los recibió, listado Por cobrar; luego recibos y caja, por pagar a aseguradoras, comisiones por cobrar y liquidación de vendedores por lo pagado | E9, E6 | XL |
 
 ## Orden de ejecución propuesto
 
@@ -92,6 +93,15 @@ reutilizando el almacenamiento y la validación de HU-028.
 **HU-032 (Must, pedido del cliente):** documentos obligatorios por ramo principal (en autos: la
 póliza, la tarjeta de propiedad y la cédula), exigidos al emitir y renovar y señalados como
 «Documentos pendientes» en las pólizas existentes.
+
+### E10 — Cobros · *Must* (pedido del cliente, migración desde SoftSeguros)
+**Por qué:** la agencia deja SoftSeguros y necesita su cartera: qué cuota se debe, quién recibió
+cada pago (AMER o la aseguradora directo) y qué se le debe a cada aseguradora.
+**HU-033 (Must):** periodicidad y plan de cuotas, pagos aplicados a cuotas con quién recibió,
+cartera en la póliza y listado Por cobrar; importación y comando `generar_cuotas`. Su diseño
+fija el modelo de datos de toda la épica.
+**HU-034 a HU-037 (pendientes):** recibos y cuadre de caja, por pagar a aseguradoras, comisiones
+por cobrar y liquidación de vendedores configurable (por emisión o sólo lo pagado).
 
 ## Qué queda fuera de este backlog (por ahora)
 

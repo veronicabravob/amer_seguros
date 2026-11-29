@@ -4,9 +4,9 @@ Proceso diario (`procesar`), que corre `manage.py enviar_avisos` o
 `POST /api/notificaciones/procesar`:
 
 1. Reintenta los avisos fallidos que aún tienen intentos (CA-4).
-2. Arma los hechos notificables del día: pólizas que entran en una ventana de aviso (CA-1) y,
-   cuando exista el módulo de cobros (HU-029), cobros por vencer (punto de extensión
-   `hechos_de_cobro`).
+2. Arma los hechos notificables del día: pólizas que entran en una ventana de aviso (CA-1) y
+   cuotas con saldo que entran en la ventana de cobro (HU-033, `hechos_de_cobro`; apagado
+   mientras `NOTIFICACIONES_VENTANAS_COBRO_DIAS` esté vacío).
 3. Por cada hecho: si ya tiene registro, no hace nada (CA-3); si el cliente no puede recibirlo
    (`apps.clientes.services.puede_notificar`: autorización de datos **y** preferencia, CA-2 y
    CA-5), lo omite; si no, registra el aviso y lo envía.
@@ -34,8 +34,9 @@ from apps.clientes.services import puede_notificar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
+from apps.polizas import cuotas as cartera
 from apps.polizas import services as polizas
-from apps.polizas.models import Poliza
+from apps.polizas.models import Cuota, Poliza
 
 from . import plantillas
 from .models import Notificacion
@@ -68,7 +69,14 @@ def max_intentos() -> int:
     return 1 + int(getattr(settings, "NOTIFICACIONES_MAX_REINTENTOS", 3))
 
 
-def ventana_aplicable(dias: int) -> int | None:
+def ventanas_cobro() -> tuple[int, ...]:
+    """HU-033: días antes del vencimiento de una cuota en que se avisa (vacío = sin avisos)."""
+    return tuple(
+        sorted({int(d) for d in getattr(settings, "NOTIFICACIONES_VENTANAS_COBRO_DIAS", ())})
+    )
+
+
+def ventana_aplicable(dias: int, disponibles: tuple[int, ...] | None = None) -> int | None:
     """La ventana más pequeña que contiene `dias` (0 ≤ dias ≤ ventana); `None` si ninguna.
 
     Si el proceso no corrió el día en que la póliza entró a la de 30 días y hoy faltan 5, sólo se
@@ -76,7 +84,8 @@ def ventana_aplicable(dias: int) -> int | None:
     """
     if dias < 0:
         return None
-    return next((v for v in ventanas() if dias <= v), None)
+    disponibles = ventanas() if disponibles is None else disponibles
+    return next((v for v in disponibles if dias <= v), None)
 
 
 # --- hechos notificables (design D3) ----------------------------------------------------------
@@ -90,6 +99,7 @@ class Hecho:
     poliza: Poliza | None
     ventana: int | None
     dias: int
+    cuota: Cuota | None = None  # HU-033: el hecho de un cobro por vencer
 
 
 def clave_vencimiento(poliza: Poliza, ventana: int) -> str:
@@ -130,15 +140,51 @@ def hechos_de_vencimiento(dia: date, cliente_id: int | None = None) -> list[Hech
     return hechos
 
 
-def hechos_de_cobro(dia: date, cliente_id: int | None = None) -> list[Hecho]:
-    """Punto de extensión HU-029: cobros por vencer.
+def clave_cobro(cuota: Cuota, ventana: int) -> str:
+    """Cuota + vencimiento + ventana: si la cuota se regenera con otra fecha es un hecho nuevo."""
+    tipo = Notificacion.Tipo.COBRO_POR_VENCER
+    return f"{tipo}:{cuota.pk}:{cuota.fecha_vencimiento.isoformat()}:{ventana}"
 
-    Aún no hay cuotas ni cobros en el sistema, así que no hay hechos. Cuando HU-029 los cree, este
-    es el único lugar que cambia: cada cobro por vencer devuelve un `Hecho` de tipo
-    `cobro_por_vencer` con su propia clave (cobro + fecha + ventana); la preferencia
-    `notif_cobros_por_vencer` ya se respeta en `procesar` (CA-5).
+
+def hechos_de_cobro(dia: date, cliente_id: int | None = None) -> list[Hecho]:
+    """HU-033: cuotas con saldo de pólizas no canceladas que entran en una ventana de cobro.
+
+    Sin ventanas configuradas (`NOTIFICACIONES_VENTANAS_COBRO_DIAS`, vacío por omisión) no hay
+    hechos. La preferencia `notif_cobros_por_vencer` se respeta en `procesar` (CA-5).
     """
-    return []
+    disponibles = ventanas_cobro()
+    if not disponibles:
+        return []
+    consulta = (
+        Cuota.objects.filter(
+            cartera.CON_SALDO,
+            fecha_vencimiento__gte=dia,
+            fecha_vencimiento__lte=dia + timedelta(days=max(disponibles)),
+        )
+        .exclude(poliza__estado=Poliza.Estado.CANCELADA)
+        .select_related("poliza__cliente", "poliza__aseguradora", "poliza__ramo__ramo_principal")
+        .order_by("fecha_vencimiento", "id")
+    )
+    if cliente_id is not None:
+        consulta = consulta.filter(poliza__cliente_id=cliente_id)
+    hechos = []
+    for cuota in consulta:
+        dias = (cuota.fecha_vencimiento - dia).days
+        ventana = ventana_aplicable(dias, disponibles)
+        if ventana is None:
+            continue
+        hechos.append(
+            Hecho(
+                Notificacion.Tipo.COBRO_POR_VENCER,
+                clave_cobro(cuota, ventana),
+                cuota.poliza.cliente,
+                cuota.poliza,
+                ventana,
+                dias,
+                cuota,
+            )
+        )
+    return hechos
 
 
 # --- envío ------------------------------------------------------------------------------------
@@ -237,10 +283,16 @@ def intentar_envio(notificacion: Notificacion, usuario=None) -> bool:
     return False
 
 
+def _mensaje(hecho: Hecho) -> plantillas.Mensaje:
+    ramo = polizas.nombre_ramo(hecho.poliza.ramo)
+    if hecho.cuota is not None:
+        total = Cuota.objects.filter(poliza_id=hecho.poliza.pk).count()
+        return plantillas.aviso_cobro(hecho.cuota, total, hecho.dias, ramo)
+    return plantillas.aviso_vencimiento(hecho.poliza, hecho.dias, ramo)
+
+
 def _registrar(hecho: Hecho, origen: str, usuario=None, lote: str = "") -> Notificacion:
-    mensaje = plantillas.aviso_vencimiento(
-        hecho.poliza, hecho.dias, polizas.nombre_ramo(hecho.poliza.ramo)
-    )
+    mensaje = _mensaje(hecho)
     return Notificacion.objects.create(
         tipo=hecho.tipo,
         origen=origen,
@@ -311,7 +363,8 @@ def procesar(
             resumen.sin_preferencia += 1
             continue
         if simular:
-            resumen.detalle.append(f"{hecho.poliza.numero}: aviso de {hecho.ventana} días")
+            que = "cobro" if hecho.cuota is not None else "aviso"
+            resumen.detalle.append(f"{hecho.poliza.numero}: {que} de {hecho.ventana} días")
             resumen.enviadas += 1
             continue
         try:
