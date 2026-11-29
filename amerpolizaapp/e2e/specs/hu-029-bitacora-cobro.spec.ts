@@ -126,6 +126,9 @@ test.describe('Requirement · Registro de pago', () => {
     await page.getByTestId('pago-valor').fill('300.000');
     await page.getByTestId('pago-fecha').fill(masDias(0));
     await page.getByTestId('btn-guardar-pago').click();
+    // HU-034: recibido por AMER (por omisión), el modal ofrece el recibo emitido antes de cerrarse.
+    await expect(page.getByTestId('pago-recibo-numero')).toHaveText(/^RC\d{2}-\d{6}$/);
+    await page.getByTestId('pago-recibo-cerrar').click();
 
     await expect(page.getByTestId('cobro-saldo')).toHaveText(`$ ${(total - 300_000).toLocaleString('es-CO')}`);
     await expect(page.getByTestId('cobro-entrada').first()).toContainText('Pago de $ 300.000');

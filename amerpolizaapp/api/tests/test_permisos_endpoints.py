@@ -106,6 +106,14 @@ ESPERADA: dict[tuple[str, str], str] = {
     # HU-033: cartera y módulo Cobros.
     ("PUT", "/polizas/{poliza_id}/periodicidad"): "polizas.editar",
     ("GET", "/cobros/por-cobrar"): "cobros.ver",
+    # HU-034: recibos de caja y cuadre.
+    ("GET", "/cobros/recibos"): "cobros.ver",
+    ("GET", "/cobros/recibos/{recibo_id}"): "cobros.ver",
+    ("POST", "/cobros/recibos/{recibo_id}/anular"): "caja.anular",
+    ("GET", "/cobros/caja"): "caja.cuadrar",
+    ("POST", "/cobros/caja/cerrar"): "caja.cuadrar",
+    ("GET", "/cobros/cuadres"): "caja.cuadrar",
+    ("GET", "/cobros/cuadres/{cuadre_id}"): "caja.cuadrar",
     ("GET", "/polizas/{poliza_id}/siniestros"): "polizas.ver",
     ("POST", "/polizas/{poliza_id}/siniestros"): "polizas.editar",
     ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",

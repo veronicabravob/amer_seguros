@@ -6,7 +6,8 @@
 - `bitacora(usuario, poliza_id)`: estado, cuotas, gestiones y pagos (CA-1 y la cartera de HU-033).
 - `registrar_gestion(...)`: canal (RN-1), resultado, observación y próximo contacto (CA-1, CA-2).
 - `registrar_pago(...)`: valor ≤ saldo (RN-3), quién lo recibió y el medio (HU-033 D6), aplicado a
-  las cuotas, y evento en la actividad (CA-3).
+  las cuotas, recibo de caja si lo recibió AMER (HU-034 D4) y evento en la actividad (CA-3).
+- `revertir_pago(...)`: HU-034 D5, el pago de reverso al anular su recibo de caja.
 - `cambiar_periodicidad(...)`: HU-033 D5, regenera sólo las cuotas sin abonos.
 - `con_cobro_pendiente(polizas, dia)`: las pólizas cuyo próximo contacto ya llegó y aún deben
   (CA-5) y, con `incluir_vencidas`, las que tienen cuotas vencidas (HU-033 D7). Es lo que conecta
@@ -231,8 +232,8 @@ def bitacora(usuario, poliza_id: int) -> dict:
             poliza.gestiones_cobro.select_related("creado_por").order_by("-creado_en", "-id")
         ),
         "pagos": list(
-            poliza.pagos_cobro.select_related("creado_por")
-            .prefetch_related("aplicaciones__cuota")
+            poliza.pagos_cobro.select_related("creado_por", "recibo", "reversa_de__recibo")
+            .prefetch_related("aplicaciones__cuota", "reverso")
             .order_by("-creado_en", "-id")
         ),
     }
@@ -347,14 +348,22 @@ def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCo
     saldo = estado_de_cobro(poliza, hoy).saldo
     fecha, recibido_por, medio, cuota = _validar_pago(poliza, datos, saldo, hoy)
     valor = datos["valor"]
+    referencia = " ".join((datos.get("referencia") or "").split())
+    recibo = None
+    if recibido_por == PagoCobro.RecibidoPor.AMER:
+        # HU-034 D4 (CA-1): el pago inmutable nace con su recibo; los de la aseguradora, nunca.
+        from apps.cobros import recibos
+
+        recibo = recibos.emitir(usuario, poliza, valor=valor, medio=medio, referencia=referencia)
     pago = guardar(
         PagoCobro(
             poliza=poliza,
             valor=valor,
             fecha=fecha,
-            referencia=" ".join((datos.get("referencia") or "").split()),
+            referencia=referencia,
             recibido_por=recibido_por,
             medio=medio,
+            recibo=recibo,
         ),
         usuario,
     )
@@ -370,11 +379,53 @@ def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCo
             "pago_id": pago.pk,
             "recibido_por": recibido_por,
             "medio": medio,
+            "recibo": recibo.numero if recibo else None,
             "cuotas": [{"cuota_id": a.cuota_id, "valor": a.valor} for a in aplicaciones],
             "cambios": {"saldo": {"antes": saldo, "despues": nuevo}},
         },
     )
     return pago
+
+
+# --- reverso al anular un recibo (HU-034 D5) ------------------------------------------------
+
+
+def revertir_pago(usuario, pago: PagoCobro, recibo_numero: str, motivo: str) -> PagoCobro:
+    """Crea el pago de reverso de `pago` (valor negativo a las mismas cuotas) y deja el evento en
+    la actividad de la póliza. Lo llama `apps.cobros.recibos.anular` dentro de su transacción."""
+    poliza = Poliza.objects.select_for_update().get(pk=pago.poliza_id)
+    saldo = estado_de_cobro(poliza).saldo
+    reverso = guardar(
+        PagoCobro(
+            poliza=poliza,
+            valor=-pago.valor,
+            fecha=services.hoy(),
+            referencia=f"Anulación {recibo_numero}"[:120],
+            recibido_por=pago.recibido_por,
+            medio=pago.medio,
+            reversa_de=pago,
+        ),
+        usuario,
+    )
+    aplicaciones = cuotas.revertir(reverso, pago)
+    nuevo = saldo + pago.valor
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CREAR,
+        poliza,
+        resumen=f"Anuló el pago de {_pesos(pago.valor)} (recibo {recibo_numero}) · saldo "
+        f"{_pesos(nuevo)}",
+        datos={
+            "tipo": "reverso",
+            "pago_id": pago.pk,
+            "reverso_id": reverso.pk,
+            "recibo": recibo_numero,
+            "motivo": motivo,
+            "cuotas": [{"cuota_id": a.cuota_id, "valor": a.valor} for a in aplicaciones],
+            "cambios": {"saldo": {"antes": saldo, "despues": nuevo}},
+        },
+    )
+    return reverso
 
 
 # --- periodicidad (HU-033 D5) ---------------------------------------------------------------

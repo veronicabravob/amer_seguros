@@ -47,3 +47,7 @@ giros que les hago
 
 - Si los giros se aprueban antes de salir (flujo de aprobación) y si se exporta un soporte.
 - Permiso nuevo `aseguradoras.girar` en la matriz de HU-020.
+- HU-034 (design D5): un recibo anulado deja pagos de reverso (`recibido_por = amer`, valor y
+  aplicaciones negativas a las mismas cuotas), así que Σ `AplicacionPago.valor` ya es neto. Falta
+  decidir qué pasa si la cuota ya se giró: lo girado supera lo adeudado y queda saldo a favor con la
+  aseguradora (descontarlo del giro siguiente o pedir la devolución).

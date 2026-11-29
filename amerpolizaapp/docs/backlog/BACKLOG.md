@@ -103,8 +103,10 @@ fija el modelo de datos de toda la épica.
 **HU-039 (Must):** comando `importar_cartera` que deja la cartera igual al listado «Por cobrar»
 del sistema anterior: las pólizas listadas deben sus cuotas listadas y las demás importadas
 quedan pagadas con un pago «Sin dato» del sistema anterior (sin recibos, giros ni comisiones).
-**HU-034 a HU-037 (pendientes):** recibos y cuadre de caja, por pagar a aseguradoras, comisiones
-por cobrar y liquidación de vendedores configurable (por emisión o sólo lo pagado).
+**HU-034 (Must, implementada):** recibo de caja con consecutivo por sede por cada pago recibido por
+AMER, recibo imprimible, anulación con pago de reverso y cuadre de caja diario por sede.
+**HU-035 a HU-037 (pendientes):** por pagar a aseguradoras, comisiones por cobrar y liquidación de
+vendedores configurable (por emisión o sólo lo pagado).
 
 ## Qué queda fuera de este backlog (por ahora)
 

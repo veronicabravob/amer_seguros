@@ -1,6 +1,7 @@
 /** HU-029 + HU-033 — pestaña "Cartera y cobro" del detalle de la póliza. */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { haceCuanto } from '../../../api/clientes';
 import {
   cambiarPeriodicidad,
@@ -26,6 +27,7 @@ import {
   type EntradaGestion,
   type EntradaPago,
   type ErroresFormulario,
+  type PagoCobro,
   type Periodicidad,
 } from '../../../api/expediente';
 import { useConsulta } from '../../../api/useConsulta';
@@ -87,6 +89,14 @@ export default function CobrosTab({ polizaId }: Props) {
                       )}
                     </div>
                     {e.detalle && <div style={{ fontSize: 12.5, marginTop: 2 }}>{e.detalle}</div>}
+                    {e.recibo && (
+                      <div style={{ fontSize: 12.5, marginTop: 2 }}>
+                        Recibo{' '}
+                        <Link to={`/cobros/recibos/${e.recibo.id}`} className="mono" data-testid="cobro-recibo">
+                          {e.recibo.numero}
+                        </Link>
+                      </div>
+                    )}
                     <div className="tl-d">
                       {haceCuanto(e.fecha)}
                       {e.autor ? ` · ${e.autor}` : ''}
@@ -141,7 +151,16 @@ export default function CobrosTab({ polizaId }: Props) {
       </div>
 
       {modal === 'gestion' && <ModalGestion polizaId={polizaId} onCerrar={() => setModal(null)} onListo={listo} />}
-      {modal === 'pago' && <ModalPago polizaId={polizaId} saldo={b.saldo} cuotas={b.cuotas} onCerrar={() => setModal(null)} onListo={listo} />}
+      {modal === 'pago' && (
+        <ModalPago
+          polizaId={polizaId}
+          saldo={b.saldo}
+          cuotas={b.cuotas}
+          onCerrar={() => setModal(null)}
+          onListo={listo}
+          onRegistrado={consulta.recargar}
+        />
+      )}
     </div>
   );
 }
@@ -350,9 +369,11 @@ type PropsPago = {
   cuotas: CuotaCartera[];
   onCerrar: () => void;
   onListo: () => void;
+  /** HU-034: el pago quedó registrado con recibo; la cartera se recarga y el modal lo ofrece. */
+  onRegistrado: () => void;
 };
 
-function ModalPago({ polizaId, saldo, cuotas, onCerrar, onListo }: PropsPago) {
+function ModalPago({ polizaId, saldo, cuotas, onCerrar, onListo, onRegistrado }: PropsPago) {
   const [valor, setValor] = useState('');
   const [fecha, setFecha] = useState(hoyIso());
   const [referencia, setReferencia] = useState('');
@@ -362,13 +383,14 @@ function ModalPago({ polizaId, saldo, cuotas, onCerrar, onListo }: PropsPago) {
   const [cuotaId, setCuotaId] = useState<number | null>(null);
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [guardando, setGuardando] = useState(false);
+  const [registrado, setRegistrado] = useState<PagoCobro | null>(null);
   const conSaldo = cuotas.filter((c) => Number(c.saldo) > 0);
 
   async function guardar() {
     setGuardando(true);
     setErrores(SIN_ERRORES);
     try {
-      await registrarPago(polizaId, {
+      const pago = await registrarPago(polizaId, {
         valor: montoDeEntrada(valor),
         fecha,
         referencia,
@@ -376,12 +398,45 @@ function ModalPago({ polizaId, saldo, cuotas, onCerrar, onListo }: PropsPago) {
         medio,
         cuota_id: cuotaId,
       });
-      onListo();
+      // HU-034 CA-1: recibido por AMER → se ofrece el recibo emitido; si no (CA-2), se cierra.
+      if (pago.recibo_id) {
+        setRegistrado(pago);
+        onRegistrado();
+      } else {
+        onListo();
+      }
     } catch (fallo) {
       setErrores(erroresDe(fallo));
     } finally {
       setGuardando(false);
     }
+  }
+
+  if (registrado !== null && registrado.recibo_id) {
+    return (
+      <Modal title="Pago registrado" onClose={onListo}>
+        <div data-testid="pago-recibo">
+          <p style={{ margin: '0 0 6px', fontSize: 13.5 }}>
+            Se registró el pago de <b className="money">{pesos(registrado.valor)}</b> y se emitió el recibo de caja{' '}
+            <b className="mono" data-testid="pago-recibo-numero">{registrado.recibo_numero}</b>.
+          </p>
+          <p className="hint" style={{ margin: 0 }}>Entra al cuadre de caja de tu sede.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+          <button className="btn" style={{ flex: 1 }} type="button" onClick={onListo} data-testid="pago-recibo-cerrar">
+            Cerrar
+          </button>
+          <Link
+            to={`/cobros/recibos/${registrado.recibo_id}`}
+            className="btn btn-pri"
+            style={{ flex: 2, justifyContent: 'center' }}
+            data-testid="pago-recibo-ver"
+          >
+            Ver e imprimir recibo
+          </Link>
+        </div>
+      </Modal>
+    );
   }
 
   const e = errores.campos;

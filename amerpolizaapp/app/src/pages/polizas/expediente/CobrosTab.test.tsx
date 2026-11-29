@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import * as api from '../../../api/expediente';
@@ -301,5 +302,55 @@ describe('ayudas de cobro', () => {
     expect(api.claseDeEstadoCobro('En mora')).toBe('st-vencida');
     expect(api.claseDeEstadoCobro('Pago comprometido')).toBe('st-vencer');
     expect(api.claseDeEstadoCobro('Pendiente')).toBe('st-off');
+  });
+});
+
+describe('HU-034 · recibo de caja desde la cartera', () => {
+  it('CA-1 · un pago recibido por AMER ofrece su recibo y la bitácora lo enlaza', async () => {
+    const usuario = userEvent.setup();
+    const conRecibo = pago({ recibo_id: 9, recibo_numero: 'RC01-000009' });
+    vi.mocked(api.obtenerBitacoraCobro)
+      .mockResolvedValueOnce(bitacora())
+      .mockResolvedValue(bitacora({ pagos: [conRecibo] }));
+    vi.mocked(api.registrarPago).mockResolvedValue(conRecibo);
+    render(
+      <MemoryRouter>
+        <CobrosTab polizaId={7} />
+      </MemoryRouter>,
+    );
+    await usuario.click(await screen.findByTestId('btn-registrar-pago'));
+    await usuario.type(screen.getByTestId('pago-valor'), '300.000');
+    await usuario.click(screen.getByTestId('btn-guardar-pago'));
+
+    expect(await screen.findByTestId('pago-recibo-numero')).toHaveTextContent('RC01-000009');
+    expect(screen.getByTestId('pago-recibo-ver')).toHaveAttribute('href', '/cobros/recibos/9');
+    expect(await screen.findByTestId('cobro-recibo')).toHaveTextContent('RC01-000009');
+    await usuario.click(screen.getByTestId('pago-recibo-cerrar'));
+    expect(screen.queryByTestId('pago-recibo')).not.toBeInTheDocument();
+  });
+
+  it('CA-2 · un pago directo a la aseguradora cierra el modal sin recibo', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.registrarPago).mockResolvedValue(pago({ recibido_por: 'aseguradora', recibo_id: null }));
+    render(<CobrosTab polizaId={7} />);
+    await usuario.click(await screen.findByTestId('btn-registrar-pago'));
+    await usuario.type(screen.getByTestId('pago-valor'), '300.000');
+    await usuario.click(screen.getByTestId('btn-guardar-pago'));
+    await waitFor(() => expect(screen.queryByTestId('btn-guardar-pago')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('pago-recibo')).not.toBeInTheDocument();
+  });
+
+  it('CA-4 · el pago anulado y su reverso se ven en la bitácora', () => {
+    const entradas = api.entradasDeBitacora({
+      gestiones: [],
+      pagos: [
+        pago({ id: 3, valor: '-300000', reversa_de_id: 2, recibo_id: 9, recibo_numero: 'RC01-000009', referencia: '', registrado_en: '2026-06-16T10:00:00Z' }),
+        pago({ anulado: true, recibo_id: 9, recibo_numero: 'RC01-000009' }),
+      ],
+    });
+    expect(entradas[0].titulo).toBe('Anulación de pago −$ 300.000');
+    expect(entradas[0].detalle).not.toContain('Recibió');
+    expect(entradas[0].recibo).toEqual({ id: 9, numero: 'RC01-000009' });
+    expect(entradas[1].etiqueta).toBe('Anulado');
   });
 });

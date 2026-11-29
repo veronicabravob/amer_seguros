@@ -5,8 +5,9 @@
 - Plan (D2, D3): `numero_de_cuotas`, `fechas_de_vencimiento`, `repartir` y `plan`. Funciones puras.
 - Estado (D4): `estado_de_cuota`, `dias_de_mora` y `condicion_estado` (la misma regla en SQL).
 - Escritura (D5, D6, D8): `sincronizar` (genera o regenera sin tocar lo pagado), `aplicar` (reparte
-  un pago entre las cuotas) y `asegurar` (materializa las cuotas de una póliza anterior y aplica sus
-  pagos). `valor_pagado` sólo lo escribe este módulo.
+  un pago entre las cuotas), `revertir` (HU-034 D5: el reverso a las mismas cuotas) y `asegurar`
+  (materializa las cuotas de una póliza anterior y aplica sus pagos). `valor_pagado` sólo lo
+  escribe este módulo.
 """
 
 from dataclasses import dataclass
@@ -279,8 +280,13 @@ def sincronizar(poliza: Poliza, usuario=None) -> Cambio:
     """
     cambio = Cambio(periodicidad_fijada=_fijar_periodicidad(poliza))
     actuales = list(Cuota.objects.filter(poliza=poliza).order_by("fecha_vencimiento", "numero"))
-    conservadas = [c for c in actuales if c.valor_pagado > CERO]
-    libres = [c for c in actuales if c.valor_pagado <= CERO]
+    # HU-034 D5: una cuota con aplicaciones (aunque un reverso la haya dejado en cero) se conserva:
+    # guarda la historia del pago y la FK de la aplicación es RESTRICT.
+    con_aplicaciones = set(
+        AplicacionPago.objects.filter(cuota__in=actuales).values_list("cuota_id", flat=True)
+    )
+    conservadas = [c for c in actuales if c.valor_pagado > CERO or c.pk in con_aplicaciones]
+    libres = [c for c in actuales if c not in conservadas]
     pendiente = Decimal(poliza.total_pagar).quantize(CENTAVO) - sum(
         (c.valor for c in conservadas), CERO
     )
@@ -378,11 +384,29 @@ def aplicar(pago: PagoCobro, monto: Decimal, cuota_objetivo: Cuota | None = None
     return aplicaciones
 
 
+def revertir(reverso: PagoCobro, original: PagoCobro) -> list:
+    """HU-034 D5: aplica el reverso a las mismas cuotas del pago original con el valor en
+    negativo y baja `valor_pagado` en lo mismo. Así Σ aplicaciones de cada cuota sigue siendo su
+    `valor_pagado` y toda suma sobre pagos o aplicaciones queda neta."""
+    aplicaciones = []
+    for aplicacion in original.aplicaciones.all():
+        aplicaciones.append(
+            AplicacionPago.objects.create(
+                pago=reverso, cuota_id=aplicacion.cuota_id, valor=-aplicacion.valor
+            )
+        )
+        Cuota.objects.filter(pk=aplicacion.cuota_id).update(
+            valor_pagado=F("valor_pagado") - aplicacion.valor
+        )
+    return aplicaciones
+
+
 def pagos_sin_aplicar(poliza: Poliza):
-    """Pagos de la póliza con una parte aún no aplicada a cuotas, del más antiguo al más nuevo."""
+    """Pagos de la póliza con una parte aún no aplicada a cuotas, del más antiguo al más nuevo.
+    Ni los reversos ni los pagos revertidos (HU-034 D5) se vuelven a aplicar."""
     dinero = DecimalField(max_digits=14, decimal_places=2)
     return (
-        PagoCobro.objects.filter(poliza=poliza)
+        PagoCobro.objects.filter(poliza=poliza, reversa_de__isnull=True, reverso__isnull=True)
         .annotate(aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero))
         .filter(valor__gt=F("aplicado"))
         .order_by("fecha", "creado_en", "id")
@@ -393,9 +417,8 @@ def polizas_con_pagos_sin_aplicar():
     """Ids de las pólizas con algún pago aún no aplicado del todo (para `generar_cuotas`)."""
     dinero = DecimalField(max_digits=14, decimal_places=2)
     return (
-        PagoCobro.objects.annotate(
-            aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero)
-        )
+        PagoCobro.objects.filter(reversa_de__isnull=True, reverso__isnull=True)
+        .annotate(aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero))
         .filter(valor__gt=F("aplicado"))
         .values("poliza_id")
     )

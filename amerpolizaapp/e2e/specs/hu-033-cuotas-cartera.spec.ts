@@ -151,6 +151,8 @@ test.describe('Requirement · Pago aplicado a cuotas', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-033-modal-pago.png'), fullPage: true });
     await page.getByTestId('btn-guardar-pago').click();
     await expect(page.getByTestId('btn-guardar-pago')).toHaveCount(0);
+    // HU-034: el pago recibido por AMER emite su recibo; se cierra la confirmación.
+    await page.getByTestId('pago-recibo-cerrar').click();
 
     const filas = filasCuota(page);
     await expect(filas.nth(0).getByTestId('cuota-estado')).toHaveText('Pagada');
@@ -197,6 +199,8 @@ test.describe('Requirement · Cartera en el detalle de la póliza', () => {
 
 test.describe('Requirement · Importación y completado de la cartera', () => {
   test('@regresion Base importada antes de HU-033', async ({ page }) => {
+    // Corre seis comandos de Django (`uv run`, 5–7 s cada uno en Windows): no cabe en 30 s.
+    test.slow();
     const numeroPoliza = numeroUnico('IMP');
     const id = polizaConPlan({ numero: numeroPoliza, periodicidad: '', conPlan: false, inicio: 0, fin: 365 });
     enLaBaseDePruebas(
