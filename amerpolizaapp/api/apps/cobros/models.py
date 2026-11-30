@@ -8,8 +8,9 @@ bitácora de HU-029. Aquí van los modelos de agencia:
   `PagoCobro.recibo`; la anulación revierte los pagos con un pago de reverso (D5).
 - HU-035 (design D1): `GiroAseguradora` (lo que AMER le gira a una aseguradora de las primas que
   recibió) y `DetalleGiro` (cada peso girado atado a la `AplicacionPago` que lo originó).
-- Siguen: `PagoComisionAseguradora` y `AplicacionComision` (HU-036), `LiquidacionVendedor` y
-  `DetalleLiquidacion` (HU-037).
+- HU-036 (design D1): `PagoComisionAseguradora` (lo que una aseguradora le paga a AMER de
+  comisiones) y `AplicacionComision` (cada peso cobrado atado a la `Cuota` cuya comisión salda).
+- Siguen: `LiquidacionVendedor` y `DetalleLiquidacion` (HU-037).
 """
 
 from decimal import Decimal
@@ -231,3 +232,90 @@ class DetalleGiro(models.Model):
 
     def __str__(self):
         return f"{self.valor} del giro {self.giro_id}"
+
+
+class PagoComisionAseguradora(ModeloAuditable):
+    """Pago de comisiones que una aseguradora le hace a AMER (HU-036 D1, D4–D6).
+
+    `numero` = `PC-{consecutivo:06d}` (global). `valor` = Σ de sus aplicaciones (lo que recibió
+    AMER, neto de los cobrados de más que descuenta). `retenciones`: las que informa la aseguradora,
+    sólo informativas (la comisión causada ya es neta de retenciones). Sólo cambian el estado y
+    los datos de la anulación.
+    """
+
+    class Estado(models.TextChoices):
+        REGISTRADO = "registrado", "Registrado"
+        ANULADO = "anulado", "Anulado"
+
+    consecutivo = models.PositiveIntegerField("consecutivo", unique=True)
+    numero = models.CharField("número", max_length=20, unique=True)
+    aseguradora = models.ForeignKey(
+        "catalogos.Aseguradora",
+        verbose_name="aseguradora",
+        on_delete=models.PROTECT,
+        related_name="pagos_comision",
+    )
+    fecha = models.DateField("fecha del pago", db_index=True)
+    medio = models.CharField("medio", max_length=20, choices=GiroAseguradora.Medio.choices)
+    referencia = models.CharField("referencia", max_length=120)
+    observacion = models.CharField("observación", max_length=300, blank=True)
+    valor = _dinero("valor recibido")
+    retenciones = _dinero("retenciones informadas")
+    estado = models.CharField(
+        "estado", max_length=12, choices=Estado.choices, default=Estado.REGISTRADO
+    )
+    motivo_anulacion = models.CharField("motivo de anulación", max_length=300, blank=True)
+    anulado_en = models.DateTimeField("anulado en", null=True, blank=True)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="anulado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pagos_comision_anulados",
+    )
+
+    class Meta:
+        verbose_name = "pago de comisiones"
+        verbose_name_plural = "pagos de comisiones"
+        ordering = ["-fecha", "-consecutivo"]
+
+    def __str__(self):
+        return self.numero
+
+
+class AplicacionComision(models.Model):
+    """Parte de un pago de comisiones aplicada a la comisión causada de una cuota (HU-036 D1).
+
+    Negativa cuando descuenta un cobrado de más (recibo anulado después de cobrar, D5).
+    """
+
+    pago = models.ForeignKey(
+        PagoComisionAseguradora,
+        verbose_name="pago de comisiones",
+        on_delete=models.CASCADE,
+        related_name="aplicaciones",
+    )
+    cuota = models.ForeignKey(
+        "polizas.Cuota",
+        verbose_name="cuota",
+        on_delete=models.PROTECT,
+        related_name="aplicaciones_comision",
+    )
+    valor = models.DecimalField("valor cobrado", max_digits=14, decimal_places=2)
+
+    class Meta:
+        verbose_name = "aplicación de comisión"
+        verbose_name_plural = "aplicaciones de comisión"
+        ordering = ["pago", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pago", "cuota"], name="cobros_aplicacion_comision_unica"
+            ),
+            models.CheckConstraint(
+                condition=~Q(valor=0), name="cobros_aplicacion_comision_no_cero"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.valor} del pago de comisiones {self.pago_id}"

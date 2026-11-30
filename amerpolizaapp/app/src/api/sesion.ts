@@ -22,6 +22,8 @@ export type Accion =
   | 'giros.registrar'
   | 'giros.anular'
   | 'comisiones.ver'
+  | 'comisiones.cobrar'
+  | 'comisiones.anular'
   | 'notificaciones.enviar'
   | 'notificaciones.procesar'
   | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios' | 'vendedores'}.${'ver' | 'gestionar'}`;

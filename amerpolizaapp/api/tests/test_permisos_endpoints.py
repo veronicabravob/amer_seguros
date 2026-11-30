@@ -119,6 +119,13 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/cobros/giros"): "giros.registrar",
     ("GET", "/cobros/giros/{giro_id}"): "giros.registrar",
     ("POST", "/cobros/giros/{giro_id}/anular"): "giros.anular",
+    # HU-036: comisiones por cobrar y pagos de comisiones.
+    ("GET", "/cobros/comisiones-por-cobrar"): "comisiones.cobrar",
+    ("GET", "/cobros/comisiones-por-cobrar/{aseguradora_id}"): "comisiones.cobrar",
+    ("POST", "/cobros/pagos-comision"): "comisiones.cobrar",
+    ("GET", "/cobros/pagos-comision"): "comisiones.cobrar",
+    ("GET", "/cobros/pagos-comision/{pago_id}"): "comisiones.cobrar",
+    ("POST", "/cobros/pagos-comision/{pago_id}/anular"): "comisiones.anular",
     ("GET", "/polizas/{poliza_id}/siniestros"): "polizas.ver",
     ("POST", "/polizas/{poliza_id}/siniestros"): "polizas.editar",
     ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",

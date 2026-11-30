@@ -111,8 +111,11 @@ AMER, recibo imprimible, anulación con pago de reverso y cuadre de caja diario 
 **HU-035 (Must, implementada):** por pagar a aseguradoras: saldo por girar de cada aseguradora
 (sólo lo recibido por AMER), giros parciales o de todo lo pendiente con comprobante, giro neto de
 comisión y saldo a favor por recibos anulados después de girar.
-**HU-036 y HU-037 (pendientes):** comisiones por cobrar y liquidación de vendedores configurable
-(por emisión o sólo lo pagado).
+**HU-036 (Should, implementada):** comisiones por cobrar a las aseguradoras: comisión neta causada
+al pagarse cada cuota (por AMER o la aseguradora directo, sin los pagos del sistema anterior),
+cobrada por pagos de comisiones o retenida en giros netos, pagos parciales o de todo lo pendiente
+con comprobante y anulación, sólo para el Administrador.
+**HU-037 (pendiente):** liquidación de vendedores configurable (por emisión o sólo lo pagado).
 
 ## Qué queda fuera de este backlog (por ahora)
 

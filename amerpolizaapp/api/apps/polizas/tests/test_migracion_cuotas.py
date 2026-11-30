@@ -9,9 +9,15 @@ from django.db.migrations.executor import MigrationExecutor
 
 
 def _con_polizas_en(migracion: str) -> list[tuple[str, str]]:
-    """Todas las apps en su última migración, salvo pólizas en `migracion`."""
+    """Todas las apps en su última migración, salvo pólizas en `migracion` y cobros en 0001.
+
+    Cobros 0002 (HU-035) y siguientes dependen de pólizas 0013: con pólizas antes de esa
+    migración, cobros sólo puede estar en 0001 (de la que depende pólizas 0013)."""
     hojas = MigrationExecutor(connection).loader.graph.leaf_nodes()
-    return [n for n in hojas if n[0] != "polizas"] + [("polizas", migracion)]
+    return [n for n in hojas if n[0] not in ("polizas", "cobros")] + [
+        ("cobros", "0001_recibos_cuadre_caja"),
+        ("polizas", migracion),
+    ]
 
 
 def _migrar(destino):

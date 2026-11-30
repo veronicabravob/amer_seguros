@@ -72,6 +72,10 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     "giros.registrar": _solo(ADMIN, COBROS),
     "giros.anular": _solo(ADMIN),
     "comisiones.ver": _solo(ADMIN),
+    # HU-036 D7: comisiones por cobrar a las aseguradoras (ver y registrar pagos) y anular pagos.
+    # Sólo con `comisiones.ver` (HU-020 RN-2): hoy, el Administrador.
+    "comisiones.cobrar": _solo(ADMIN),
+    "comisiones.anular": _solo(ADMIN),
     "configuracion.ver": _solo(ADMIN),
     "aseguradoras.ver": _todos(),
     "aseguradoras.gestionar": _solo(ADMIN),

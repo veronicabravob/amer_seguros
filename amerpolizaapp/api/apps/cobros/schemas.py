@@ -358,3 +358,137 @@ class GiroOut(GiroFilaOut):
 
 class AnularGiroIn(Schema):
     motivo: str = Field("", max_length=300, description="Obligatorio, al menos 10 caracteres")
+
+
+# --- HU-036: comisiones por cobrar y pagos de comisiones ------------------------------------
+
+
+class ComisionAseguradoraOut(Schema):
+    aseguradora_id: int
+    aseguradora: str
+    nit: str
+    gira_neto: bool
+    causada: Decimal = Field(..., description="Comisión neta causada por lo pagado")
+    cobrada: Decimal = Field(..., description="Pagos de comisiones + comisión de giros netos")
+    cobrada_giros: Decimal = Field(..., description="Parte cobrada retenida en giros netos")
+    por_cobrar: Decimal = Field(..., description="Causada − cobrada")
+    cobrado_de_mas: Decimal = Field(..., description="Suma de las cuotas cobradas de más (≤ 0)")
+    cuotas: int = Field(..., description="Cuotas con comisión por cobrar")
+    desde: date | None = Field(..., description="Pago más antiguo por cobrar")
+
+
+class TotalesComisionesOut(Schema):
+    causada: Decimal
+    cobrada: Decimal
+    cobrada_giros: Decimal
+    por_cobrar: Decimal
+    cuotas: int
+
+
+class ComisionesPorCobrarOut(Schema):
+    resultados: list[ComisionAseguradoraOut]
+    totales: TotalesComisionesOut
+
+
+class CuotaComisionOut(Schema):
+    cuota_id: int
+    etiqueta: str
+    poliza_id: int
+    poliza_numero: str
+    cliente: str
+    documento: str
+    estado_poliza: str
+    fecha_pago: date | None = Field(..., description="Pago más antiguo que causa la comisión")
+    vias: list[str] = Field(..., description="Quién recibió los pagos (AMER, aseguradora)")
+    pagado: Decimal = Field(..., description="Pagado que causa comisión, neto de reversos")
+    bruta: Decimal
+    retenciones: Decimal
+    causada: Decimal = Field(..., description="Comisión neta causada")
+    cobrada_pagos: Decimal
+    cobrada_giros: Decimal
+    cobrada: Decimal
+    por_cobrar: Decimal = Field(..., description="Negativo: cobrado de más (se descuenta)")
+    cobrado_de_mas: bool
+
+
+class TotalesComisionAseguradoraOut(Schema):
+    causada: Decimal
+    cobrada: Decimal
+    cobrada_giros: Decimal
+    por_cobrar: Decimal
+    cobrado_de_mas: Decimal
+    saldo: Decimal
+    cuotas: int
+
+
+class DetalleComisionesOut(Schema):
+    aseguradora: AseguradoraGiroOut
+    cuotas: list[CuotaComisionOut]
+    totales: TotalesComisionAseguradoraOut
+    puede_registrar: bool
+
+
+class PagoComisionIn(Schema):
+    aseguradora_id: int | None = None
+    fecha: date | None = Field(None, description="Por omisión, hoy")
+    medio: str = ""
+    referencia: str = Field("", max_length=120)
+    observacion: str = Field("", max_length=300)
+    retenciones: Decimal | None = Field(
+        None, max_digits=14, decimal_places=2, description="Informadas por la aseguradora"
+    )
+    todo: bool = Field(False, description="Todo lo pendiente")
+    valor: Decimal | None = Field(
+        None,
+        max_digits=14,
+        decimal_places=2,
+        description="Con `todo`: lo recibido, aplicado de lo más antiguo a lo más nuevo",
+    )
+    cuotas: list[CuotaGiroIn] = []
+
+
+class PagoComisionFilaOut(Schema):
+    id: int
+    numero: str = Field(..., description='Consecutivo: "PC-000042"')
+    fecha: date
+    aseguradora_id: int
+    aseguradora: str
+    medio: str
+    medio_texto: str
+    referencia: str
+    valor: Decimal
+    retenciones: Decimal
+    estado: str
+    estado_texto: str
+
+
+class PagosComisionPaginaOut(Schema):
+    resultados: list[PagoComisionFilaOut]
+    total: int
+    pagina: int
+    tam: int
+    paginas: int
+    aseguradoras: list[OpcionOut]
+
+
+class CuotaCobradaOut(Schema):
+    cuota_id: int
+    etiqueta: str
+    poliza_id: int
+    poliza_numero: str
+    cliente: str
+    documento: str
+    valor: Decimal
+
+
+class PagoComisionOut(PagoComisionFilaOut):
+    observacion: str
+    aseguradora_detalle: AseguradoraGiroOut
+    registrado_por: str | None
+    registrado_en: datetime
+    motivo_anulacion: str
+    anulado_en: datetime | None
+    anulado_por: str | None
+    cobrado_de_mas: Decimal
+    cuotas: list[CuotaCobradaOut]
+    puede_anular: bool

@@ -15,7 +15,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -24,6 +24,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora
+from apps.comisiones import causacion
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
@@ -38,7 +39,6 @@ from .recibos import _validar_motivo
 
 CERO = Decimal("0.00")
 CENTAVO = Decimal("0.01")
-PESO = Decimal("1")
 TAM_PAGINA = 25
 TAM_MAXIMO = 100
 DINERO = DecimalField(max_digits=14, decimal_places=2)
@@ -76,11 +76,9 @@ def formato_numero(consecutivo: int) -> str:
 
 
 def comision_de(poliza: Poliza, valor: Decimal) -> Decimal:
-    """D4: comisión neta de la agencia proporcional a lo girado, redondeada al peso."""
-    if not poliza.total_pagar:
-        return CERO
-    bruta = poliza.comision_neta * valor / poliza.total_pagar
-    return bruta.quantize(PESO, ROUND_HALF_UP).quantize(CENTAVO)
+    """D4: comisión neta de la agencia proporcional a lo girado, redondeada al peso (la misma
+    proporción con la que HU-036 causa la comisión, `apps.comisiones.causacion`)."""
+    return causacion.comision_neta_de(poliza, valor)
 
 
 def ve_comisiones(usuario) -> bool:
