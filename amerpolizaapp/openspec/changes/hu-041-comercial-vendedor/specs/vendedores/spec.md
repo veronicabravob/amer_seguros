@@ -3,7 +3,7 @@
 ### Requirement: Cuenta enlazada en el listado de vendedores
 
 El listado de vendedores DEBE (MUST) mostrar, para cada vendedor, el nombre de la cuenta de usuario
-enlazada o «Sin cuenta». El API DEBE permitir listar sólo los vendedores sin cuenta enlazada.
+enlazada o «Sin cuenta». El API DEBE permitir listar sólo los vendedores con o sin cuenta enlazada.
 
 #### Scenario: Vendedor con y sin cuenta
 

@@ -5,31 +5,34 @@
 AMER creó las cuentas de sus comerciales con el perfil «Asesor comercial», pero al emitir una
 póliza el asistente no les deja asignar vendedor («Sin vendedor enlazado a tu cuenta») y no pueden
 emitir. El vendedor es un registro aparte con una cuenta enlazada opcional; el Asesor sólo puede
-asignar el vendedor enlazado a su cuenta y la emisión exige vendedor. Una cuenta nueva no tiene
-vendedor enlazado y hoy no hay en la interfaz un lugar donde enlazarlo: el formulario del vendedor
-sólo muestra la cuenta, no la deja elegir.
+asignar el vendedor enlazado a su cuenta y la emisión exige vendedor. Una cuenta nueva no tenía
+vendedor y en la interfaz no había dónde enlazarlo: el formulario del vendedor sólo mostraba la
+cuenta. Decisión de la usuaria (30-nov): crear la cuenta de un comercial **debe** dejarlo con su
+vendedor, en la misma operación, sin pasos aparte.
 
 ## What Changes
 
-- **Formulario de usuario** (Configuración › Usuarios): con el perfil «Asesor comercial», una
-  sección «Vendedor» para enlazar un vendedor activo sin cuenta, crear el vendedor con los datos
-  de la cuenta (nombre, sede, correo y celular; pide tipo y número de documento; esquema de
-  comisión en 0 % para completar después en Configuración › Vendedores) o dejarlo para después.
-  Funciona al crear y al editar; al editar muestra el vendedor enlazado con enlace a su ficha y
-  permite cambiarlo o quitarlo.
-- **API de usuarios**: `POST /api/usuarios` y `PUT /api/usuarios/{id}` aceptan
-  `vendedor_accion` (`enlazar`, `crear`, `quitar`) con `vendedor_id` o
-  `vendedor_tipo_documento` + `vendedor_documento`, en la misma transacción que la cuenta.
-  Las respuestas traen el vendedor enlazado (`vendedor_id`, `vendedor`, `vendedor_activo`) y
-  `sin_vendedor`. Sin `vendedor_accion` nada cambia (compatible con lo existente).
-- **API de vendedores**: `GET /api/vendedores?sin_cuenta=true` lista los vendedores sin cuenta.
-- **Listado de usuarios**: etiqueta «Sin vendedor» (o «Vendedor inactivo») en los Asesores
-  comerciales que no pueden emitir.
-- **Listado de vendedores**: columna «Cuenta» con la cuenta enlazada o «Sin cuenta».
-- **Asistente de póliza** (paso 4): si la cuenta no tiene vendedor que asignar, un mensaje claro
-  en vez de un selector vacío.
-- Sólo el Administrador enlaza (permisos `usuarios.gestionar` existentes). La regla de que el
-  Asesor sólo asigna su propio vendedor no cambia.
+- **Formulario de usuario**: con el perfil «Asesor comercial» pide tipo y número de documento
+  (obligatorios si la cuenta no tiene vendedor). Al guardar, el API enlaza el vendedor activo sin
+  cuenta de ese documento o crea uno con los datos de la cuenta (nombre, correo, celular, sede),
+  persona natural, comisión en 0 %. El listado avisa «Se creó el vendedor; completa su comisión en
+  Configuración › Vendedores» con enlace a su ficha. Al editar muestra el vendedor enlazado (con
+  enlace) y permite cambiarlo por el de otro documento. Igual al cambiar el perfil a comercial.
+- **Sincronización**: lo que cambia en la cuenta (nombre, correo, celular, sede) pasa a su vendedor
+  persona natural. Desactivar la cuenta o cambiarle el perfil no toca el vendedor.
+- **API de usuarios**: `POST`/`PUT /api/usuarios` aceptan `vendedor_tipo_documento` y
+  `vendedor_documento`; las respuestas traen `vendedor_id`, `vendedor`, `vendedor_activo`,
+  `sin_vendedor` y `vendedor_creado`.
+- **API de vendedores**: `GET /api/vendedores?sin_cuenta=true|false`.
+- **Comando** `manage.py enlazar_vendedores [--aplicar]` para los comerciales que ya existían sin
+  vendedor: enlaza por correo o nombre con coincidencia única y lista los pendientes.
+- **Listado de usuarios**: etiqueta «Sin vendedor» / «Vendedor inactivo» que lleva al formulario
+  para completar el documento.
+- **Listado de vendedores**: columna «Cuenta».
+- **Asistente de póliza** (paso 4): si no hay vendedor que asignar, un mensaje claro en vez de un
+  selector vacío.
+- La regla de que el Asesor sólo asigna su propio vendedor no cambia; sólo el Administrador
+  gestiona cuentas.
 
 ## Capabilities
 
@@ -39,17 +42,19 @@ _(ninguna)_
 
 ### Modified Capabilities
 
-- `usuarios`: enlace de la cuenta del Asesor comercial a un vendedor desde el formulario de la
-  cuenta y aviso de comerciales sin vendedor en el listado.
-- `vendedores`: indicación de la cuenta enlazada en el listado.
+- `usuarios`: vendedor automático del comercial, sincronización con su vendedor, aviso de
+  comerciales sin vendedor y comando de enlace de los existentes.
+- `vendedores`: cuenta enlazada en el listado.
 - `emision-polizas`: mensaje cuando la cuenta no tiene vendedor que asignar.
 
 ## Impact
 
-- `api/apps/comisiones/vendedores.py` (enlazar, crear para la cuenta, quitar, filtro sin cuenta),
-  `api/apps/comisiones/api.py`.
+- `api/apps/comisiones/vendedores.py` (`asegurar_vendedor`, `sincronizar_con_cuenta`, filtro
+  `sin_cuenta`), `enlace_cuentas.py`, comando `enlazar_vendedores`, `api.py`.
 - `api/apps/usuarios/gestion.py`, `schemas.py`.
-- `app/src/api/usuarios.ts`, `app/src/api/vendedores.ts`,
-  `app/src/pages/config/UsuarioFormPage.tsx`, `UsuariosListPage.tsx`, `VendedoresListPage.tsx`,
-  `app/src/pages/polizas/PolizaCreatePage.tsx` (sólo el bloque del vendedor del paso 4).
+- `app/src/api/usuarios.ts`, `app/src/pages/config/UsuarioFormPage.tsx`, `UsuariosListPage.tsx`,
+  `VendedoresListPage.tsx`, `app/src/pages/polizas/PolizaCreatePage.tsx` (sólo el bloque del
+  vendedor del paso 4).
 - Sin migraciones: el enlace ya existe (`Vendedor.usuario`, OneToOne opcional).
+- Compatibilidad: crear o editar (sin vendedor) un «Asesor comercial» por el API ahora exige
+  `vendedor_documento`.
