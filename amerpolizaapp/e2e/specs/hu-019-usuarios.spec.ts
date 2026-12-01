@@ -17,6 +17,8 @@ const CABECERAS = { 'X-AMER-Solicitud': '1' };
 const CLAVE = 'Clave2026segura';
 
 const sufijo = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+/** HU-041: documento sintético y único para el vendedor de un Asesor comercial. */
+const documentoFicticio = () => `9${Date.now().toString().slice(-7)}${Math.floor(Math.random() * 100)}`;
 
 async function entrarComo(page: Page, correo: string = CUENTAS.administradora.correo) {
   await page.goto('/login');
@@ -79,6 +81,8 @@ async function crearCuenta(
       sede_id: datos.sede_id,
       password: CLAVE,
       password_confirmacion: CLAVE,
+      // HU-041: el Asesor comercial se crea con el documento de su vendedor.
+      vendedor_documento: datos.rol === 'Asesor comercial' ? documentoFicticio() : null,
     },
   });
   expect(respuesta.status()).toBe(201);
@@ -115,6 +119,9 @@ async function llenarAlta(page: Page, datos: DatosAlta) {
   await page.getByTestId('campo-nombre_usuario').fill(datos.nombre_usuario);
   await page.getByTestId('campo-password').fill(datos.password ?? CLAVE);
   await page.getByTestId('campo-password_confirmacion').fill(datos.confirmacion ?? datos.password ?? CLAVE);
+  if ((datos.rol ?? 'Asesor comercial') === 'Asesor comercial') {
+    await page.getByTestId('campo-vendedor_documento').fill(documentoFicticio());
+  }
 }
 
 /** Una página nueva, con su propio navegador sin sesión. */

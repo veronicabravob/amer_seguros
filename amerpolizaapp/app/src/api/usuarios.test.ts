@@ -21,6 +21,8 @@ const COMPLETO: UsuarioFormulario = {
   sede_id: '2',
   password: 'Clave2026',
   password_confirmacion: 'Clave2026',
+  vendedor_tipo_documento: 'C.C.',
+  vendedor_documento: '1000200300',
 };
 
 describe('validarUsuario', () => {
@@ -61,6 +63,33 @@ describe('validarUsuario', () => {
   });
 });
 
+describe('HU-041 · documento del vendedor del comercial', () => {
+  it('es obligatorio para un Asesor comercial sin vendedor', () => {
+    const errores = validarUsuario({ ...COMPLETO, vendedor_documento: ' ' }, { creando: true });
+
+    expect(errores).toEqual({ vendedor_documento: MENSAJE_OBLIGATORIO });
+  });
+
+  it('no se pide si ya tiene vendedor ni para otros perfiles', () => {
+    const sinDocumento = { ...COMPLETO, vendedor_documento: '' };
+
+    expect(validarUsuario(sinDocumento, { creando: false, conVendedor: true })).toEqual({});
+    expect(validarUsuario({ ...sinDocumento, rol: 'Cobros' }, { creando: true })).toEqual({});
+  });
+
+  it('viaja sólo para el Asesor comercial y si se escribió', () => {
+    expect(cuerpoDe(COMPLETO)).toMatchObject({
+      vendedor_tipo_documento: 'C.C.',
+      vendedor_documento: '1000200300',
+    });
+    expect(cuerpoDe({ ...COMPLETO, rol: 'Cobros' })).toMatchObject({
+      vendedor_tipo_documento: null,
+      vendedor_documento: null,
+    });
+    expect(cuerpoDe({ ...COMPLETO, vendedor_documento: '' }).vendedor_documento).toBeNull();
+  });
+});
+
 describe('cuerpoDe', () => {
   it('recorta los textos y convierte la sede en número', () => {
     const cuerpo = cuerpoDe(COMPLETO);
@@ -97,6 +126,11 @@ describe('formularioDe', () => {
       activo: true,
       iniciales: 'LG',
       creado_en: '2026-11-10T10:00:00Z',
+      vendedor_id: null,
+      vendedor: null,
+      vendedor_activo: null,
+      sin_vendedor: false,
+      vendedor_creado: false,
     };
 
     expect(formularioDe(usuario)).toEqual({
@@ -108,6 +142,8 @@ describe('formularioDe', () => {
       sede_id: '3',
       password: '',
       password_confirmacion: '',
+      vendedor_tipo_documento: 'C.C.',
+      vendedor_documento: '',
     });
     expect(formularioDe({ ...usuario, sede_id: null }).sede_id).toBe('');
   });

@@ -841,19 +841,27 @@ export default function PolizaCreatePage() {
                   <p className="form-hd">Asigna el vendedor y revisa antes de guardar.</p>
                   <div className="fgrid" style={{ marginBottom: 22 }}>
                     <Campo id="vendedor" label="Vendedor asignado" requerido error={errores.vendedor_id} testError="vendedor_id">
-                      <select
-                        id="vendedor"
-                        className={`inp${errores.vendedor_id ? ' err' : ''}`}
-                        value={form.vendedor_id ?? ''}
-                        onChange={(e) => cambiar('vendedor_id', e.target.value === '' ? null : Number(e.target.value))}
-                        disabled={(vendedores.datos ?? []).length <= 1}
-                        data-testid="campo-vendedor_id"
-                      >
-                        {(vendedores.datos ?? []).length === 0 && <option value="">Sin vendedor enlazado a tu cuenta</option>}
-                        {(vendedores.datos ?? []).map((a) => (
-                          <option key={a.id} value={a.id}>{a.nombre}{a.sede ? ` · ${a.sede}` : ''}</option>
-                        ))}
-                      </select>
+                      {vendedores.datos !== null && vendedores.datos.length === 0 ? (
+                        // HU-041 D7: sin vendedor que asignar, un mensaje claro en vez de un selector vacío.
+                        <div className="aviso-wn" id="vendedor" role="alert" style={{ margin: 0 }} data-testid="vendedor-sin-enlace">
+                          {puede('vendedores.gestionar')
+                            ? 'No hay vendedores activos. Créalos en Configuración › Vendedores.'
+                            : 'Tu cuenta no está enlazada a un vendedor. Pide al Administrador que la enlace en Configuración › Usuarios.'}
+                        </div>
+                      ) : (
+                        <select
+                          id="vendedor"
+                          className={`inp${errores.vendedor_id ? ' err' : ''}`}
+                          value={form.vendedor_id ?? ''}
+                          onChange={(e) => cambiar('vendedor_id', e.target.value === '' ? null : Number(e.target.value))}
+                          disabled={(vendedores.datos ?? []).length <= 1}
+                          data-testid="campo-vendedor_id"
+                        >
+                          {(vendedores.datos ?? []).map((a) => (
+                            <option key={a.id} value={a.id}>{a.nombre}{a.sede ? ` · ${a.sede}` : ''}</option>
+                          ))}
+                        </select>
+                      )}
                     </Campo>
                     <Campo id="fecha_expedicion" label="Fecha de expedición" error={errores.fecha_expedicion}>
                       <input

@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { listarUsuarios, PERFILES, type Perfil } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
 import StatusBadge from '../../components/ui/StatusBadge';
 
-/** HU-019 — listado de cuentas con buscador y filtro por perfil (los filtra el API). */
+type Estado = { vendedorCreado?: { id: number | null; nombre: string | null } } | null;
+
+/**
+ * HU-019 — listado de cuentas con buscador y filtro por perfil (los filtra el API).
+ *
+ * HU-041: señala los Asesores comerciales sin vendedor activo (con acceso a completarlo) y, al
+ * volver de crear uno, avisa que su comisión quedó en 0 %.
+ */
 export default function UsuariosListPage() {
   const navigate = useNavigate();
+  const vendedorCreado = (useLocation().state as Estado)?.vendedorCreado ?? null;
   const [search, setSearch] = useState('');
   const [perfil, setPerfil] = useState<Perfil | ''>('');
 
@@ -37,6 +45,28 @@ export default function UsuariosListPage() {
           Crear usuario
         </Link>
       </div>
+
+      {vendedorCreado !== null && (
+        <div className="aviso-wn" role="status" data-testid="aviso-vendedor-creado">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 8v4M12 16h.01" />
+          </svg>
+          <span>
+            Se creó el vendedor <b>{vendedorCreado.nombre}</b>; completa su comisión en{' '}
+            <Link
+              to={
+                vendedorCreado.id !== null
+                  ? `/configuracion/vendedores/nuevo?id=${vendedorCreado.id}`
+                  : '/configuracion/vendedores'
+              }
+              data-testid="aviso-vendedor-enlace"
+            >
+              Configuración › Vendedores
+            </Link>
+          </span>
+        </div>
+      )}
 
       <div className="toolbar">
         <div className="tb-search" style={{ maxWidth: 320 }}>
@@ -114,7 +144,23 @@ export default function UsuariosListPage() {
                     </div>
                   </td>
                   <td>{u.correo}</td>
-                  <td data-testid="usuario-rol">{u.rol}</td>
+                  <td data-testid="usuario-rol">
+                    {u.rol}
+                    {u.sin_vendedor && (
+                      <>
+                        {' '}
+                        <Link
+                          to={`/configuracion/usuarios/nuevo?id=${u.id}`}
+                          className="badge st-vencer"
+                          aria-label={`Completar el vendedor de ${u.nombre}`}
+                          title="No puede emitir pólizas: completa su documento para crear su vendedor"
+                          data-testid="usuario-sin-vendedor"
+                        >
+                          {u.vendedor_id === null ? 'Sin vendedor' : 'Vendedor inactivo'}
+                        </Link>
+                      </>
+                    )}
+                  </td>
                   <td data-testid="usuario-sede">{u.sede}</td>
                   <td data-testid="usuario-estado">
                     <StatusBadge label={u.estado} cls={u.activo ? 'st-vigente' : 'st-off'} />
