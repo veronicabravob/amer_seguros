@@ -142,7 +142,8 @@ como antes; ids no positivos, valores desconocidos o más de 100 valores → 422
   `LimpiarFiltros.tsx`, `useSeleccionEnUrl.ts`); `Chips` admite `active` como lista. Clases nuevas
   `fm-*` y `.filtros-activos` en `global.css`, con `.sel`, `.seg`, `.ck` y `.btn` existentes; en
   móvil el panel es una hoja inferior.
-- Cambio de OpenSpec: `hu-047-filtros-multiples` (capacidad nueva `filtros-multiples`).
+- Cambio de OpenSpec: `openspec/changes/archive/2026-11-30-hu-047-filtros-multiples` (capacidad
+  nueva `openspec/specs/filtros-multiples`).
 - Pruebas: `apps/core/tests/test_filtros.py`, `apps/*/tests/test_filtros*.py` y los listados;
   vitest de `components/filtros`, páginas y `api/*`; e2e `hu-047-filtros-multiples.spec.ts` y las
   specs de HU-008, 012, 019, 025, 033, 035 y 036 adaptadas (`e2e/apoyo/filtros.ts`).

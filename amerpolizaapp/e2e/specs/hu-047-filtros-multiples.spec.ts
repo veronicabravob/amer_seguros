@@ -2,7 +2,7 @@
  * HU-047 — Filtros múltiples, con búsqueda y exclusión, iguales en toda la aplicación.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/hu-047-filtros-multiples/specs/filtros-multiples/spec.md`. Las expectativas se
+ * `openspec/specs/filtros-multiples/spec.md`. Las expectativas se
  * calculan con el API sobre la base E2E (datos sintéticos de la semilla), así no dependen de lo
  * que hayan creado otras pruebas de la corrida.
  */
