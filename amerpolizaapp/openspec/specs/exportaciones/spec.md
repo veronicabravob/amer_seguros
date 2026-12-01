@@ -3,8 +3,9 @@
 ## Purpose
 Define la exportación a XLSX y CSV de los listados de pólizas y clientes: lo filtrado o lo
 seleccionado, con las columnas del listado recortadas por rol, nombre con módulo y fecha, aviso
-sin registros, límite síncrono y auditoría. Las pólizas se exportan además por rango de fechas y
-con las cifras de la liquidación (prima neta, IVA, prima con IVA) y el ramo principal (HU-042).
+sin registros, límite síncrono y auditoría. Pólizas y clientes se exportan además por rango de
+fechas (expedición o inicio de vigencia; fecha de alta) y las pólizas con las cifras de la
+liquidación (prima neta, IVA, prima con IVA) y el ramo principal (HU-042).
 
 ## Requirements
 
@@ -12,7 +13,8 @@ con las cifras de la liquidación (prima neta, IVA, prima con IVA) y el ramo pri
 
 Los listados de pólizas y de clientes DEBEN (MUST) permitir exportar los registros que cumplen los
 filtros activos (todas las páginas), con las mismas columnas del listado en pantalla y en el mismo
-orden; la exportación de pólizas agrega además las columnas de cifras de HU-042.
+orden; la exportación de pólizas agrega además las columnas de cifras de HU-042 y la de clientes
+la «Fecha de alta» al final.
 
 #### Scenario: Filtros activos
 
@@ -32,10 +34,11 @@ sólo los registros seleccionados.
 ### Requirement: Nombre del archivo
 
 El archivo descargado DEBE (MUST) llamarse con el módulo y la fecha del día (hora de Colombia) y la
-extensión del formato, por ejemplo `polizas-2026-09-11.xlsx`. Si la exportación de pólizas usa un
-rango de fechas, el nombre DEBE indicar la fecha a la que aplica y el rango en lugar de la fecha
-del día, por ejemplo `polizas-expedidas-2026-11-01-a-2026-11-30.xlsx`,
-`polizas-inicio-desde-2026-11-01.csv` o `polizas-expedidas-hasta-2026-11-30.xlsx`.
+extensión del formato, por ejemplo `polizas-2026-09-11.xlsx`. Si la exportación usa un rango de
+fechas, el nombre DEBE indicar la fecha a la que aplica y el rango en lugar de la fecha del día,
+por ejemplo `polizas-expedidas-2026-11-01-a-2026-11-30.xlsx`,
+`polizas-inicio-desde-2026-11-01.csv`, `polizas-expedidas-hasta-2026-11-30.xlsx` o
+`clientes-alta-2026-11-01-a-2026-11-30.csv`.
 
 #### Scenario: Descarga con módulo y fecha
 
@@ -140,3 +143,18 @@ columnas no se muestran en el listado en pantalla. Las de comisión siguen depen
 - **WHEN** un usuario exporta pólizas
 - **THEN** el archivo tiene las columnas «Ramo principal», «Fecha de expedición», «Prima neta (antes de IVA)», «Gastos de expedición», «IVA», «Prima con IVA» y «Total a pagar»
 - **AND** en cada fila la prima neta más el IVA es igual a la prima con IVA
+
+### Requirement: Exportación de clientes por fecha de alta
+
+Al exportar lo filtrado del listado de clientes, el usuario DEBE (MUST) poder acotar por un rango
+de fechas «Desde» / «Hasta» (ambos incluidos y opcionales) sobre la fecha de alta del cliente,
+tomada como el día en Colombia. El rango DEBE combinarse con los filtros activos del listado,
+quedar en la auditoría y el archivo DEBE incluir la columna «Fecha de alta». Una fecha inicial
+posterior a la final NO DEBE (MUST NOT) generar archivo (422 en `desde`; el diálogo no permite
+descargar). El rango no aplica a la exportación de la selección.
+
+#### Scenario: Clientes dados de alta en un rango
+
+- **WHEN** el usuario exporta los clientes de una ciudad con «Desde» 01/11/2026 y «Hasta» 30/11/2026
+- **THEN** el archivo contiene sólo los clientes de esa ciudad dados de alta entre esas fechas, con su «Fecha de alta»
+- **AND** se llama `clientes-alta-2026-11-01-a-2026-11-30.csv`
