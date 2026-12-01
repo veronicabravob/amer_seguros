@@ -12,6 +12,7 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { URL_BASE } from '../apoyo/entorno';
 import { CUENTAS, enLaBaseDePruebas, esRespuestaDeMe, ingresar } from '../apoyo/sesion';
+import { elegirEnFiltro, limpiarFiltro } from '../apoyo/filtros';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
 const CLAVE = 'Clave2026segura';
@@ -290,7 +291,7 @@ test.describe('Requirement · Listado con búsqueda y filtro por perfil', () => 
     const asesor = await crearCuenta(page.request, { rol: 'Asesor comercial', sede_id: tunja });
     await page.reload();
 
-    await page.getByTestId('usuario-filtro-perfil').selectOption('Asesor comercial');
+    await elegirEnFiltro(page, 'usuario-filtro-perfil', ['Asesor comercial']);
 
     await expect(fila(page, CUENTAS.administradora.nombre)).toHaveCount(0);
     await expect(fila(page, asesor.nombre)).toHaveCount(1);
@@ -301,7 +302,7 @@ test.describe('Requirement · Listado con búsqueda y filtro por perfil', () => 
     await page.screenshot({ path: testInfo.outputPath('hu-019-ca3-filtro.png'), fullPage: true });
 
     // La búsqueda por nombre no distingue mayúsculas ni acentos.
-    await page.getByTestId('usuario-filtro-perfil').selectOption('');
+    await limpiarFiltro(page, 'usuario-filtro-perfil');
     await page.getByTestId('usuario-buscador').fill('LAURA GOMEZ');
     await expect(page.getByTestId('usuario-fila')).toHaveCount(1);
     await expect(fila(page, CUENTAS.administradora.nombre)).toHaveCount(1);

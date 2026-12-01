@@ -20,6 +20,7 @@ import {
   type AseguradoraGiros,
 } from '../apoyo/giros';
 import { numeroUnico } from '../apoyo/polizas';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 /** Póliza de la aseguradora con comisión: devuelve su id y su número. */
 function poliza(a: AseguradoraGiros): { id: number; numero: string } {
@@ -227,7 +228,7 @@ test.describe('Requirement · Comprobante, historial y anulación de pagos de co
     const cobro = await cobrarTodo(page, a.id, 'CONS-IMPRIMIR');
 
     await page.goto('/cobros/comisiones');
-    await page.getByTestId('pagos-comision-filtro-aseguradora').selectOption(String(a.id));
+    await elegirEnFiltro(page, 'pagos-comision-filtro-aseguradora', [a.nombre]);
     await expect(page.getByTestId('pago-comision-fila')).toHaveCount(1);
     await page.getByTestId('pago-comision-fila').click();
     await expect(page.getByTestId('pago-comision-numero')).toHaveText(cobro.numero);

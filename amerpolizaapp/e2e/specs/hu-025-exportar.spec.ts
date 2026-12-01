@@ -13,6 +13,7 @@ import { entrarComo } from '../apoyo/catalogos';
 import { descargarDesdeDialogo, hoyEnColombia, leerCsv } from '../apoyo/exportar';
 import { listarPolizasPorApi } from '../apoyo/polizas';
 import { enLaBaseDePruebas } from '../apoyo/sesion';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 async function abrir(page: Page, cuenta: 'administradora' | 'asesor', ruta: string) {
   await entrarComo(page, cuenta);
@@ -98,7 +99,7 @@ test.describe('Requirement · Exportación vacía', () => {
   test('@regresion CA-5 · ningún registro que exportar', async ({ page }, testInfo) => {
     await abrir(page, 'asesor', '/polizas');
     await page.getByTestId('chip-nueva').click();
-    await page.getByTestId('poliza-filtro-ramo').selectOption({ label: 'Vida · Vida Grupo' });
+    await elegirEnFiltro(page, 'poliza-filtro-ramo', ['Vida · Vida Grupo']);
     await expect(page.getByTestId('polizas-vacio')).toBeVisible();
 
     let descargas = 0;
@@ -140,7 +141,8 @@ test.describe('Requirement · Auditoría de exportaciones', () => {
     expect(usuario).toBe('carlos.rincon@amerseguros.com');
     expect(datos.modulo).toBe('polizas');
     expect(datos.formato).toBe('xlsx');
-    expect(datos.filtros).toEqual({ estado: 'vencida' });
+    // HU-047: los filtros viajan como listas, igual que en el listado.
+    expect(datos.filtros).toEqual({ estado: ['vencida'] });
     expect(datos.registros).toBeGreaterThan(0);
   });
 });

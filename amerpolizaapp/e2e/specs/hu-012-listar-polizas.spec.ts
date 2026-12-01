@@ -14,6 +14,7 @@ import { entrarComo, llamarApi } from '../apoyo/catalogos';
 import { cedulaNueva, sufijo } from '../apoyo/clientes';
 import { URL_BASE } from '../apoyo/entorno';
 import { crearPolizaEnBase, listarPolizasPorApi, numeroUnico } from '../apoyo/polizas';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 const filas = (page: Page) => page.getByTestId('poliza-fila');
 
@@ -111,10 +112,8 @@ test.describe('Requirement · Filtro por aseguradora y ramo', () => {
     await abrirPolizas(page);
     await page.getByTestId('chip-vencida').click();
 
-    await page.getByTestId('poliza-filtro-aseguradora').selectOption({ label: 'Allianz Seguros' });
-    await page
-      .getByTestId('poliza-filtro-ramo')
-      .selectOption({ label: 'Autos/Vehículos · Vehículos livianos' });
+    await elegirEnFiltro(page, 'poliza-filtro-aseguradora', ['Allianz Seguros']);
+    await elegirEnFiltro(page, 'poliza-filtro-ramo', ['Autos/Vehículos · Vehículos livianos']);
 
     await expect(page).toHaveURL(/estado=vencida&aseguradora=\d+&ramo=\d+/);
     // Se espera a que la tabla muestre exactamente lo que responde el API con los tres filtros.
@@ -203,7 +202,7 @@ test.describe('Requirement · Resultado vacío', () => {
     const total = (await listarPolizasPorApi(page)).total_agencia;
 
     await page.getByTestId('chip-nueva').click();
-    await page.getByTestId('poliza-filtro-ramo').selectOption({ label: 'Vida · Vida Grupo' });
+    await elegirEnFiltro(page, 'poliza-filtro-ramo', ['Vida · Vida Grupo']);
 
     await expect(page.getByTestId('polizas-vacio')).toContainText('Ninguna póliza cumple los filtros');
     await page.screenshot({ path: testInfo.outputPath('hu-012-ca7-vacio.png'), fullPage: true });

@@ -16,6 +16,7 @@ import { clienteNotificable, estadoDeAvisos } from '../apoyo/notificaciones';
 import { crearPolizaEnBase, numeroUnico } from '../apoyo/polizas';
 import { enLaBaseDePruebas } from '../apoyo/sesion';
 import { crearAsesorEnBase, entrarCon, resumenPorApi } from '../apoyo/tablero';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 type Cuota = { id: number; etiqueta: string; valor: string; pagado: string; saldo: string; estado: string };
 type Cartera = { cuotas: Cuota[]; total_pagar: string; saldo: string; estado: string };
@@ -283,7 +284,7 @@ test.describe('Requirement · Búsqueda y filtros', () => {
 
     await page.goto('/cobros');
     await page.getByTestId('chip-cobro-vencida').click();
-    await page.getByTestId('por-cobrar-filtro-aseguradora').selectOption({ label: aseguradora.nombre });
+    await elegirEnFiltro(page, 'por-cobrar-filtro-aseguradora', [aseguradora.nombre]);
 
     const filas = page.getByTestId('cobro-fila');
     await expect(filas).toHaveCount(2);
