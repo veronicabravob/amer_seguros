@@ -2,7 +2,7 @@
  * HU-044 — Emisión de póliza: contrato, número único, cliente nuevo y observaciones.
  *
  * Un `test()` por cada `#### Scenario` nuevo o modificado de
- * `openspec/changes/archive/<fecha>-hu-044-emision-mejoras/specs/` (sincronizados en
+ * `openspec/changes/archive/2026-11-30-hu-044-emision-mejoras/specs/` (sincronizados en
  * `openspec/specs/`). El escenario «Número repetido en la misma aseguradora» lo cubre
  * `hu-014-crear-poliza.spec.ts` (CA-5) con el mensaje nuevo; la deducción del tipo Contrato al
  * importar es de consola y la cubre pytest (`apps/importacion/tests/test_archivos.py`).

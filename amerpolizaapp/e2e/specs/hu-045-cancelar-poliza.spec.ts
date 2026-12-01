@@ -2,7 +2,7 @@
  * HU-045 — Cancelar una póliza vigente con motivo y observación.
  *
  * Un `test()` por cada `#### Scenario` de
- * `openspec/changes/archive/<fecha>-hu-045-cancelar-poliza/specs/` (sincronizados en
+ * `openspec/changes/archive/2026-11-30-hu-045-cancelar-poliza/specs/` (sincronizados en
  * `openspec/specs/`): `cancelacion-polizas`, el chip «Canceladas» de `polizas` y el permiso de
  * `control-acceso`. La cuenta de Recepción de la semilla está inactiva: su 403 lo cubre pytest.
  *

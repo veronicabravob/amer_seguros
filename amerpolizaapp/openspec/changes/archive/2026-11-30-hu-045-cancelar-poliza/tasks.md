@@ -15,4 +15,4 @@
 - [x] 3.1 E2E `hu-045-cancelar-poliza.spec.ts` (un test por escenario)
 - [x] 3.2 `docs/hu/HU-045-cancelar-poliza.md`
 - [x] 3.3 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
-- [ ] 3.4 Archivar el cambio y fusionar las specs
+- [x] 3.4 Archivar el cambio y fusionar las specs
