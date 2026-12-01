@@ -24,12 +24,7 @@ from apps.core.excepciones import ReglaDeNegocio
 
 from . import cuotas, services
 from . import documentos as docs
-from .models import (
-    MENSAJE_NUMERO_DUPLICADO,
-    BorradorPoliza,
-    Poliza,
-    numero_para_buscar,
-)
+from .models import BorradorPoliza, Poliza, numero_para_buscar
 
 MENSAJE_OBLIGATORIO = "Este campo es obligatorio"
 MENSAJE_CLIENTE = "El cliente debe existir y estar activo"
@@ -74,22 +69,53 @@ def campos_faltantes(datos: dict) -> dict:
     return errores
 
 
-# --- número único (RN-1, CA-5) --------------------------------------------------------------
+# --- número único (RN-1, CA-5; HU-044 D2: en toda la agencia) -----------------------------
+
+MENSAJE_NUMERO_EXISTENTE = "Ya existe la póliza Nº {numero} ({aseguradora}, {cliente})"
 
 
-def numero_disponible(numero: str, aseguradora_id: int) -> bool:
-    return not Poliza.objects.filter(
-        aseguradora_id=aseguradora_id, numero_normalizado=numero_para_buscar(numero)
-    ).exists()
+def poliza_con_numero(numero: str) -> Poliza | None:
+    """HU-044 D2: la póliza con ese número en **cualquier** aseguradora, o `None`.
+
+    El número se compara normalizado (sin mayúsculas, acentos ni espacios repetidos). La
+    restricción de la base sigue siendo por aseguradora (la importación conserva la historia);
+    la emisión y la renovación pasan por aquí.
+    """
+    return (
+        Poliza.objects.select_related("aseguradora", "cliente")
+        .filter(numero_normalizado=numero_para_buscar(numero))
+        .order_by("id")
+        .first()
+    )
 
 
-def validar_numero(numero: str, aseguradora_id: int | None) -> dict:
-    """`GET /api/polizas/validar-numero`: aviso antes de guardar (D2)."""
-    if _vacio(numero) or aseguradora_id is None:
-        return {"disponible": False, "mensaje": MENSAJE_OBLIGATORIO}
-    if numero_disponible(numero, aseguradora_id):
-        return {"disponible": True, "mensaje": ""}
-    return {"disponible": False, "mensaje": MENSAJE_NUMERO_DUPLICADO}
+def mensaje_numero_existente(poliza: Poliza) -> str:
+    return MENSAJE_NUMERO_EXISTENTE.format(
+        numero=poliza.numero, aseguradora=poliza.aseguradora.nombre, cliente=poliza.cliente.nombre
+    )
+
+
+def validar_numero(numero: str, aseguradora_id: int | None = None) -> dict:
+    """`GET /api/polizas/validar-numero`: aviso mientras se escribe el número (HU-044 D2).
+
+    `aseguradora_id` se acepta por compatibilidad y ya no cuenta: el número es único en toda la
+    agencia. Si existe, devuelve la póliza para enlazar a ella.
+    """
+    if _vacio(numero):
+        return {"disponible": False, "mensaje": MENSAJE_OBLIGATORIO, "poliza": None}
+    existente = poliza_con_numero(numero)
+    if existente is None:
+        return {"disponible": True, "mensaje": "", "poliza": None}
+    return {
+        "disponible": False,
+        "mensaje": mensaje_numero_existente(existente),
+        "poliza": {
+            "id": existente.pk,
+            "numero": existente.numero,
+            "aseguradora": existente.aseguradora.nombre,
+            "cliente": existente.cliente.nombre,
+        },
+    }
 
 
 # --- vendedor (HU-017 D1) -------------------------------------------------------------------
@@ -174,8 +200,9 @@ def crear_poliza(
         raise ValidationError(faltantes)
     cliente, aseguradora, ramo, vendedor = _referencias(datos, usuario)
     asesor = cuenta_duena(vendedor, usuario)
-    if not numero_disponible(datos["numero"], aseguradora.pk):
-        raise ReglaDeNegocio("numero_duplicado", MENSAJE_NUMERO_DUPLICADO, "numero")
+    existente = poliza_con_numero(datos["numero"])
+    if existente is not None:
+        raise ReglaDeNegocio("numero_duplicado", mensaje_numero_existente(existente), "numero")
 
     try:
         calculo = services.calcular_liquidacion(
@@ -227,6 +254,8 @@ def crear_poliza(
         estado=Poliza.Estado.VIGENTE,
         es_renovacion=origen is not None,
         poliza_origen=origen,
+        # HU-044 D4: notas libres; la renovación no las hereda (no vienen en su propuesta).
+        observaciones=datos.get("observaciones") or "",
         **calculo.campos_poliza(),
     )
     # HU-018 D1: la comisión del vendedor se congela con la póliza.

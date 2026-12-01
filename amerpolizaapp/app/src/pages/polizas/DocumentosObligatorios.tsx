@@ -4,6 +4,8 @@
  * Una fila por documento que exige la línea del ramo: se carga con la póliza, o ya está cumplido
  * por la cédula de la ficha del cliente o por el documento de la póliza anterior (renovación).
  * Los archivos se envían con la póliza al guardar (design D3); aquí sólo se eligen.
+ *
+ * HU-044 D1: debajo, los documentos adicionales (opcionales) que la línea no exige: el Contrato.
  */
 
 import { useRef } from 'react';
@@ -22,6 +24,8 @@ type Props = {
   error: string | null;
   onElegir: (tipo: DocumentoExigible, archivo: File | null) => void;
   onReintentar: () => void;
+  /** HU-044: documentos opcionales que se pueden adjuntar con la póliza. */
+  adicionales?: readonly DocumentoRequerido[];
 };
 
 const CUMPLIDO: Record<Exclude<DocumentoRequerido['origen'], 'cargar'>, string> = {
@@ -38,6 +42,7 @@ export default function DocumentosObligatorios({
   error,
   onElegir,
   onReintentar,
+  adicionales = [],
 }: Props) {
   if (error !== null) {
     return (
@@ -49,8 +54,27 @@ export default function DocumentosObligatorios({
       </div>
     );
   }
-  if (requeridos.length === 0) return null;
+  const opcionales =
+    adicionales.length === 0 ? null : (
+      <div style={{ marginBottom: 22 }} data-testid="documentos-adicionales">
+        <div className="lbl">Documentos adicionales</div>
+        <p className="hint" style={{ margin: '2px 0 4px' }}>
+          Opcional: se guardan en los archivos de la póliza. {FORMATOS_ARCHIVO.texto}.
+        </p>
+        {adicionales.map((d) => (
+          <FilaDocumento
+            key={d.tipo}
+            documento={d}
+            archivo={archivos[d.tipo] ?? null}
+            error={errores[d.tipo]}
+            onElegir={(archivo) => onElegir(d.tipo, archivo)}
+          />
+        ))}
+      </div>
+    );
+  if (requeridos.length === 0) return opcionales;
   return (
+    <>
     <div style={{ marginBottom: 22 }} data-testid="documentos-obligatorios" aria-busy={cargando || undefined}>
       <div className="lbl">
         Documentos obligatorios <span className="req">*</span>
@@ -69,6 +93,8 @@ export default function DocumentosObligatorios({
         />
       ))}
     </div>
+    {opcionales}
+    </>
   );
 }
 

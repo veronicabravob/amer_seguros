@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from ninja import Field, Schema
 
-EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
+EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva", "cancelada"]
 DocumentoFiltro = Literal["pendientes"]
 
 
@@ -69,6 +69,7 @@ class ConteosOut(Schema):
     por_vencer: int
     vencida: int
     nueva: int
+    cancelada: int = Field(0, description="HU-045: pólizas con estado Cancelada")
 
 
 class OpcionOut(Schema):
@@ -187,6 +188,14 @@ class PolizaDetalleOut(PolizaFilaOut):
     poliza_origen: "PolizaRefOut | None" = None
     renovaciones: list["PolizaRefOut"] = []
     documentos: DocumentosPolizaOut = Field(..., description="HU-032 D6")
+    observaciones: str = Field("", description="HU-044: notas libres de la póliza")
+    cancelar: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-045: ¿se puede cancelar? y, si no, por qué"
+    )
+    puede_cancelar: bool = Field(False, description="HU-045: ¿tiene `polizas.cancelar`?")
+    cancelacion: "CancelacionOut | None" = Field(
+        None, description="HU-045: fecha, motivo, observación y quién, si está cancelada"
+    )
 
 
 class RenovacionDisponibleOut(Schema):
@@ -194,6 +203,25 @@ class RenovacionDisponibleOut(Schema):
 
     disponible: bool
     motivo: str
+
+
+class CancelacionOut(Schema):
+    """HU-045 D1. En una cancelada importada del sistema anterior todo llega vacío."""
+
+    fecha: date | None
+    motivo: str | None
+    observacion: str
+    usuario: str | None
+    registrada_en: datetime | None
+    importada: bool = Field(..., description="Cancelada en el sistema anterior, sin datos")
+
+
+class CancelarIn(Schema):
+    """`POST /api/polizas/{id}/cancelar` (HU-045 D2)."""
+
+    fecha: date | None = Field(None, description="Por omisión hoy; ni futura ni antes del inicio")
+    motivo_id: int | None = Field(None, description="Motivo activo marcado «Cancelación»")
+    observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
 
 
 class PolizaRefOut(Schema):
@@ -236,11 +264,32 @@ class PolizaIn(Schema):
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",
     )
+    observaciones: str = Field(
+        "", max_length=2000, description="HU-044: notas libres de la póliza (opcional)"
+    )
+
+
+class PolizaExistenteOut(Schema):
+    """HU-044 D2: la póliza que ya tiene el número, para enlazar a ella."""
+
+    id: int
+    numero: str
+    aseguradora: str
+    cliente: str
 
 
 class NumeroDisponibleOut(Schema):
     disponible: bool
     mensaje: str
+    poliza: PolizaExistenteOut | None = Field(
+        None, description="HU-044: la póliza que ya usa el número (en cualquier aseguradora)"
+    )
+
+
+class ObservacionesIn(Schema):
+    """`PATCH /api/polizas/{id}/observaciones` (HU-044 D4)."""
+
+    observaciones: str = Field("", max_length=2000)
 
 
 class VendedorAsignableOut(Schema):

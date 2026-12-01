@@ -15,6 +15,7 @@ export type Accion =
   | 'clientes.editar'
   | 'polizas.crear'
   | 'polizas.editar'
+  | 'polizas.cancelar'
   | 'cobros.ver'
   | 'cobros.registrar'
   | 'caja.cuadrar'

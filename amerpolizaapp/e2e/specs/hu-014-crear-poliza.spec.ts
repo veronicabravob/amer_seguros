@@ -178,16 +178,19 @@ test.describe('Requirement · Número de póliza único', () => {
     await cargarDocumentosEnAsistente(page);
     await page.getByTestId('btn-confirmar-poliza').click();
 
+    // HU-044: el mensaje nombra la póliza existente (número, aseguradora y cliente).
+    const mensaje = `Ya existe la póliza Nº ${numero} (${ASEGURADORA}, Andina Construcciones SAS)`;
     await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
-    await expect(page.getByTestId('error-numero')).toHaveText('Ya existe una póliza con este número en la aseguradora');
+    await expect(page.getByTestId('error-numero')).toHaveText(mensaje);
     const { cuerpo } = await llamarApi<{ total: number }>(page, 'GET', `/polizas?q=${numero}`);
     expect(cuerpo.total).toBe(1);
     await page.screenshot({ path: testInfo.outputPath('hu-014-ca5-duplicado.png'), fullPage: true });
 
-    // Y el aviso temprano al salir del paso 1 con un número ya usado.
+    // Y el aviso temprano mientras se escribe un número ya usado (HU-044 D2): no deja avanzar.
     await page.getByTestId('campo-numero').fill(numero.toLowerCase());
+    await expect(page.getByTestId('numero-existente')).toContainText(mensaje);
     await page.getByTestId('btn-siguiente').click();
-    await expect(page.getByTestId('error-numero')).toHaveText('Ya existe una póliza con este número en la aseguradora');
+    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
   });
 });
 

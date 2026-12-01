@@ -12,12 +12,18 @@ class PolizasConfig(AppConfig):
         from apps.parametros.usos import registrar_contador_de_uso
 
         registrar_contador_de_uso(MotivoPoliza, contar_anexos_del_motivo)
+        registrar_contador_de_uso(MotivoPoliza, contar_cancelaciones_del_motivo)
         registrar_contador_de_uso(EstadoSiniestro, contar_siniestros_del_estado)
 
 
 def contar_anexos_del_motivo(motivo) -> int:
     """HU-027: anexos registrados con el motivo."""
     return motivo.anexos.count()
+
+
+def contar_cancelaciones_del_motivo(motivo) -> int:
+    """HU-045: pólizas canceladas con el motivo."""
+    return motivo.polizas_canceladas.count()
 
 
 def contar_siniestros_del_estado(estado) -> int:

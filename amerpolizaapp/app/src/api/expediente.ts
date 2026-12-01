@@ -463,6 +463,8 @@ export const ETIQUETA_CAMBIO: Record<string, string> = {
   valor_asegurado: 'Valor asegurado',
   saldo: 'Saldo',
   estado: 'Estado',
+  // HU-044 D4.
+  observaciones: 'Observaciones',
 };
 
 /** Un valor de "antes / después" del historial, con formato de dinero cuando corresponde. */

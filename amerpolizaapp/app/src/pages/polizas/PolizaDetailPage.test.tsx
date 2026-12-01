@@ -21,6 +21,9 @@ vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
   obtenerPoliza: vi.fn(),
   actividadDePoliza: vi.fn(),
+  editarObservaciones: vi.fn(),
+  cancelarPoliza: vi.fn(),
+  motivosDeCancelacion: vi.fn(),
 }));
 
 const parte = (extra: Partial<api.ParteApi> = {}): api.ParteApi => ({
@@ -58,6 +61,10 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     asesor: 'Laura Gómez',
     documentos_pendientes: [],
     documentos: { exigidos: [], pendientes: [] },
+    observaciones: '',
+    cancelar: { disponible: true, motivo: '' },
+    puede_cancelar: true,
+    cancelacion: null,
     fecha_expedicion: '2026-11-09',
     renovable: true,
     forma_pago: 'Financiado',
@@ -478,5 +485,184 @@ describe('HU-032 · documentos pendientes en el detalle', () => {
     montar();
     await screen.findByTestId('poliza-numero');
     expect(screen.queryByTestId('poliza-documentos-pendientes')).toBeNull();
+  });
+});
+
+describe('HU-044 · observaciones de la póliza', () => {
+  it('se muestran y quien puede editar la póliza las cambia', async () => {
+    vi.mocked(api.obtenerPoliza)
+      .mockResolvedValueOnce(detalle({ observaciones: 'Factura a nombre de la empresa' }))
+      .mockResolvedValue(detalle({ observaciones: 'Renovar con el mismo valor' }));
+    vi.mocked(api.editarObservaciones).mockReset().mockResolvedValue(detalle());
+    const usuario = userEvent.setup();
+    montar();
+
+    expect(await screen.findByTestId('poliza-observaciones-texto')).toHaveTextContent(
+      'Factura a nombre de la empresa',
+    );
+    await usuario.click(screen.getByTestId('btn-editar-observaciones'));
+    const campo = screen.getByTestId('campo-observaciones-poliza');
+    expect(campo).toHaveValue('Factura a nombre de la empresa');
+    await usuario.clear(campo);
+    await usuario.type(campo, 'Renovar con el mismo valor');
+    await usuario.click(screen.getByTestId('btn-guardar-observaciones'));
+
+    expect(api.editarObservaciones).toHaveBeenCalledWith(7, 'Renovar con el mismo valor');
+    await waitFor(() =>
+      expect(screen.getByTestId('poliza-observaciones-texto')).toHaveTextContent('Renovar con el mismo valor'),
+    );
+  });
+
+  it('un error del API se muestra y el texto se conserva', async () => {
+    vi.mocked(api.editarObservaciones)
+      .mockReset()
+      .mockRejectedValue(new ApiError(403, { codigo: 'sin_permiso', mensaje: 'No tienes permiso' }));
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-editar-observaciones'));
+    await usuario.type(screen.getByTestId('campo-observaciones-poliza'), 'Nota');
+    await usuario.click(screen.getByTestId('btn-guardar-observaciones'));
+
+    expect(await screen.findByTestId('observaciones-error')).toHaveTextContent('No tienes permiso');
+    expect(screen.getByTestId('campo-observaciones-poliza')).toHaveValue('Nota');
+  });
+
+  it('sin observaciones lo dice, y quien no edita la póliza no ve Editar', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(detalle({ puede_editar: false }));
+    montar();
+
+    expect(await screen.findByTestId('poliza-observaciones-texto')).toHaveTextContent('Sin observaciones');
+    expect(screen.queryByTestId('btn-editar-observaciones')).toBeNull();
+  });
+});
+
+describe('HU-045 · cancelar la póliza', () => {
+  const MOTIVOS = [
+    { id: 3, nombre: 'Vendió el objeto' },
+    { id: 4, nombre: 'Falleció asegurado' },
+  ];
+  const hoy = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  beforeEach(() => {
+    vi.mocked(api.motivosDeCancelacion).mockReset().mockResolvedValue(MOTIVOS);
+    vi.mocked(api.cancelarPoliza).mockReset().mockResolvedValue(detalle());
+  });
+
+  it('cancela con fecha, motivo y observación, y muestra el aviso de cancelada', async () => {
+    const cancelada = detalle({
+      estado: 'Cancelada',
+      estado_vigencia: 'Cancelada',
+      cancelar: { disponible: false, motivo: 'La póliza ya está cancelada' },
+      cancelacion: {
+        fecha: '2026-11-30',
+        motivo: 'Vendió el objeto',
+        observacion: 'El cliente vendió el vehículo',
+        usuario: 'Laura Gómez',
+        registrada_en: '2026-11-30T15:00:00Z',
+        importada: false,
+      },
+    });
+    vi.mocked(api.obtenerPoliza).mockResolvedValueOnce(detalle()).mockResolvedValue(cancelada);
+    const usuario = userEvent.setup();
+    montar();
+
+    await usuario.click(await screen.findByTestId('btn-cancelar-poliza'));
+    expect(screen.getByTestId('cancelar-fecha')).toHaveValue(hoy());
+    expect(screen.getByTestId('cancelar-fecha')).toHaveAttribute('max', hoy());
+    expect(screen.getByTestId('cancelar-fecha')).toHaveAttribute('min', '2026-11-17');
+    await usuario.click(screen.getByTestId('btn-confirmar-cancelacion'));
+    expect(screen.getByTestId('cancelar-motivo-error')).toHaveTextContent('Elige el motivo');
+    expect(screen.getByTestId('cancelar-observacion-error')).toBeInTheDocument();
+    expect(api.cancelarPoliza).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'Vendió el objeto' })).toHaveLength(1));
+    await usuario.selectOptions(screen.getByTestId('cancelar-motivo'), '3');
+    await usuario.type(screen.getByTestId('cancelar-observacion'), '  El cliente vendió el vehículo ');
+    await usuario.click(screen.getByTestId('btn-confirmar-cancelacion'));
+
+    expect(api.cancelarPoliza).toHaveBeenCalledWith(7, {
+      fecha: hoy(),
+      motivo_id: 3,
+      observacion: 'El cliente vendió el vehículo',
+    });
+    const aviso = await screen.findByTestId('poliza-cancelada');
+    expect(aviso).toHaveTextContent('Póliza cancelada el 30 Nov 2026 · Motivo: Vendió el objeto · Por Laura Gómez');
+    expect(screen.getByTestId('poliza-cancelada-observacion')).toHaveTextContent('El cliente vendió el vehículo');
+    expect(screen.queryByTestId('cancelar-poliza')).toBeNull();
+    expect(screen.queryByTestId('btn-cancelar-poliza')).toBeNull();
+    expect(screen.getByTestId('poliza-estado')).toHaveTextContent('Cancelada');
+  });
+
+  it('una fecha futura o anterior al inicio no se envía', () => {
+    const entrada = { fecha: '2026-12-31', motivo_id: 3, observacion: 'x' };
+    expect(api.validarCancelacion(entrada, '2026-11-17', '2026-11-30').fecha).toMatch(/no puede ser futura/);
+    expect(api.validarCancelacion({ ...entrada, fecha: '2026-11-01' }, '2026-11-17', '2026-11-30').fecha).toMatch(
+      /anterior al inicio de la vigencia \(17 Nov 2026\)/,
+    );
+    expect(api.validarCancelacion({ ...entrada, fecha: '2026-11-29' }, '2026-12-10', '2026-11-30').fecha).toMatch(
+      /aún no inicia/,
+    );
+    expect(api.validarCancelacion({ ...entrada, fecha: '' }, '2026-11-17', '2026-11-30').fecha).toBeDefined();
+    expect(api.validarCancelacion({ ...entrada, fecha: '2026-11-17' }, '2026-11-17', '2026-11-30')).toEqual({});
+    expect(api.fechaMinimaDeCancelacion('2026-12-10', '2026-11-30')).toBe('2026-11-30');
+  });
+
+  it('un error del API se muestra en su campo', async () => {
+    vi.mocked(api.cancelarPoliza).mockRejectedValue(
+      new ApiError(422, { codigo: 'invalido', mensaje: 'Elige un motivo activo marcado como «Cancelación»', campo: 'motivo_id' }),
+    );
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-cancelar-poliza'));
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'Vendió el objeto' })).toHaveLength(1));
+    await usuario.selectOptions(screen.getByTestId('cancelar-motivo'), '3');
+    await usuario.type(screen.getByTestId('cancelar-observacion'), 'Nota');
+    await usuario.click(screen.getByTestId('btn-confirmar-cancelacion'));
+
+    expect(await screen.findByTestId('cancelar-motivo-error')).toHaveTextContent('Elige un motivo activo');
+    expect(screen.getByTestId('cancelar-poliza')).toBeInTheDocument();
+  });
+
+  it('sin motivos de cancelación lo dice y enlaza a Configuración › Motivos', async () => {
+    vi.mocked(api.motivosDeCancelacion).mockResolvedValue([]);
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-cancelar-poliza'));
+
+    expect(await screen.findByTestId('cancelar-sin-motivos')).toHaveTextContent('No hay motivos de cancelación configurados');
+    expect(screen.getByTestId('link-configurar-motivos')).toHaveAttribute('href', '/configuracion/motivos');
+    expect(screen.getByTestId('btn-confirmar-cancelacion')).toBeDisabled();
+    await usuario.click(screen.getByText('Volver'));
+    expect(screen.queryByTestId('cancelar-poliza')).toBeNull();
+  });
+
+  it('sin permiso o si no está en vigor no se ofrece cancelar', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(detalle({ puede_cancelar: false }));
+    const { unmount } = montar();
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('btn-cancelar-poliza')).toBeNull();
+    unmount();
+
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({ cancelar: { disponible: false, motivo: 'La póliza está vencida: no se puede cancelar' } }),
+    );
+    montar();
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('btn-cancelar-poliza')).toBeNull();
+  });
+
+  it('una cancelada del sistema anterior lo indica sin datos', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({
+        estado: 'Cancelada',
+        estado_vigencia: 'Cancelada',
+        cancelacion: { fecha: null, motivo: null, observacion: '', usuario: null, registrada_en: null, importada: true },
+      }),
+    );
+    montar();
+    expect(await screen.findByTestId('poliza-cancelada-detalle')).toHaveTextContent('en el sistema anterior');
   });
 });

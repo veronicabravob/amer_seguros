@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -24,6 +24,7 @@ DIAS_EXPEDICION_ANTES_DEL_INICIO = 8  # HU-013 RN-1
 MENSAJE_FIN_ANTES_DEL_INICIO = "La fecha de fin debe ser posterior al inicio"
 MENSAJE_EXPEDICION_POSTERIOR = "La fecha de expedición no puede ser posterior al inicio"
 MENSAJE_NUMERO_DUPLICADO = "Ya existe una póliza con este número en la aseguradora"
+MAX_OBSERVACIONES = 2000  # HU-044 D4
 
 
 def numero_para_buscar(numero: str | None) -> str:
@@ -239,6 +240,28 @@ class Poliza(ModeloAuditable):
         related_name="renovaciones",
     )
 
+    # --- cancelación (HU-045 D1): vacíos salvo en las canceladas desde la aplicación ---------
+    fecha_cancelacion = models.DateField("fecha de cancelación", null=True, blank=True)
+    motivo_cancelacion = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo de cancelación",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"cancelacion": True},
+        related_name="polizas_canceladas",
+    )
+    observacion_cancelacion = models.TextField("observación de la cancelación", blank=True)
+    cancelada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="cancelada por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="polizas_canceladas",
+    )
+    cancelada_en = models.DateTimeField("cancelación registrada en", null=True, blank=True)
+
     # --- beneficiario oneroso (HU-013 CA-3, CA-4) -------------------------------------------
     beneficiario_oneroso_nombre = models.CharField(
         "beneficiario oneroso", max_length=160, blank=True
@@ -247,6 +270,14 @@ class Poliza(ModeloAuditable):
         "documento del beneficiario oneroso", max_length=30, blank=True
     )
     beneficiario_en_remision = models.BooleanField("beneficiario en la remisión", default=False)
+
+    # --- HU-044 D4: notas libres de la póliza, editables después por quien puede editarla ----
+    observaciones = models.TextField(
+        "observaciones",
+        blank=True,
+        default="",
+        validators=[MaxLengthValidator(MAX_OBSERVACIONES)],
+    )
 
     # --- liquidación guardada (HU-015 RN-3) -------------------------------------------------
     prima_neta = _dinero("prima neta")
@@ -311,6 +342,7 @@ class Poliza(ModeloAuditable):
         nombre = self.beneficiario_oneroso_nombre or ""
         self.beneficiario_oneroso_nombre = " ".join(nombre.split())
         self.beneficiario_oneroso_documento = (self.beneficiario_oneroso_documento or "").strip()
+        self.observaciones = (self.observaciones or "").strip()
         if self.fecha_expedicion is None and self.fecha_inicio is not None:
             self.fecha_expedicion = self.fecha_inicio - timedelta(
                 days=DIAS_EXPEDICION_ANTES_DEL_INICIO

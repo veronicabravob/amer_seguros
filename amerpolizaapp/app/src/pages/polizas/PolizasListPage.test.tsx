@@ -53,7 +53,7 @@ function pagina(resultados: api.PolizaFila[], extra: Partial<api.PaginaPolizas> 
     pagina: 1,
     tam: 25,
     paginas: 1,
-    conteos: { todas: 12, vigente: 7, por_vencer: 3, vencida: 2, nueva: 3 },
+    conteos: { todas: 12, vigente: 7, por_vencer: 3, vencida: 2, nueva: 3, cancelada: 1 },
     aseguradoras: [
       { id: 1, nombre: 'Allianz Seguros' },
       { id: 3, nombre: 'Berkley International Seguros' },
@@ -164,6 +164,19 @@ describe('HU-012 · listado de pólizas', () => {
     await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: 'por_vencer', pagina: 1 }));
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=por_vencer');
     expect(screen.getByTestId('chip-por_vencer')).toHaveClass('on');
+  });
+
+  it('HU-045 · el chip "Canceladas" muestra su contador y filtra en el API', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.getByTestId('chip-cancelada')).toHaveTextContent('Canceladas1');
+
+    await usuario.click(screen.getByTestId('chip-cancelada'));
+
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: 'cancelada', pagina: 1 }));
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=cancelada');
+    expect(api.leerListado(new URLSearchParams('estado=cancelada')).estado).toBe('cancelada');
   });
 
   it('CA-3 · aseguradora y ramo se combinan con el chip activo', async () => {

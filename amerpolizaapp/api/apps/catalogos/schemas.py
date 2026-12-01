@@ -57,7 +57,7 @@ class EstadoAseguradoraIn(Schema):
 # --- ramos principales (HU-005 D13) -------------------------------------------------------
 
 
-DocumentoExigible = Literal["poliza", "tarjeta_propiedad", "cedula"]
+DocumentoExigible = Literal["poliza", "tarjeta_propiedad", "cedula", "contrato"]
 
 
 class RamoPrincipalIn(CatalogoIn):

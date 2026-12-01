@@ -66,4 +66,11 @@ def test_resumen_200(cliente_asesor, crear_poliza):
     crear_poliza(fin=-3)
     r = cliente_asesor.get(f"{URL}/resumen", {"estado": "vigente"})
     assert r.status_code == 200
-    assert r.json() == {"todas": 1, "vigente": 0, "por_vencer": 0, "vencida": 1, "nueva": 0}
+    assert r.json() == {
+        "todas": 1,
+        "vigente": 0,
+        "por_vencer": 0,
+        "vencida": 1,
+        "nueva": 0,
+        "cancelada": 0,
+    }

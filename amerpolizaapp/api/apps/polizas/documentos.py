@@ -42,7 +42,11 @@ DEL_CLIENTE = "cliente"
 DE_POLIZA_ANTERIOR = "poliza_anterior"
 
 MENSAJE_FALTA = "Carga {documento}: es obligatorio en el ramo {linea}"
-ARTICULOS = {TIPOS.POLIZA: "la póliza", TIPOS.TARJETA_PROPIEDAD: "la tarjeta de propiedad"}
+ARTICULOS = {
+    TIPOS.POLIZA: "la póliza",
+    TIPOS.TARJETA_PROPIEDAD: "la tarjeta de propiedad",
+    TIPOS.CONTRATO: "el contrato",
+}
 
 
 def campo(tipo: str) -> str:
