@@ -4,8 +4,10 @@ Las pruebas la activan con `settings.ROOT_URLCONF = "apps.core.tests.api_de_prue
 Monta además el router de autenticación para que los clientes con sesión funcionen.
 """
 
+from decimal import Decimal, InvalidOperation
+
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import DataError, IntegrityError
 from django.http import Http404
 from django.urls import path
 from ninja import NinjaAPI, Router, Schema
@@ -63,6 +65,37 @@ def error_validacion_lista(request):
 @errores.get("/integridad")
 def error_integridad(request):
     raise IntegrityError("UNIQUE constraint failed: tabla_secreta.columna")
+
+
+@errores.get("/dato-largo")
+def error_dato_largo(request):
+    # HU-048: lo que lanza PostgreSQL con un texto más largo que la columna. El valor (aquí un
+    # documento sintético) no debe llegar ni a la respuesta ni al log.
+    raise DataError('value too long for type character varying(20): "DOC-SINTETICO-99999"')
+
+
+@errores.post("/dato-largo-real")
+def error_dato_largo_real(request):
+    # HU-048: escritura real sin validar; en PostgreSQL lanza DataError (en SQLite pasa).
+    from apps.sedes.models import Sede
+
+    Sede.objects.bulk_create([Sede(nombre="x" * 200, nombre_normalizado="x" * 200)])
+    return {"ok": True}
+
+
+@errores.get("/desborde")
+def error_desborde(request):
+    raise OverflowError("Python int too large to convert to SQLite INTEGER")
+
+
+@errores.get("/decimal")
+def error_decimal(request):
+    return Decimal("1E+40").quantize(Decimal("0.01")) and Decimal("NaN") < 0
+
+
+@errores.get("/decimal-explicito")
+def error_decimal_explicito(request):
+    raise InvalidOperation("[<class 'decimal.InvalidOperation'>]")
 
 
 @errores.get("/interno")

@@ -3,12 +3,28 @@
 import re
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import (
+    ajustar_normalizados,
+    recortar,
+    validar_anio_razonable,
+    validar_no_futura,
+)
 from apps.core.models import ModeloAuditable
+
+# HU-048: el formulario y el API admiten hasta 2000 caracteres de observaciones.
+LIMITE_OBSERVACIONES = 2000
+MARCA_RECORTE = "… [recortado]"
+
+
+def recortar_observaciones(texto: str | None) -> str:
+    """Las observaciones sin pasar de `LIMITE_OBSERVACIONES` (la unificación y la importación
+    juntan textos que pueden pasarse; lo que no cabe queda en la bitácora o en la procedencia)."""
+    return recortar((texto or "").strip(), LIMITE_OBSERVACIONES, marca=MARCA_RECORTE)
 
 
 def documento_para_buscar(texto: str | None) -> str:
@@ -104,7 +120,12 @@ class Cliente(ModeloAuditable):
     )
 
     # --- HU-009: datos principales de persona natural -----------------------------------
-    fecha_nacimiento = models.DateField("fecha de nacimiento", null=True, blank=True)
+    fecha_nacimiento = models.DateField(
+        "fecha de nacimiento",
+        null=True,
+        blank=True,
+        validators=[validar_anio_razonable, validar_no_futura],
+    )
     genero = models.CharField("género", max_length=12, choices=Genero.choices, blank=True)
     estado_civil = models.CharField(
         "estado civil", max_length=16, choices=EstadoCivil.choices, blank=True
@@ -136,7 +157,13 @@ class Cliente(ModeloAuditable):
     casa_propia = models.BooleanField("casa propia", default=False)
     tiene_hijos = models.BooleanField("tiene hijos", default=False)
     vehiculo_propio = models.BooleanField("vehículo propio", default=False)
-    observaciones = models.TextField("observaciones", blank=True)
+    # HU-048: `TextField.max_length` no se valida solo; el validador lo hace en `full_clean`.
+    observaciones = models.TextField(
+        "observaciones",
+        max_length=LIMITE_OBSERVACIONES,
+        blank=True,
+        validators=[MaxLengthValidator(LIMITE_OBSERVACIONES)],
+    )
 
     # --- HU-009 CA-5: autorización de tratamiento de datos (Ley 1581 de 2012) ----------
     autoriza_datos = models.BooleanField("autoriza tratamiento de datos", default=False)
@@ -196,6 +223,7 @@ class Cliente(ModeloAuditable):
         self.nombre_normalizado = normalizar(self.nombre)
         self.ciudad_normalizada = normalizar(self.ciudad)
         self.documento_normalizado = documento_para_buscar(self.documento)
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         self._normalizar_campos()

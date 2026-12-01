@@ -10,6 +10,7 @@ from django.db import models
 from django.db.models import QuerySet
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import ajustar_normalizados
 from apps.core.models import ModeloAuditable
 
 
@@ -44,6 +45,7 @@ class CatalogoSimple(ModeloAuditable):
     def _normalizar(self):
         self.nombre = " ".join((self.nombre or "").split())
         self.nombre_normalizado = normalizar(self.nombre)
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         # Antes de validar, para que "   " cuente como nombre vacío.
