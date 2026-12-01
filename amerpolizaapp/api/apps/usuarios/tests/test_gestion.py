@@ -355,3 +355,18 @@ def test_ca6_con_otro_administrador_activo_si_se_puede(admin, crear_usuario):
 
     admin.refresh_from_db()
     assert not admin.esta_activo
+
+
+def test_hu047_varios_perfiles_o_todos_menos_uno(crear_usuario, cliente_de):
+    admin = crear_usuario()
+    crear_usuario(correo="a1@amerseguros.com", nombre="Ana Asesora", rol=Usuario.Rol.ASESOR)
+    crear_usuario(correo="c1@amerseguros.com", nombre="Ciro Cobros", rol=Usuario.Rol.COBROS)
+    roles = {Usuario.Rol.ASESOR, Usuario.Rol.COBROS}
+    assert {u.rol for u in gestion.listar_usuarios(rol=list(roles))} == roles
+    sin_admin = gestion.listar_usuarios(rol_excluir=[Usuario.Rol.ADMINISTRADOR])
+    assert Usuario.Rol.ADMINISTRADOR not in {u.rol for u in sin_admin}
+
+    api = cliente_de(admin)
+    r = api.get("/api/usuarios?rol=Asesor%20comercial&rol=Cobros")
+    assert r.status_code == 200 and len(r.json()) == 2
+    assert api.get("/api/usuarios?rol=Nadie").status_code == 422

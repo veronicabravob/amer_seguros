@@ -1,5 +1,6 @@
 /** Llamadas de la gestión de cuentas del equipo (HU-019). */
 
+import { enConsulta, todos, type Seleccion } from '../components/filtros/seleccion';
 import { pedir } from './client';
 
 /** Los cuatro perfiles fijos (RN-1). El texto es el valor que viaja al API. */
@@ -107,13 +108,14 @@ export function cuerpoDe(valores: UsuarioFormulario) {
   };
 }
 
+/** HU-047: uno o varios perfiles, o todos menos (`rol_excluir`). */
 export function listarUsuarios(
-  filtros: { q?: string; rol?: Perfil | '' } = {},
+  filtros: { q?: string; rol?: Seleccion<Perfil> } = {},
   signal?: AbortSignal,
 ): Promise<UsuarioApi[]> {
   const q = filtros.q?.trim();
   return pedir<UsuarioApi[]>('/usuarios', {
-    query: { q: q === '' ? undefined : q, rol: filtros.rol === '' ? undefined : filtros.rol },
+    query: { q: q === '' ? undefined : q, ...enConsulta('rol', filtros.rol ?? todos()) },
     signal,
   });
 }
