@@ -102,7 +102,7 @@ declarada, estado y duración, sin datos de clientes.
 
 ## Notas de diseño
 
-- Detalle en `openspec/changes/archive/*-hu-046-estabilidad-backend/design.md`.
+- Detalle en `openspec/changes/archive/2026-11-30-hu-046-estabilidad-backend/design.md`.
 - `GET /api/salud` es una vista Django simple, no de Ninja: no es parte del contrato del API ni
   exige permiso.
 - Un aviso manual cuyo envío falla queda registrado como «Fallida sin más reintentos» (antes se
