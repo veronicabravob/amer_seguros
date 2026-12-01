@@ -5,8 +5,8 @@ que el usuario puede consultar:
 
 - con `ids`: sólo esos (CA-2), en el orden del listado;
 - sin `ids`: los del filtro, todas las páginas (CA-1), con el mismo filtro del listado. En
-  pólizas el filtro puede traer además un rango de fechas (`desde`, `hasta`, `fecha`: HU-042 D1)
-  que el listado no conoce: se separa aquí y se aplica sobre la consulta.
+  pólizas y en clientes el filtro puede traer además un rango de fechas (`desde`, `hasta`,
+  `fecha`: HU-042 D1 y D9) que el listado no conoce: se separa aquí y se aplica sobre la consulta.
 
 Punto de extensión RN-2 (design D6): por encima de `EXPORTAR_LIMITE_SINCRONO` registros hoy se
 rechaza la exportación; si el producto define cómo entregar los archivos grandes, aquí es donde se
@@ -19,6 +19,7 @@ from datetime import date
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
+from django.utils import timezone
 
 from apps.clientes import services as clientes
 from apps.core.excepciones import ReglaDeNegocio
@@ -40,11 +41,18 @@ NOMBRES = {"polizas": ("póliza", "pólizas"), "clientes": ("cliente", "clientes
 MENSAJE_VACIA = "No hay registros para exportar"
 MENSAJE_RANGO = "La fecha inicial no puede ser posterior a la final"
 
-# HU-042 D1/D2: a qué fecha de la póliza aplica el rango; por omisión, la de expedición.
-CAMPOS_FECHA = {"expedicion": "fecha_expedicion", "inicio": "fecha_inicio"}
+# HU-042 D1/D2/D9: a qué fecha aplica el rango. Pólizas: expedición (por omisión) o inicio de
+# vigencia. Clientes: fecha de alta (`creado_en` en la hora de Colombia; la importación conserva
+# la del sistema anterior).
+CAMPOS_FECHA = {
+    "expedicion": "fecha_expedicion",
+    "inicio": "fecha_inicio",
+    "alta": "creado_en__date",
+}
+FECHAS_POR_MODULO = {"polizas": ("expedicion", "inicio"), "clientes": ("alta",)}
 FECHA_POR_OMISION = "expedicion"
 # D6: cómo se nombra la fecha en el archivo.
-NOMBRES_FECHA = {"expedicion": "expedidas", "inicio": "inicio"}
+NOMBRES_FECHA = {"expedicion": "expedidas", "inicio": "inicio", "alta": "alta"}
 CLAVES_RANGO = ("desde", "hasta", "fecha")
 
 
@@ -71,16 +79,17 @@ def _a_fecha(campo: str, valor) -> date | None:
 
 @dataclass(frozen=True)
 class Rango:
-    """HU-042: rango de fechas de la exportación de pólizas, ambos extremos incluidos."""
+    """HU-042: rango de fechas de la exportación (pólizas o clientes), ambos extremos incluidos."""
 
     desde: date | None = None
     hasta: date | None = None
     fecha: str = FECHA_POR_OMISION
 
     @classmethod
-    def de_filtros(cls, filtros: dict) -> "Rango":
-        fecha = filtros.get("fecha") or FECHA_POR_OMISION
-        if fecha not in CAMPOS_FECHA:
+    def de_filtros(cls, filtros: dict, modulo: str = "polizas") -> "Rango":
+        permitidas = FECHAS_POR_MODULO[modulo]
+        fecha = filtros.get("fecha") or permitidas[0]
+        if fecha not in permitidas:
             raise ValidationError({"fecha": "Fecha de rango desconocida"})
         desde = _a_fecha("desde", filtros.get("desde"))
         hasta = _a_fecha("hasta", filtros.get("hasta"))
@@ -135,11 +144,11 @@ def nombre_archivo(modulo: str, formato: str, rango: Rango = SIN_RANGO) -> str:
 
 
 def separar_rango(modulo: str, ids, filtros: dict) -> tuple[Rango, dict]:
-    """Saca el rango de los filtros: sólo aplica a pólizas y sin selección (HU-042 D1)."""
+    """Saca el rango de los filtros: sólo aplica sin selección (HU-042 D1)."""
     resto = {k: v for k, v in filtros.items() if k not in CLAVES_RANGO}
-    if modulo != "polizas" or ids:
+    if ids:
         return SIN_RANGO, resto
-    return Rango.de_filtros(filtros), resto
+    return Rango.de_filtros(filtros, modulo), resto
 
 
 def _filtrar_por_ids(queryset: QuerySet, ids) -> QuerySet:
@@ -188,14 +197,20 @@ def _consulta_clientes(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) ->
     if ids:
         base = _filtrar_por_ids(clientes.clientes_visibles(usuario), ids)
     else:
-        base = clientes.clientes_filtrados(clientes.Filtros(**filtros))
+        base = rango.aplicar(clientes.clientes_filtrados(clientes.Filtros(**filtros)))
     return base.order_by("-creado_en", "-id")
 
 
 def _filas_clientes(usuario, consulta: QuerySet) -> list[dict]:
-    campos = [c.clave for c in columnas("clientes", usuario) if c.clave != "polizas"]
+    calculados = ("polizas", "fecha_alta")
+    campos = [c.clave for c in columnas("clientes", usuario) if c.clave not in calculados]
     return [
-        {**{campo: getattr(c, campo) for campo in campos}, "polizas": c.polizas}
+        {
+            **{campo: getattr(c, campo) for campo in campos},
+            "polizas": c.polizas,
+            # HU-042 D9: el día de alta en Colombia, el mismo con el que filtra el rango.
+            "fecha_alta": timezone.localtime(c.creado_en).date(),
+        }
         for c in clientes.anotar_conteo_polizas(consulta)
     ]
 

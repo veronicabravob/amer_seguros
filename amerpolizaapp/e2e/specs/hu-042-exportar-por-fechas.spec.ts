@@ -10,6 +10,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { crearAseguradoraPorApi, entrarComo } from '../apoyo/catalogos';
+import { borrarClientesDeCiudad, sufijo } from '../apoyo/clientes';
 import { descargarDesdeDialogo, hoyEnColombia, leerCsv } from '../apoyo/exportar';
 import { crearClientePorApi, numeroUnico } from '../apoyo/polizas';
 import { enLaBaseDePruebas } from '../apoyo/sesion';
@@ -200,5 +201,51 @@ test.describe('Requirement · Nombre del archivo', () => {
     const descarga = await descargarDesdeDialogo(page, 'xlsx');
 
     expect(descarga.suggestedFilename()).toBe(`polizas-expedidas-${fechaDe(PRIMERO)}-a-${fechaDe(ULTIMO)}.xlsx`);
+  });
+});
+
+test.describe('Requirement · Exportación de clientes por fecha de alta', () => {
+  test('@regresion CA-8 · clientes dados de alta en un rango', async ({ page }, testInfo) => {
+    await entrarComo(page, 'administradora');
+    // Una ciudad inventada aísla los clientes de la prueba; se dan de alta hace más de diez años.
+    const ciudad = `Ciudad HU042 ${sufijo()}`;
+    const altas = { antes: ANTES, primero: PRIMERO, ultimo: ULTIMO };
+    const base = String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+    enLaBaseDePruebas(
+      [
+        'from datetime import datetime, time, timedelta',
+        'from django.utils import timezone',
+        'from apps.clientes.models import Cliente',
+        'hoy = timezone.localdate()',
+        ...Object.entries(altas).flatMap(([clave, dias], i) => [
+          `c = Cliente.objects.create(tipo="Persona", tipo_documento="C.C.", documento="6${base}${i}",` +
+            ` nombres="Alta ${clave}", apellidos="HU042", ciudad="${ciudad}", estado="Cliente")`,
+          `Cliente.objects.filter(pk=c.pk).update(creado_en=timezone.make_aware(` +
+            `datetime.combine(hoy + timedelta(days=${dias}), time(12))))`,
+        ]),
+        'print("ok")',
+      ].join('\n'),
+    );
+    try {
+      await page.goto('/clientes');
+      await page.getByTestId('cliente-filtro-ciudad').selectOption(ciudad);
+      await expect(page.getByTestId('cliente-fila')).toHaveCount(3);
+      await page.getByTestId('btn-exportar').click();
+      await expect(page.getByTestId('exportar-fecha')).toHaveValue('alta');
+      await rango(page, fechaDe(PRIMERO), fechaDe(ULTIMO));
+      await expect(page.getByTestId('exportar-alcance')).toHaveText(
+        `Se exportarán los clientes del filtro actual dados de alta entre el ${dma(fechaDe(PRIMERO))} y el ${dma(fechaDe(ULTIMO))}.`,
+      );
+      await page.screenshot({ path: testInfo.outputPath('hu-042-ca8-clientes.png'), fullPage: true });
+
+      const descarga = await descargarDesdeDialogo(page, 'csv');
+
+      expect(descarga.suggestedFilename()).toBe(`clientes-alta-${fechaDe(PRIMERO)}-a-${fechaDe(ULTIMO)}.csv`);
+      const [encabezado, ...filas] = await leerCsv(descarga);
+      expect(filas.map((f) => f[0]).sort()).toEqual(['Alta primero HU042', 'Alta ultimo HU042']);
+      expect(columna(encabezado, filas, 'Fecha de alta').sort()).toEqual([fechaDe(PRIMERO), fechaDe(ULTIMO)]);
+    } finally {
+      borrarClientesDeCiudad(ciudad);
+    }
   });
 });

@@ -58,10 +58,20 @@ póliza, y en cada fila prima neta + IVA = prima con IVA.
 **CUANDO** exporta un usuario sin `comisiones.ver`
 **ENTONCES** el archivo no trae «% comisión» ni «Comisión» (como en HU-025); con el permiso van al final.
 
+### CA-8 — Clientes por fecha de alta
+**CUANDO** el usuario exporta lo filtrado del listado de clientes con «Desde» 01/11/2026 y «Hasta» 30/11/2026
+**ENTONCES** el archivo trae sólo los clientes del filtro dados de alta entre esas fechas (día de
+Colombia, ambos incluidos), con la columna «Fecha de alta», y se llama
+`clientes-alta-2026-11-01-a-2026-11-30.csv`. Las mismas reglas que en pólizas: desde > hasta no deja
+descargar (422 en `desde`), sin clientes en el rango avisa, la selección ignora el rango y la
+auditoría guarda el rango.
+
 ## Reglas de negocio
 
 - RN-1 — Por omisión el rango aplica a la **fecha de expedición** (la producción del mes, la misma
   que usa la consulta por periodo de comisiones). Opción: inicio de vigencia.
+- RN-1b — En clientes el rango aplica a la **fecha de alta** (`creado_en`, en la hora de Colombia),
+  la única fecha que se ofrece.
 - RN-2 — El rango sólo aplica al exportar **lo filtrado**; al exportar la selección se exporta
   exactamente lo seleccionado y el diálogo no ofrece fechas.
 - RN-3 — «IVA» es el IVA **de la prima** (`prima con IVA − prima neta`). El IVA de los gastos de
@@ -76,12 +86,24 @@ Nº de póliza · Riesgo · Cliente · Documento · Aseguradora · **Ramo princi
 **Prima con IVA** · **Total a pagar** · Inicio de vigencia · Fin de vigencia · Estado · Días ·
 (% comisión · Comisión, sólo con `comisiones.ver`).
 
+## Columnas de la exportación de clientes
+
+Las del listado (Cliente · Tipo · Tipo de documento · Documento · Teléfono · Correo · Ciudad ·
+Pólizas · Estado) más **Fecha de alta** al final.
+
 ## Notas de diseño
 
 - El rango viaja dentro de `filtros` (`desde`, `hasta`, `fecha`) en `POST /api/exportar/polizas`;
-  el servicio lo separa porque el listado no lo conoce. Ver `design.md` del cambio (D1–D8).
+  el servicio lo separa porque el listado no lo conoce. Ver `design.md` del cambio (D1–D8) y el
+  de `hu-042-exportar-clientes-por-fechas` (D9).
+- **Fecha de alta del cliente (D9):** el único campo de fecha de creación es `creado_en`
+  (`ModeloAuditable`); la importación del sistema anterior le pone la fecha de creación original
+  (`fijar_creado_en`), así que sirve también para los clientes migrados. Se filtra por el día en
+  Colombia (`creado_en__date`). No se ofrece «fecha en que pasó de Prospecto a Cliente» porque no
+  se guarda; la fecha de nacimiento no es una fecha de alta. En clientes el selector «Exportar por»
+  se muestra deshabilitado con su única opción, para que se lea igual que en pólizas.
 - «Prima anual (IVA incluido)» se **renombró** «Prima con IVA» (mismo valor) para no tener la
-  misma cifra dos veces. Una plantilla de Excel atada al título anterior debe ajustarse.
+  misma cifra dos veces (AMER confirmó que no tiene plantillas atadas al título anterior).
 - Las columnas de cifras **no** se agregan al listado en pantalla: el listado es para operar y ya
   tiene ocho columnas; las cifras son para el análisis en Excel (D5).
 - El diálogo no sabe cuántas pólizas caen en el rango (el total del listado es sin rango), así que
@@ -94,6 +116,7 @@ Nº de póliza · Riesgo · Cliente · Documento · Aseguradora · **Ramo princi
 | Método | Ruta | Cambio |
 |---|---|---|
 | POST | `/api/exportar/polizas` | `filtros.desde`, `filtros.hasta` (ISO), `filtros.fecha` (`expedicion` \| `inicio`) |
+| POST | `/api/exportar/clientes` | `filtros.desde`, `filtros.hasta` (ISO), `filtros.fecha` (sólo `alta`, por omisión) |
 
 ## Preguntas abiertas para AMER
 
@@ -102,15 +125,17 @@ Respondidas por AMER el 30-nov:
   (no estorba). Se deja como está.
 - **Fecha del rango:** les sirven las dos y a veces necesitan ambas; se deja el selector
   «Exportar por» (fecha de expedición o fecha de inicio de vigencia) al momento de exportar.
+- **Rango en clientes:** sí; se agregó a la exportación de clientes por fecha de alta (CA-8).
+- **Plantillas con «Prima anual (IVA incluido)»:** no tienen; el renombre a «Prima con IVA» queda.
 
 Siguen abiertas:
 
-1. ¿Quieren el rango de fechas también en la exportación de clientes o como filtro del listado en
-   pantalla? Hoy sólo está en la exportación de pólizas.
-2. ¿Les sirve el renombre «Prima con IVA» o tienen plantillas atadas a «Prima anual (IVA incluido)»?
+1. ¿Quieren además el rango como filtro del listado en pantalla (pólizas o clientes)? Hoy está sólo
+   en la exportación.
 
 ## Hecho cuando
 
 - [x] Unitarias del rango, del nombre del archivo, de las columnas y de la auditoría
       (`api/apps/exportaciones/tests/test_exportar_por_fechas.py`) y del diálogo (Vitest).
-- [x] E2E `e2e/specs/hu-042-exportar-por-fechas.spec.ts`: un `test()` por escenario de la spec.
+- [x] E2E `e2e/specs/hu-042-exportar-por-fechas.spec.ts`: un `test()` por escenario de la spec
+      (incluido CA-8 de clientes).

@@ -2,13 +2,15 @@
 
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.core.exceptions import ValidationError
 
 from apps.catalogos.tests.lineas import Linea
+from apps.clientes.models import Cliente
 from apps.core.models import Bitacora
 from apps.exportaciones import services
 from apps.exportaciones.columnas import columnas
@@ -130,11 +132,118 @@ def test_hu042_la_seleccion_ignora_el_rango(usuario_asesor, noviembre):
     assert archivo.nombre == "polizas-2026-06-15.csv"
 
 
-def test_hu042_los_clientes_no_tienen_rango(usuario_asesor, hoy_fijo, crear_cliente_poliza):
-    crear_cliente_poliza(nombre="Andina SAS")
+# --- clientes por fecha de alta (CA-8, design D9) --------------------------------------------
+
+
+@pytest.fixture
+def clientes_de_noviembre(crear_cliente_poliza):
+    """Clientes dados de alta en los bordes de noviembre, en la hora de Colombia."""
+    bogota = ZoneInfo("America/Bogota")
+
+    def dado_de_alta(nombre, momento: datetime, **extra):
+        cliente = crear_cliente_poliza(nombre=nombre, **extra)
+        Cliente.objects.filter(pk=cliente.pk).update(creado_en=momento.replace(tzinfo=bogota))
+        return cliente
+
+    return {
+        "octubre": dado_de_alta("Octubre SAS", datetime(2026, 10, 31, 23, 59)),
+        # 00:30 en Colombia es 05:30 UTC: cuenta el día local, no el de UTC.
+        "primero": dado_de_alta("Primero SAS", datetime(2026, 11, 1, 0, 30)),
+        "ultimo": dado_de_alta(
+            "Ultimo SAS", datetime(2026, 11, 30, 21, 0), estado=Cliente.Estado.INACTIVO
+        ),
+        "diciembre": dado_de_alta("Diciembre SAS", datetime(2026, 12, 1, 8, 0)),
+    }
+
+
+def nombres(archivo) -> list[str]:
+    return sorted(f["Cliente"] for f in leer_csv(archivo.contenido))
+
+
+def test_hu042_ca8_clientes_por_fecha_de_alta_en_hora_de_colombia(
+    usuario_asesor, clientes_de_noviembre
+):
     archivo = services.exportar(usuario_asesor, "clientes", "csv", filtros=NOVIEMBRE)
-    assert archivo.registros == 1
+
+    assert nombres(archivo) == ["Primero SAS", "Ultimo SAS"]
+    assert archivo.nombre == "clientes-alta-2026-11-01-a-2026-11-30.csv"
+    fechas = {f["Cliente"]: f["Fecha de alta"] for f in leer_csv(archivo.contenido)}
+    assert fechas == {"Primero SAS": "2026-11-01", "Ultimo SAS": "2026-11-30"}
+
+
+def test_hu042_ca8_el_rango_de_clientes_se_combina_con_los_filtros(
+    usuario_asesor, clientes_de_noviembre
+):
+    archivo = services.exportar(
+        usuario_asesor, "clientes", "csv", filtros={**NOVIEMBRE, "estado": "Cliente"}
+    )
+    assert nombres(archivo) == ["Primero SAS"]
+
+
+def test_hu042_ca8_clientes_rango_abierto_y_auditoria(usuario_asesor, clientes_de_noviembre):
+    archivo = services.exportar(
+        usuario_asesor, "clientes", "xlsx", filtros={"desde": "2026-11-30", "q": ""}
+    )
+    assert archivo.nombre == "clientes-alta-desde-2026-11-30.xlsx"
+    evento = Bitacora.objects.get(accion=Bitacora.Accion.EXPORTAR)
+    assert evento.datos["filtros"] == {"desde": "2026-11-30", "fecha": "alta"}
+    assert evento.datos["registros"] == 2
+    assert evento.datos["columnas"][-1] == "Fecha de alta"
+
+
+def test_hu042_ca8_clientes_desde_posterior_y_fecha_de_polizas_son_invalidos(
+    usuario_asesor, clientes_de_noviembre
+):
+    with pytest.raises(ValidationError) as error:
+        services.exportar(
+            usuario_asesor,
+            "clientes",
+            "csv",
+            filtros={"desde": "2026-11-30", "hasta": "2026-11-01"},
+        )
+    assert error.value.message_dict == {"desde": [services.MENSAJE_RANGO]}
+    with pytest.raises(ValidationError):
+        services.Rango.de_filtros({"desde": "2026-11-01", "fecha": "expedicion"}, "clientes")
+    with pytest.raises(ValidationError):
+        services.Rango.de_filtros({"desde": "2026-11-01", "fecha": "alta"}, "polizas")
+
+
+def test_hu042_ca8_clientes_sin_nadie_en_el_rango(usuario_asesor, clientes_de_noviembre):
+    with pytest.raises(services.ReglaDeNegocio) as error:
+        services.exportar(usuario_asesor, "clientes", "csv", filtros={"hasta": "2026-01-01"})
+    assert error.value.codigo == "exportacion_vacia"
+
+
+def test_hu042_ca8_la_seleccion_de_clientes_ignora_el_rango(
+    usuario_asesor, hoy_fijo, clientes_de_noviembre
+):
+    ids = [clientes_de_noviembre["diciembre"].pk]
+    archivo = services.exportar(usuario_asesor, "clientes", "csv", ids=ids, filtros=NOVIEMBRE)
+    assert nombres(archivo) == ["Diciembre SAS"]
     assert archivo.nombre == "clientes-2026-06-15.csv"
+
+
+def test_hu042_ca8_endpoint_de_clientes_con_rango(cliente_asesor, clientes_de_noviembre):
+    r = cliente_asesor.post(
+        "/api/exportar/clientes", {"formato": "csv", "filtros": {**NOVIEMBRE, "fecha": "alta"}}
+    )
+    assert r.status_code == 200, r.content
+    assert r["Content-Disposition"] == (
+        'attachment; filename="clientes-alta-2026-11-01-a-2026-11-30.csv"'
+    )
+    assert r["X-Total-Registros"] == "2"
+
+
+@pytest.mark.parametrize(
+    "filtros",
+    [
+        {"desde": "2026-11-30", "hasta": "2026-11-01"},
+        {"desde": "2026-11-01", "fecha": "inicio"},
+    ],
+)
+def test_hu042_ca8_endpoint_de_clientes_responde_422(cliente_asesor, filtros):
+    r = cliente_asesor.post("/api/exportar/clientes", {"formato": "csv", "filtros": filtros})
+    assert r.status_code == 422
 
 
 def test_hu042_una_fecha_mal_escrita_es_entrada_invalida(usuario_asesor):

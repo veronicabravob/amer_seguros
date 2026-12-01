@@ -1,9 +1,9 @@
-"""Columnas de cada exportación (HU-025 design D4, HU-042 design D4 y D5).
+"""Columnas de cada exportación (HU-025 design D4, HU-042 design D4, D5 y D9).
 
 Son las del listado en pantalla, en el mismo orden; las de pólizas agregan las cifras de HU-042
 (ramo principal, expedición, prima neta, gastos, IVA, prima con IVA y total), que no se muestran
-en el listado. Las de comisión sólo se agregan con `comisiones.ver` (CA-4, HU-020 RN-2): se
-deciden aquí, en el backend, nunca en el frontend.
+en el listado; las de clientes agregan la fecha de alta (D9). Las de comisión sólo se agregan
+con `comisiones.ver` (CA-4, HU-020 RN-2): se deciden aquí, en el backend, nunca en el frontend.
 """
 
 from collections.abc import Callable
@@ -76,6 +76,8 @@ CLIENTES = (
     _col("ciudad", "Ciudad"),
     _col("polizas", "Pólizas", Tipo.ENTERO),
     _col("estado", "Estado"),
+    # HU-042 D9: la fecha a la que aplica el rango de la exportación de clientes.
+    _col("fecha_alta", "Fecha de alta", Tipo.FECHA),
 )
 
 

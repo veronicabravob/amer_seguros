@@ -51,6 +51,10 @@ class FiltrosClientesIn(Schema):
     estado: EstadoCliente | None = None
     tipo: TipoCliente | None = None
     ciudad: str | None = None
+    # HU-042 D9: rango por fecha de alta, ambos incluidos y opcionales; se ignora con `ids`.
+    desde: date | None = Field(None, description="HU-042: dados de alta desde esta fecha")
+    hasta: date | None = Field(None, description="HU-042: dados de alta hasta esta fecha")
+    fecha: Literal["alta"] | None = Field(None, description="HU-042: sólo `alta` (por omisión)")
 
 
 class ExportarPolizasIn(Schema):
@@ -93,5 +97,9 @@ def exportar_polizas(request, data: ExportarPolizasIn):
 @router.post("/clientes", response=ERRORES, summary="Exportar clientes", openapi_extra=ARCHIVO)
 @requiere_permiso("clientes.ver")
 def exportar_clientes(request, data: ExportarClientesIn):
-    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`."""
+    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`.
+
+    HU-042: `filtros.desde`/`hasta` acotan por fecha de alta del cliente; un `desde` posterior al
+    `hasta` → 422. El nombre indica el rango (`clientes-alta-…`).
+    """
     return _exportar(request, "clientes", data)

@@ -10,6 +10,7 @@ import {
   guardarArchivo,
   MENSAJE_RANGO,
   rangoActivo,
+  rangoInicial,
   SIN_RANGO,
   textoRango,
   type RangoFechas,
@@ -132,6 +133,9 @@ describe('HU-042 · rango de fechas', () => {
     expect(textoRango({ ...NOV, desde: '' })).toBe('expedidas hasta el 30/11/2026');
     expect(textoRango({ ...NOV, hasta: '2026-11-01' })).toBe('expedidas el 01/11/2026');
     expect(textoRango(SIN_RANGO)).toBe('');
+    expect(textoRango({ ...NOV, fecha: 'alta', desde: '' })).toBe('dados de alta hasta el 30/11/2026');
+    expect(rangoInicial('clientes')).toEqual({ desde: '', hasta: '', fecha: 'alta' });
+    expect(rangoInicial('polizas').fecha).toBe('expedicion');
   });
 
   it('CA-3 · desde posterior al hasta es un error; un solo extremo o el mismo día no', () => {

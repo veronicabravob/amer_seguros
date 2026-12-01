@@ -442,6 +442,7 @@ export default function ClientesListPage() {
             tipo: tipo || undefined,
             ciudad: ciudad || undefined,
           }}
+          conRango
           onCerrar={() => setExportando(null)}
         />
       )}

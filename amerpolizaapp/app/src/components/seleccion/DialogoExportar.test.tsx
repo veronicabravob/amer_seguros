@@ -148,3 +148,32 @@ describe('DialogoExportar · HU-042 rango de fechas', () => {
     expect(screen.queryByTestId('exportar-rango')).toBeNull();
   });
 });
+
+describe('DialogoExportar · HU-042 rango de clientes por fecha de alta', () => {
+  it('CA-8 · ofrece sólo la fecha de alta y la envía con el rango', async () => {
+    const u = userEvent.setup();
+    render(<DialogoExportar modulo="clientes" sustantivo={CLIENTES} cantidad={9} filtros={{ estado: 'Cliente' }} conRango onCerrar={() => {}} />);
+    expect(screen.getByTestId('exportar-fecha')).toHaveValue('alta');
+    expect(screen.getByTestId('exportar-fecha')).toBeDisabled();
+    await u.type(screen.getByTestId('exportar-desde'), '2026-11-01');
+    await u.type(screen.getByTestId('exportar-hasta'), '2026-11-30');
+    expect(screen.getByTestId('exportar-alcance')).toHaveTextContent(
+      'Se exportarán los clientes del filtro actual dados de alta entre el 01/11/2026 y el 30/11/2026.',
+    );
+    await u.click(screen.getByTestId('btn-descargar'));
+    expect(api.exportar).toHaveBeenCalledWith('clientes', {
+      formato: 'xlsx',
+      ids: undefined,
+      filtros: { estado: 'Cliente', desde: '2026-11-01', hasta: '2026-11-30', fecha: 'alta' },
+    });
+  });
+
+  it('CA-8 · desde posterior al hasta no deja descargar', async () => {
+    const u = userEvent.setup();
+    render(<DialogoExportar modulo="clientes" sustantivo={CLIENTES} cantidad={9} filtros={{}} conRango onCerrar={() => {}} />);
+    await u.type(screen.getByTestId('exportar-desde'), '2026-12-01');
+    await u.type(screen.getByTestId('exportar-hasta'), '2026-11-01');
+    expect(screen.getByTestId('exportar-desde-error')).toHaveTextContent('La fecha inicial no puede ser posterior a la final');
+    expect(screen.getByTestId('btn-descargar')).toBeDisabled();
+  });
+});

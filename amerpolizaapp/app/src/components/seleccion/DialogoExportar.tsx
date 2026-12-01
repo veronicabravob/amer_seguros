@@ -2,8 +2,9 @@
  * Diálogo de exportación (HU-025, design D8): cuántos registros se exportan, de dónde (filtro o
  * selección) y en qué formato. Con cero registros avisa y no ofrece descargar (CA-5).
  *
- * HU-042 (design D7, D8): con `conRango`, al exportar lo filtrado ofrece un rango de fechas
- * Desde / Hasta y a qué fecha aplica (expedición por omisión o inicio de vigencia). El listado no
+ * HU-042 (design D7, D8, D9): con `conRango`, al exportar lo filtrado ofrece un rango de fechas
+ * Desde / Hasta y a qué fecha aplica: en pólizas expedición (por omisión) o inicio de vigencia; en
+ * clientes la fecha de alta, única opción (el selector queda deshabilitado). El listado no
  * sabe cuántos registros caen en el rango: con rango el alcance no da el número.
  */
 
@@ -16,6 +17,7 @@ import {
   FECHAS_RANGO,
   filtrosConRango,
   rangoActivo,
+  rangoInicial,
   SIN_RANGO,
   textoRango,
   type FechaRango,
@@ -49,7 +51,7 @@ export default function DialogoExportar({
   /** CA-2: la selección; sin ella se exporta lo filtrado. */
   ids?: number[];
   filtros: PedidoExportacion['filtros'];
-  /** HU-042: ofrece el rango de fechas al exportar lo filtrado (sólo pólizas). */
+  /** HU-042: ofrece el rango de fechas al exportar lo filtrado (pólizas y clientes). */
   conRango?: boolean;
   onCerrar: () => void;
 }) {
@@ -57,7 +59,8 @@ export default function DialogoExportar({
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(cantidad === 0 ? MENSAJE_VACIA : null);
   const seleccion = ids !== undefined && ids.length > 0;
-  const [rango, setRango] = useState<RangoFechas>(SIN_RANGO);
+  const [rango, setRango] = useState<RangoFechas>(() => rangoInicial(modulo));
+  const fechas = FECHAS_RANGO[modulo];
   const ofreceRango = conRango && !seleccion;
   const errorDelRango = ofreceRango ? errorRango(rango) : null;
   const conFechas = ofreceRango && rangoActivo(rango);
@@ -95,7 +98,7 @@ export default function DialogoExportar({
           <>
             <p style={{ fontSize: 13.5, color: 'var(--ink2)' }} data-testid="exportar-alcance">
               {conFechas
-                ? `Se exportarán las ${sustantivo.plural} del filtro actual ${textoRango(rango)}`
+                ? `Se exportarán ${sustantivo.femenino ? 'las' : 'los'} ${sustantivo.plural} del filtro actual ${textoRango(rango)}`
                 : textoAlcance(cantidad, sustantivo, seleccion)}
               .
             </p>
@@ -110,9 +113,10 @@ export default function DialogoExportar({
                     className="sel"
                     value={rango.fecha}
                     onChange={(ev) => cambiarRango({ fecha: ev.target.value as FechaRango })}
+                    disabled={fechas.length === 1}
                     data-testid="exportar-fecha"
                   >
-                    {FECHAS_RANGO.map((f) => (
+                    {fechas.map((f) => (
                       <option key={f.valor} value={f.valor}>
                         {f.etiqueta}
                       </option>

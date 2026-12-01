@@ -14,18 +14,36 @@ export type PedidoExportacion = {
   filtros?: Record<string, string | number | null | undefined>;
 };
 
-/** HU-042 D1/D2: a qué fecha de la póliza aplica el rango (por omisión, la de expedición). */
-export type FechaRango = 'expedicion' | 'inicio';
+/**
+ * HU-042 D1/D2/D9: a qué fecha aplica el rango. Pólizas: expedición (por omisión) o inicio de
+ * vigencia; clientes: fecha de alta.
+ */
+export type FechaRango = 'expedicion' | 'inicio' | 'alta';
 
-/** HU-042: rango de fechas de la exportación de pólizas (fechas ISO; vacío = sin extremo). */
+/** HU-042: rango de fechas de la exportación (fechas ISO; vacío = sin extremo). */
 export type RangoFechas = { desde: string; hasta: string; fecha: FechaRango };
 
 export const SIN_RANGO: RangoFechas = { desde: '', hasta: '', fecha: 'expedicion' };
 
-export const FECHAS_RANGO: { valor: FechaRango; etiqueta: string }[] = [
-  { valor: 'expedicion', etiqueta: 'Fecha de expedición' },
-  { valor: 'inicio', etiqueta: 'Inicio de vigencia' },
-];
+/** Las fechas que ofrece cada módulo; la primera es la de por omisión. */
+export const FECHAS_RANGO: Record<ModuloExportable, { valor: FechaRango; etiqueta: string }[]> = {
+  polizas: [
+    { valor: 'expedicion', etiqueta: 'Fecha de expedición' },
+    { valor: 'inicio', etiqueta: 'Inicio de vigencia' },
+  ],
+  clientes: [{ valor: 'alta', etiqueta: 'Fecha de alta del cliente' }],
+};
+
+/** El rango vacío de un módulo, con su fecha por omisión. */
+export function rangoInicial(modulo: ModuloExportable): RangoFechas {
+  return { ...SIN_RANGO, fecha: FECHAS_RANGO[modulo][0].valor };
+}
+
+const PALABRAS_FECHA: Record<FechaRango, string> = {
+  expedicion: 'expedidas',
+  inicio: 'con inicio de vigencia',
+  alta: 'dados de alta',
+};
 
 export const MENSAJE_RANGO = 'La fecha inicial no puede ser posterior a la final';
 
@@ -41,12 +59,13 @@ export function errorRango(rango: RangoFechas): string | null {
 
 /**
  * D7: el rango en palabras para el alcance del diálogo: "expedidas entre el 01/11/2026 y el
- * 30/11/2026", "con inicio de vigencia desde el 01/11/2026"… Fechas en dd/mm/aaaa (D8).
+ * 30/11/2026", "con inicio de vigencia desde el 01/11/2026", "dados de alta hasta el…".
+ * Fechas en dd/mm/aaaa (D8).
  * Vacío si no hay rango.
  */
 export function textoRango(rango: RangoFechas): string {
   if (!rangoActivo(rango)) return '';
-  const cual = rango.fecha === 'inicio' ? 'con inicio de vigencia' : 'expedidas';
+  const cual = PALABRAS_FECHA[rango.fecha];
   const { desde, hasta } = rango;
   if (desde !== '' && hasta !== '') {
     if (desde === hasta) return `${cual} el ${fechaIso(desde)}`;
