@@ -57,3 +57,11 @@ class Command(BaseCommand):
                 f"autorización de datos, {resumen.sin_preferencia} con el aviso desactivado."
             )
         )
+        if resumen.pendientes:
+            # HU-046: el servicio de correo dejó de responder; la próxima corrida los retoma.
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{resumen.pendientes} avisos quedaron pendientes: el servicio de correo no "
+                    "responde. Se intentarán en la próxima corrida."
+                )
+            )

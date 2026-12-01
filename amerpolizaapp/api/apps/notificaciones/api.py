@@ -2,11 +2,14 @@
 
 - `GET  /api/notificaciones?cliente=&poliza=`: historial de avisos (`clientes.ver`).
 - `POST /api/notificaciones/procesar`: ejecuta el proceso diario (`notificaciones.procesar`, sólo
-  el Administrador). Lo normal es el comando programado `manage.py enviar_avisos`.
+  el Administrador). Lo normal es el comando programado `manage.py enviar_avisos`. HU-046: en la
+  petición intenta como mucho `NOTIFICACIONES_LIMITE_POR_PETICION` envíos; lo demás queda en
+  `pendientes` para el comando.
 """
 
 from datetime import date, datetime
 
+from django.conf import settings
 from ninja import Field, Query, Router, Schema
 
 from apps.core.permisos import requiere_permiso
@@ -68,6 +71,9 @@ class ResumenOut(Schema):
     ya_registradas: int
     sin_autorizacion: int
     sin_preferencia: int
+    pendientes: int = Field(
+        0, description="HU-046: avisos que no se alcanzaron a intentar; los envía el comando"
+    )
 
 
 @router.get("", response={200: list[NotificacionOut], **ERRORES}, summary="Historial de avisos")
@@ -82,5 +88,9 @@ def historial(request, filtros: Query[HistorialIn]):
 )
 @requiere_permiso("notificaciones.procesar")
 def procesar(request, data: ProcesarIn):
-    """Lo mismo que `manage.py enviar_avisos`: idempotente, no repite avisos ya registrados."""
-    return services.procesar(data.fecha)
+    """Lo mismo que `manage.py enviar_avisos`: idempotente, no repite avisos ya registrados.
+
+    HU-046: con tope de envíos por petición (`NOTIFICACIONES_LIMITE_POR_PETICION`), para no
+    ocupar un hilo del servidor minutos enteros; el resto queda en `pendientes`.
+    """
+    return services.procesar(data.fecha, limite=settings.NOTIFICACIONES_LIMITE_POR_PETICION)

@@ -17,15 +17,28 @@ correo real desde desarrollo ni desde las pruebas.
 
 Es idempotente: correrlo varias veces el mismo día no duplica avisos, porque la `clave` del hecho
 es única en la base (design D3).
+
+Estabilidad (HU-046):
+
+- El correo nunca sale dentro de una transacción: registrar el aviso es atómico; enviarlo, no.
+  En la acción masiva `enviar_aviso` el motor del lote envía después de confirmar el registro.
+- `conexion_compartida()` reutiliza una sola conexión del backend de correo para todo un proceso
+  o lote y da el servicio por caído tras `FALLOS_PARA_CORTAR` fallos seguidos, en vez de esperar
+  el tiempo límite de cada envío.
+- `procesar(limite=…)` intenta como mucho `limite` envíos; lo demás queda pendiente para el
+  comando programado. Es lo que hace `POST /api/notificaciones/procesar`.
 """
 
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMessage, get_connection
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -189,6 +202,76 @@ def hechos_de_cobro(dia: date, cliente_id: int | None = None) -> list[Hecho]:
 
 # --- envío ------------------------------------------------------------------------------------
 
+# Fallos seguidos con la conexión compartida tras los cuales se da el servicio por caído.
+FALLOS_PARA_CORTAR = 3
+
+
+class _ConexionCompartida:
+    """Una conexión del backend de correo para varios envíos (HU-046)."""
+
+    def __init__(self):
+        self.conexion = get_connection(fail_silently=False)
+        self.fallos_seguidos = 0
+
+    @property
+    def caida(self) -> bool:
+        return self.fallos_seguidos >= FALLOS_PARA_CORTAR
+
+    def enviar(self, mensaje: EmailMessage) -> None:
+        if self.caida:
+            raise ConnectionError("el servicio de correo no responde")
+        try:
+            # SMTP: abre una sola vez y la deja abierta (sin `open()` el backend abre y cierra
+            # en cada envío). Los demás backends lo ignoran.
+            self.conexion.open()
+            mensaje.connection = self.conexion
+            mensaje.send()
+        except Exception:
+            self.fallos_seguidos += 1
+            self.cerrar()  # el siguiente envío se reconecta
+            raise
+        self.fallos_seguidos = 0
+
+    def cerrar(self) -> None:
+        try:
+            self.conexion.close()
+        except Exception:  # cerrar una conexión rota no debe tapar el error original
+            logger.debug("No se pudo cerrar la conexión de correo", exc_info=True)
+
+
+_compartida: ContextVar[_ConexionCompartida | None] = ContextVar("conexion_de_correo", default=None)
+
+
+@contextmanager
+def conexion_compartida() -> Iterator[_ConexionCompartida]:
+    """Mientras dure el bloque, los envíos de este hilo usan una sola conexión (HU-046)."""
+    actual = _compartida.get()
+    if actual is not None:  # anidado: se reutiliza la de afuera
+        yield actual
+        return
+    compartida = _ConexionCompartida()
+    token = _compartida.set(compartida)
+    try:
+        yield compartida
+    finally:
+        _compartida.reset(token)
+        compartida.cerrar()
+
+
+def correo_caido() -> bool:
+    """¿La conexión compartida en curso ya dio el servicio por caído?"""
+    actual = _compartida.get()
+    return actual is not None and actual.caida
+
+
+def _enviar(asunto: str, cuerpo: str, destinatario: str) -> None:
+    mensaje = EmailMessage(asunto, cuerpo, _remitente(), [destinatario])
+    compartida = _compartida.get()
+    if compartida is None:
+        mensaje.send()
+    else:
+        compartida.enviar(mensaje)
+
 
 def _remitente() -> str:
     return settings.DEFAULT_FROM_EMAIL
@@ -236,22 +319,24 @@ def _reportar_al_asesor(notificacion: Notificacion) -> None:
     if asesor is not None and asesor.correo:
         mensaje = plantillas.reporte_al_asesor(notificacion)
         try:
-            EmailMessage(mensaje.asunto, mensaje.cuerpo, _remitente(), [asesor.correo]).send()
+            _enviar(mensaje.asunto, mensaje.cuerpo, asesor.correo)
         except Exception:  # el reporte no debe tumbar el proceso
             logger.exception("No se pudo avisar al asesor de la notificación %s", notificacion.pk)
     notificacion.reportada_en = timezone.now()
     notificacion.save(update_fields=["reportada_en", "actualizado_en"])
 
 
-def intentar_envio(notificacion: Notificacion, usuario=None) -> bool:
-    """Un intento de envío; actualiza el estado y la actividad. Devuelve si se envió."""
+def intentar_envio(notificacion: Notificacion, usuario=None, *, reintentable: bool = True) -> bool:
+    """Un intento de envío; actualiza el estado y la actividad. Devuelve si se envió.
+
+    Con `reintentable=False` (envío manual) un fallo deja el aviso agotado, sin reintentos ni
+    reporte al asesor: quien lo pidió ya ve el motivo y decide si lo vuelve a enviar.
+    """
     motivo = _validar_destinatario(notificacion.destinatario)
     notificacion.intentos += 1
     if motivo is None:
         try:
-            EmailMessage(
-                notificacion.asunto, notificacion.cuerpo, _remitente(), [notificacion.destinatario]
-            ).send()
+            _enviar(notificacion.asunto, notificacion.cuerpo, notificacion.destinatario)
         except Exception as error:  # servicio de correo caído o rechazo del servidor
             motivo = f"Falló el envío: {error}"[:255]
             logger.warning("Falló el aviso %s: %s", notificacion.pk, error)
@@ -271,6 +356,11 @@ def intentar_envio(notificacion: Notificacion, usuario=None) -> bool:
     permanente = motivo in (MOTIVO_SIN_CORREO, MOTIVO_CORREO_INVALIDO)
     notificacion.ultimo_error = motivo
     agotada = permanente or notificacion.intentos >= max_intentos()
+    if not reintentable:
+        notificacion.estado = Notificacion.Estado.AGOTADA
+        notificacion.save()
+        _evento(notificacion, usuario, f"{_etiqueta(notificacion)} no entregado ({motivo})")
+        return False
     notificacion.estado = Notificacion.Estado.AGOTADA if agotada else Notificacion.Estado.FALLIDA
     notificacion.save()
     if agotada:
@@ -321,15 +411,27 @@ class Resumen:
     sin_autorizacion: int = 0
     sin_preferencia: int = 0
     reintentadas: int = 0
+    # HU-046: avisos que esta corrida no alcanzó a intentar (tope por petición o correo caído);
+    # los toma la siguiente corrida del comando programado.
+    pendientes: int = 0
     detalle: list[str] = field(default_factory=list)
+    intentos: int = 0  # envíos intentados en esta corrida (para el tope)
 
 
-def _reintentar(resumen: Resumen, cliente_id: int | None) -> None:
+def _sin_cupo(resumen: Resumen, limite: int | None) -> bool:
+    """¿Esta corrida ya no debe intentar más envíos? (tope alcanzado o correo caído)."""
+    return (limite is not None and resumen.intentos >= limite) or correo_caido()
+
+
+def _reintentar(resumen: Resumen, cliente_id: int | None, limite: int | None = None) -> None:
     """CA-4: los fallidos con intentos disponibles vuelven a intentarse."""
     pendientes = Notificacion.objects.filter(estado=Notificacion.Estado.FALLIDA)
     if cliente_id is not None:
         pendientes = pendientes.filter(cliente_id=cliente_id)
-    for notificacion in pendientes.select_related("cliente", "poliza__asesor"):
+    for notificacion in pendientes.select_related("cliente", "poliza__asesor").order_by("id"):
+        if _sin_cupo(resumen, limite):
+            resumen.pendientes += 1
+            continue
         # Se "toma" con una actualización condicional: si otro proceso ya la tomó, se salta.
         tomada = Notificacion.objects.filter(
             pk=notificacion.pk, estado=Notificacion.Estado.FALLIDA
@@ -337,6 +439,7 @@ def _reintentar(resumen: Resumen, cliente_id: int | None) -> None:
         if not tomada:
             continue
         resumen.reintentadas += 1
+        resumen.intentos += 1
         if intentar_envio(notificacion):
             resumen.enviadas += 1
         else:
@@ -344,15 +447,32 @@ def _reintentar(resumen: Resumen, cliente_id: int | None) -> None:
 
 
 def procesar(
-    dia: date | None = None, *, cliente_id: int | None = None, simular: bool = False
+    dia: date | None = None,
+    *,
+    cliente_id: int | None = None,
+    simular: bool = False,
+    limite: int | None = None,
 ) -> Resumen:
-    """El proceso diario (RN-2). `simular` sólo cuenta qué se enviaría, sin registrar nada."""
+    """El proceso diario (RN-2). `simular` sólo cuenta qué se enviaría, sin registrar nada.
+
+    HU-046: todos los envíos comparten una conexión de correo. Con `limite` intenta como mucho
+    ese número de envíos; los hechos y reintentos que no alcanza (o todos los que siguen si el
+    correo se cae) quedan en `pendientes`, sin registrar, para la siguiente corrida.
+    """
+    with conexion_compartida():
+        return _procesar(dia, cliente_id, simular, limite)
+
+
+def _procesar(dia: date | None, cliente_id: int | None, simular: bool, limite) -> Resumen:
     dia = dia or polizas.hoy()
     resumen = Resumen(fecha=dia)
     if not simular:
-        _reintentar(resumen, cliente_id)
+        _reintentar(resumen, cliente_id, limite)
     hechos = hechos_de_vencimiento(dia, cliente_id) + hechos_de_cobro(dia, cliente_id)
     for hecho in hechos:
+        if not simular and _sin_cupo(resumen, limite):
+            resumen.pendientes += 1
+            continue
         if Notificacion.objects.filter(clave=hecho.clave).exists():
             resumen.ya_registradas += 1
             continue
@@ -374,6 +494,7 @@ def procesar(
             # Otro proceso registró el mismo hecho entre la consulta y la escritura (CA-3).
             resumen.ya_registradas += 1
             continue
+        resumen.intentos += 1
         if intentar_envio(notificacion):
             resumen.enviadas += 1
         else:
@@ -396,12 +517,12 @@ def motivo_para_no_notificar(
     return _validar_destinatario(cliente.correo)
 
 
-def enviar_aviso_manual(usuario, poliza: Poliza, lote: str = "") -> Notificacion:
-    """`enviar_aviso` de la barra de pólizas: el aviso de vencimiento, a pedido del asesor.
+def preparar_aviso_manual(usuario, poliza: Poliza, lote: str = "") -> Callable[[], Notificacion]:
+    """Valida y registra el aviso manual; devuelve la función que lo envía (HU-046).
 
-    Respeta la autorización de datos y la preferencia del cliente igual que el proceso diario. No
-    usa la clave del hecho (el asesor decide reenviar), pero queda registrado con el lote. Un
-    fallo lanza `ReglaDeNegocio` con el motivo: el lote lo informa y revierte el registro.
+    Es el `ejecutar` de la acción masiva `enviar_aviso`: el motor del lote lo llama dentro de la
+    transacción del registro y llama a la función devuelta **después** de confirmarla, con la
+    conexión de correo del lote. Así ningún envío mantiene abierta una transacción.
     """
     if poliza.estado != Poliza.Estado.VIGENTE:
         raise ReglaDeNegocio(
@@ -413,9 +534,24 @@ def enviar_aviso_manual(usuario, poliza: Poliza, lote: str = "") -> Notificacion
     dias = (poliza.fecha_fin - polizas.hoy()).days
     hecho = Hecho(Notificacion.Tipo.POLIZA_POR_VENCER, "", poliza.cliente, poliza, None, dias)
     notificacion = _registrar(hecho, Notificacion.Origen.MANUAL, usuario, lote)
-    if not intentar_envio(notificacion, usuario):
-        raise ReglaDeNegocio("envio_fallido", notificacion.ultimo_error)
-    return notificacion
+
+    def enviar() -> Notificacion:
+        if not intentar_envio(notificacion, usuario, reintentable=False):
+            raise ReglaDeNegocio("envio_fallido", notificacion.ultimo_error)
+        return notificacion
+
+    return enviar
+
+
+def enviar_aviso_manual(usuario, poliza: Poliza, lote: str = "") -> Notificacion:
+    """`enviar_aviso` de la barra de pólizas: el aviso de vencimiento, a pedido del asesor.
+
+    Respeta la autorización de datos y la preferencia del cliente igual que el proceso diario. No
+    usa la clave del hecho (el asesor decide reenviar), pero queda registrado con el lote. Un
+    fallo lanza `ReglaDeNegocio` con el motivo (el lote lo informa) y el aviso queda registrado
+    como no entregado (agotado), sin reintentos automáticos.
+    """
+    return preparar_aviso_manual(usuario, poliza, lote)()
 
 
 # --- historial --------------------------------------------------------------------------------

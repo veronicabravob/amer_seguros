@@ -13,11 +13,17 @@ Cada app registra sus acciones desde su `AppConfig.ready()`::
         etiqueta="Enviar aviso",
         permiso="notificaciones.enviar",          # acción de la matriz de HU-020 (RN-2)
         consulta=polizas_visibles,                # (usuario) -> QuerySet de lo que puede ver
-        ejecutar=enviar_aviso_manual,             # (usuario, registro, lote) -> None
+        ejecutar=preparar_aviso_manual,           # (usuario, registro, lote) -> None | función
     ))
 
 `ejecutar` lanza `ReglaDeNegocio` (o `ValidationError`) con un mensaje legible cuando el registro
 no puede procesarse; ese mensaje es el motivo que ve el usuario.
+
+Trabajo fuera de la transacción (HU-046): si `ejecutar` devuelve una función, el motor la llama
+**después** de confirmar la transacción del registro (como `transaction.on_commit`, pero sabiendo
+si falló, para informarlo en el resultado). Ahí van las operaciones lentas o externas, como enviar
+un correo, que no deben mantener una transacción abierta. `contexto` (opcional) es una fábrica de
+*context manager* que envuelve todo el lote, p. ej. para reutilizar una conexión de correo.
 
 Punto de extensión HU-016 (renovación masiva): el servicio ya existe
 (`polizas.renovacion.renovar`) pero **no** se registra como acción masiva, porque cada renovación
@@ -31,6 +37,7 @@ permiso="polizas.editar", …)` cuyo `ejecutar` llame a `renovacion.renovar` (qu
 import logging
 import uuid
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
@@ -62,7 +69,10 @@ class AccionMasiva:
     etiqueta: str
     permiso: str
     consulta: Callable[..., QuerySet]
-    ejecutar: Callable[..., None]
+    # (usuario, registro, lote) -> None, o una función sin argumentos que el motor llama después
+    # de confirmar la transacción del registro (HU-046).
+    ejecutar: Callable[..., Callable[[], object] | None]
+    contexto: Callable[[], AbstractContextManager] | None = None
 
 
 _REGISTRO: dict[tuple[str, str], AccionMasiva] = {}
@@ -127,6 +137,8 @@ def ejecutar_lote(usuario, modulo: str, clave: str, ids, request=None) -> dict:
     - Sin el permiso de la acción → `AccesoNegado` (403, auditado) sin tocar ningún registro.
     - Cada registro corre en su propio `transaction.atomic()`: lo que haga un registro que
       falla se revierte y el resto sigue (CA-5).
+    - Si `ejecutar` devuelve una función, se llama después de confirmar esa transacción; si
+      falla, el registro queda como fallido con su motivo (lo ya confirmado no se revierte).
     - Un evento `accion_masiva` en la bitácora resume el lote (RN-3, D5).
     """
     accion = obtener(modulo, clave)
@@ -136,21 +148,24 @@ def ejecutar_lote(usuario, modulo: str, clave: str, ids, request=None) -> dict:
     lote = uuid.uuid4().hex
     registros = accion.consulta(usuario).in_bulk(ids)
     resultados = []
-    for pk in ids:
-        registro = registros.get(pk)
-        if registro is None:
-            resultados.append({"id": pk, "ok": False, "motivo": MOTIVO_NO_DISPONIBLE})
-            continue
-        try:
-            with transaction.atomic():
-                accion.ejecutar(usuario, registro, lote)
-        except (ReglaDeNegocio, ValidationError) as error:
-            resultados.append({"id": pk, "ok": False, "motivo": _motivo(error)})
-        except Exception:  # un registro no debe tumbar el lote (CA-5)
-            logger.exception("Falló la acción masiva %s.%s sobre %s", modulo, clave, pk)
-            resultados.append({"id": pk, "ok": False, "motivo": MOTIVO_INESPERADO})
-        else:
-            resultados.append({"id": pk, "ok": True, "motivo": None})
+    with accion.contexto() if accion.contexto else nullcontext():
+        for pk in ids:
+            registro = registros.get(pk)
+            if registro is None:
+                resultados.append({"id": pk, "ok": False, "motivo": MOTIVO_NO_DISPONIBLE})
+                continue
+            try:
+                with transaction.atomic():
+                    despues = accion.ejecutar(usuario, registro, lote)
+                if callable(despues):
+                    despues()  # fuera de la transacción del registro (HU-046)
+            except (ReglaDeNegocio, ValidationError) as error:
+                resultados.append({"id": pk, "ok": False, "motivo": _motivo(error)})
+            except Exception:  # un registro no debe tumbar el lote (CA-5)
+                logger.exception("Falló la acción masiva %s.%s sobre %s", modulo, clave, pk)
+                resultados.append({"id": pk, "ok": False, "motivo": MOTIVO_INESPERADO})
+            else:
+                resultados.append({"id": pk, "ok": True, "motivo": None})
 
     procesados = sum(1 for r in resultados if r["ok"])
     fallidos = len(resultados) - procesados

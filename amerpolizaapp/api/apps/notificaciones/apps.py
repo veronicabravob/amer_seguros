@@ -11,7 +11,7 @@ class NotificacionesConfig(AppConfig):
         from apps.core.lotes import AccionMasiva, registrar
         from apps.polizas.services import polizas_visibles
 
-        from .services import enviar_aviso_manual
+        from .services import conexion_compartida, preparar_aviso_manual
 
         registrar(
             AccionMasiva(
@@ -20,6 +20,8 @@ class NotificacionesConfig(AppConfig):
                 etiqueta="Enviar aviso de vencimiento",
                 permiso="notificaciones.enviar",
                 consulta=polizas_visibles,
-                ejecutar=enviar_aviso_manual,
+                ejecutar=preparar_aviso_manual,
+                # HU-046: un lote, una conexión de correo; el envío, después de confirmar.
+                contexto=conexion_compartida,
             )
         )
