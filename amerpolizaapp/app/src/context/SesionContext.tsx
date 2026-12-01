@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { alPerderLaSesion, ApiError } from '../api/client';
+import { vaciarCache } from '../api/cache';
 import { login as loginApi, logout as logoutApi, me, type UsuarioSesion } from '../api/sesion';
 import { MINIMO_ENTRE_REVALIDACIONES_MS, SesionCtx, type Sesion } from './useSesion';
 
@@ -150,6 +151,8 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       // pantalla sin sesión.
     }
     epoca.current += 1;
+    // HU-047: las opciones de filtros en caché dependen de quién está conectado.
+    vaciarCache();
     setSalidaExplicita(true);
     setUsuario(null);
   }, []);
