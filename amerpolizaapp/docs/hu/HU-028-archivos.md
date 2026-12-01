@@ -36,7 +36,7 @@
 
 ## Reglas de negocio
 
-- RN-1 — Formatos permitidos: PDF, JPG, PNG; máximo 10 MB por archivo.
+- RN-1 — Formatos permitidos: PDF, JPG, PNG; máximo 70 MB por archivo.
 - RN-2 — Los archivos se guardan fuera del repositorio de código, en almacenamiento de objetos o carpeta de medios.
 - RN-3 — Eliminar es lógico: el archivo deja de listarse pero se conserva para auditoría.
 

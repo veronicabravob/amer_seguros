@@ -14,6 +14,9 @@ El `id` es el mismo que trae la primera columna de los Excel, así que se cruza 
   si ese archivo es de una póliza y no tiene tipo, al aplicar se le completa (HU-032 D8).
 - El exportador antepone una `b` a todos los nombres (`bRUT_1.pdf`). Si **todos** los archivos del
   lote empiezan por `b`, se quita esa letra; si alguno no, los nombres se dejan como vienen.
+- Los nombres con tildes o ñ vienen como representación de bytes (`b'p\\xc3\\xb3liza%20No.pdf`) y,
+  al extraer el .zip en Windows, partidos en carpetas. Se recomponen y se decodifican
+  (`póliza No.pdf`); ver `_nombre_del_archivo`.
 - En el cliente se deduce el tipo de documento por el nombre (cédula, RUT, cámara de comercio,
   autorización de datos; lo demás queda como «Otro»).
 - En la póliza también (HU-032 D8): el nombre sin extensión igual al número de la póliza es la
@@ -28,6 +31,7 @@ import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -105,15 +109,50 @@ class _Entrada:
     contenido: bytes
 
 
-def _clasificar(partes: tuple[str, ...]) -> tuple[str, str] | None:
-    """`(destino, id)` si la ruta es `…/clientes|polizas/id_<n>/<archivo>`; si no, None."""
-    if len(partes) < 3:
+_BYTE_ESCAPADO = re.compile(r"\\x([0-9a-fA-F]{2})")
+_REPRESENTACION_BYTES = "b'"
+
+
+def _nombre_de_bytes(crudo: str) -> str | None:
+    """Decodifica el nombre que el exportador dejó como representación de bytes.
+
+    `b'C\\xc3\\xa9dula%20Ana.pdf` (cada `\\xNN` es un byte UTF-8 y `%20` un espacio) → el nombre
+    real, normalizado (NFC). Devuelve None si no tiene esa forma o no es UTF-8 válido. El
+    resultado conserva la `b` inicial, igual que el resto de los nombres del exportador.
+    """
+    if not crudo.startswith(_REPRESENTACION_BYTES):
         return None
-    destino, carpeta = partes[-3].lower(), partes[-2]
-    coincide = CARPETA_ID.match(carpeta)
-    if destino not in FUENTES or coincide is None:
+    texto = _BYTE_ESCAPADO.sub(lambda m: f"%{m.group(1)}", crudo[len(_REPRESENTACION_BYTES) :])
+    try:
+        nombre = unquote(texto, errors="strict")
+    except UnicodeDecodeError:
         return None
-    return destino, coincide.group(1)
+    return "b" + unicodedata.normalize("NFC", nombre)
+
+
+def _nombre_del_archivo(resto: tuple[str, ...]) -> str | None:
+    """El nombre de lo que cuelga de `id_<n>/`.
+
+    Un archivo normal es una sola parte. Los nombres con tildes o ñ llegan partidos: al extraer
+    el .zip en Windows, la barra invertida de `\\xc3` se vuelve una carpeta; en un .zip leído en
+    Linux sigue siendo una sola parte con la barra. En ambos casos se recompone y se decodifica.
+    Cualquier otra subcarpeta se ignora.
+    """
+    crudo = "\\".join(resto)
+    decodificado = _nombre_de_bytes(crudo)
+    if decodificado is not None:
+        return decodificado
+    return resto[0] if len(resto) == 1 else None
+
+
+def _clasificar(partes: tuple[str, ...]) -> tuple[str, str, str] | None:
+    """`(destino, id, nombre)` si la ruta es `…/clientes|polizas/id_<n>/<archivo>`; si no, None."""
+    for i in range(len(partes) - 3, -1, -1):
+        destino, coincide = partes[i].lower(), CARPETA_ID.match(partes[i + 1])
+        if destino in FUENTES and coincide is not None:
+            nombre = _nombre_del_archivo(partes[i + 2 :])
+            return None if nombre is None else (destino, coincide.group(1), nombre)
+    return None
 
 
 def _leer(origen: Path) -> Iterator[_Entrada]:
@@ -125,14 +164,14 @@ def _leer(origen: Path) -> Iterator[_Entrada]:
                     continue
                 clase = _clasificar(PurePosixPath(info.filename).parts)
                 if clase:
-                    yield _Entrada(*clase, PurePosixPath(info.filename).name, zf.read(info))
+                    yield _Entrada(*clase, zf.read(info))
         return
     if not origen.is_dir():
         raise FileNotFoundError(f"No existe el .zip ni la carpeta {origen}")
     for ruta in sorted(p for p in origen.rglob("*") if p.is_file()):
         clase = _clasificar(ruta.relative_to(origen).parts)
         if clase:
-            yield _Entrada(*clase, ruta.name, ruta.read_bytes())
+            yield _Entrada(*clase, ruta.read_bytes())
 
 
 def _sin_tildes(texto: str) -> str:

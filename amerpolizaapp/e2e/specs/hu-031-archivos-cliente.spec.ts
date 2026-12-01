@@ -5,7 +5,7 @@
  * `openspec/changes/archive/2026-11-28-hu-031-archivos-cliente/specs/archivos-cliente/spec.md`
  * (sincronizado en `openspec/specs/archivos-cliente/spec.md`).
  *
- * Los archivos son ficticios (`e2e/fixtures/`); el de más de 10 MB se genera en la carpeta de
+ * Los archivos son ficticios (`e2e/fixtures/`); el de más de 70 MB se genera en la carpeta de
  * resultados de la prueba y no se versiona. La cuenta de Recepción sembrada está inactiva
  * (HU-001), así que la prueba de Recepción crea la suya.
  */
@@ -108,7 +108,7 @@ test.describe('Requirement · Tipo no permitido en archivos del cliente', () => 
 
     await seccion(page).getByTestId('archivo-carga').setInputFiles(EXE);
 
-    await expect(seccion(page).getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG o PNG');
+    await expect(seccion(page).getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG, PNG, DOCX o XLSX');
     await expect(seccion(page).getByTestId('archivos-vacio')).toBeVisible();
     await seccion(page).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('hu-031-ca2-tipo.png'), fullPage: true });
@@ -129,12 +129,12 @@ test.describe('Requirement · Tamaño máximo de archivos del cliente', () => {
     await entrarComo(page, 'asesor');
     const clienteId = await crearClientePorApi(page);
     const grande = testInfo.outputPath('grande.pdf');
-    writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(10 * 1024 * 1024)]));
+    writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(70 * 1024 * 1024)]));
     await abrirFicha(page, clienteId);
 
     await seccion(page).getByTestId('archivo-carga').setInputFiles(grande);
 
-    await expect(seccion(page).getByTestId('archivo-error')).toHaveText(/tamaño máximo de 10 MB/);
+    await expect(seccion(page).getByTestId('archivo-error')).toHaveText(/tamaño máximo de 70 MB/);
     await seccion(page).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('hu-031-ca3-tamano.png'), fullPage: true });
     const respuesta = await page.request.post(`/api/clientes/${clienteId}/archivos`, {
@@ -142,7 +142,7 @@ test.describe('Requirement · Tamaño máximo de archivos del cliente', () => {
       multipart: { archivo: { name: 'grande.pdf', mimeType: 'application/pdf', buffer: readFileSync(grande) } },
     });
     expect(respuesta.status()).toBe(422);
-    expect(((await respuesta.json()) as { mensaje: string }).mensaje).toContain('10 MB');
+    expect(((await respuesta.json()) as { mensaje: string }).mensaje).toContain('70 MB');
   });
 });
 

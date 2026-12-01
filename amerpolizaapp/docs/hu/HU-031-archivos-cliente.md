@@ -46,7 +46,7 @@ póliza (HU-028).
 
 ## Reglas de negocio
 
-- RN-1 — Formatos permitidos: PDF, JPG, PNG; máximo 10 MB por archivo (las mismas de HU-028).
+- RN-1 — Formatos permitidos: PDF, JPG, PNG; máximo 70 MB por archivo (las mismas de HU-028).
 - RN-2 — Los archivos se guardan fuera del repositorio de código, en la carpeta de medios (`AMER_MEDIA_ROOT`).
 - RN-3 — Eliminar es lógico: el archivo deja de listarse pero se conserva para auditoría.
 - RN-4 — Permisos (matriz de HU-020): ver y descargar exige `clientes.ver` (todos los perfiles);
