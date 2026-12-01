@@ -19,7 +19,7 @@
 
 ## 5. Cierre
 
-- [ ] 5.1 E2E `hu-044-emision-mejoras.spec.ts` (un test por escenario) y specs de emisión afectadas
+- [x] 5.1 E2E `hu-044-emision-mejoras.spec.ts` (un test por escenario) y specs de emisión afectadas
 - [x] 5.2 `docs/hu/HU-044-emision-mejoras.md`
-- [ ] 5.3 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
-- [ ] 5.4 Archivar el cambio y fusionar las specs
+- [x] 5.3 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
+- [x] 5.4 Archivar el cambio y fusionar las specs
