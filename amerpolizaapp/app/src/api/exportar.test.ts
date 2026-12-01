@@ -2,7 +2,19 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, descargar, nombreDeArchivo } from './client';
-import { exportar, filtrosLimpios, guardarArchivo } from './exportar';
+import {
+  errorRango,
+  exportar,
+  filtrosConRango,
+  filtrosLimpios,
+  guardarArchivo,
+  MENSAJE_RANGO,
+  rangoActivo,
+  rangoInicial,
+  SIN_RANGO,
+  textoRango,
+  type RangoFechas,
+} from './exportar';
 
 function archivo(estado: number, encabezados: Record<string, string> = {}, cuerpo: unknown = 'datos') {
   return {
@@ -109,5 +121,35 @@ describe('exportar', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x');
     expect(document.querySelector('a[download]')).toBeNull();
     vi.useRealTimers();
+  });
+});
+
+describe('HU-042 · rango de fechas', () => {
+  const NOV: RangoFechas = { desde: '2026-11-01', hasta: '2026-11-30', fecha: 'expedicion' };
+
+  it('el rango en palabras con fechas dd/mm/aaaa', () => {
+    expect(textoRango(NOV)).toBe('expedidas entre el 01/11/2026 y el 30/11/2026');
+    expect(textoRango({ ...NOV, fecha: 'inicio', hasta: '' })).toBe('con inicio de vigencia desde el 01/11/2026');
+    expect(textoRango({ ...NOV, desde: '' })).toBe('expedidas hasta el 30/11/2026');
+    expect(textoRango({ ...NOV, hasta: '2026-11-01' })).toBe('expedidas el 01/11/2026');
+    expect(textoRango(SIN_RANGO)).toBe('');
+    expect(textoRango({ ...NOV, fecha: 'alta', desde: '' })).toBe('dados de alta hasta el 30/11/2026');
+    expect(rangoInicial('clientes')).toEqual({ desde: '', hasta: '', fecha: 'alta' });
+    expect(rangoInicial('polizas').fecha).toBe('expedicion');
+  });
+
+  it('CA-3 · desde posterior al hasta es un error; un solo extremo o el mismo día no', () => {
+    expect(errorRango({ ...NOV, desde: '2026-12-01' })).toBe(MENSAJE_RANGO);
+    expect(errorRango(NOV)).toBeNull();
+    expect(errorRango({ ...NOV, hasta: '2026-11-01' })).toBeNull();
+    expect(errorRango({ ...NOV, hasta: '' })).toBeNull();
+    expect(rangoActivo(SIN_RANGO)).toBe(false);
+    expect(rangoActivo({ ...SIN_RANGO, hasta: '2026-11-30' })).toBe(true);
+  });
+
+  it('D1 · el rango viaja dentro de los filtros y sin extremos no se envía', () => {
+    expect(filtrosConRango({ q: 'x' }, NOV)).toEqual({ q: 'x', desde: '2026-11-01', hasta: '2026-11-30', fecha: 'expedicion' });
+    expect(filtrosConRango({ q: 'x' }, { ...SIN_RANGO, fecha: 'inicio' })).toEqual({ q: 'x' });
+    expect(filtrosLimpios(filtrosConRango({}, { ...NOV, hasta: '' }))).toEqual({ desde: '2026-11-01', fecha: 'expedicion' });
   });
 });

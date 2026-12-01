@@ -4,6 +4,7 @@ Una ruta por módulo para declarar su permiso de la matriz de HU-020: `polizas.v
 `clientes.ver`. Las columnas de comisión las decide `columnas.columnas` con `comisiones.ver`.
 """
 
+from datetime import date
 from typing import Literal
 
 from django.http import HttpResponse
@@ -37,6 +38,12 @@ class FiltrosPolizasIn(Schema):
     aseguradora: int | None = None
     ramo: int | None = None
     documentos: DocumentoFiltro | None = Field(None, description="HU-032: `pendientes`")
+    # HU-042 D1: rango de fechas, ambos incluidos y opcionales; se ignora con selección (`ids`).
+    desde: date | None = Field(None, description="HU-042: desde esta fecha (incluida)")
+    hasta: date | None = Field(None, description="HU-042: hasta esta fecha (incluida)")
+    fecha: Literal["expedicion", "inicio"] | None = Field(
+        None, description="HU-042: a qué fecha aplica el rango; por omisión `expedicion`"
+    )
 
 
 class FiltrosClientesIn(Schema):
@@ -44,6 +51,10 @@ class FiltrosClientesIn(Schema):
     estado: EstadoCliente | None = None
     tipo: TipoCliente | None = None
     ciudad: str | None = None
+    # HU-042 D9: rango por fecha de alta, ambos incluidos y opcionales; se ignora con `ids`.
+    desde: date | None = Field(None, description="HU-042: dados de alta desde esta fecha")
+    hasta: date | None = Field(None, description="HU-042: dados de alta hasta esta fecha")
+    fecha: Literal["alta"] | None = Field(None, description="HU-042: sólo `alta` (por omisión)")
 
 
 class ExportarPolizasIn(Schema):
@@ -75,12 +86,20 @@ def _exportar(request, modulo: str, data) -> HttpResponse:
 @router.post("/polizas", response=ERRORES, summary="Exportar pólizas", openapi_extra=ARCHIVO)
 @requiere_permiso("polizas.ver")
 def exportar_polizas(request, data: ExportarPolizasIn):
-    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`."""
+    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`.
+
+    HU-042: `filtros.desde`/`hasta`/`fecha` acotan por fecha de expedición (por omisión) o de
+    inicio de vigencia; un `desde` posterior al `hasta` → 422. El nombre indica el rango.
+    """
     return _exportar(request, "polizas", data)
 
 
 @router.post("/clientes", response=ERRORES, summary="Exportar clientes", openapi_extra=ARCHIVO)
 @requiere_permiso("clientes.ver")
 def exportar_clientes(request, data: ExportarClientesIn):
-    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`."""
+    """Lo filtrado o lo seleccionado, en XLSX o CSV. Sin registros → 409 `exportacion_vacia`.
+
+    HU-042: `filtros.desde`/`hasta` acotan por fecha de alta del cliente; un `desde` posterior al
+    `hasta` → 422. El nombre indica el rango (`clientes-alta-…`).
+    """
     return _exportar(request, "clientes", data)
