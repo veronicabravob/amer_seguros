@@ -304,7 +304,8 @@ test.describe('Requirement · Listado con búsqueda y filtro por perfil', () => 
     await expect(fila(page, asesor.nombre)).toHaveCount(1);
     await expect(fila(page, CUENTAS.asesor.nombre)).toHaveCount(1);
     for (const rol of await page.getByTestId('usuario-rol').allTextContents()) {
-      expect(rol).toBe('Asesor comercial');
+      // HU-041: la celda puede traer además la etiqueta «Sin vendedor».
+      expect(rol).toMatch(/^Asesor comercial/);
     }
     await page.screenshot({ path: testInfo.outputPath('hu-019-ca3-filtro.png'), fullPage: true });
 
