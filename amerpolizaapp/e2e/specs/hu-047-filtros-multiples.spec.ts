@@ -259,3 +259,44 @@ test.describe('Requirement · Filtros del tablero', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-047-tablero.png'), fullPage: true });
   });
 });
+
+test.describe('Corrección · El panel del filtro se ve completo en todas las pantallas', () => {
+  // Bug reportado el 01-dic: en el tablero el panel de «Aseguradoras» se abría alineado a la
+  // derecha del botón y quedaba cortado debajo del menú lateral.
+  const PANTALLAS = [
+    '/dashboard',
+    '/polizas',
+    '/clientes',
+    '/cobros',
+    '/cobros/recibos',
+    '/cobros/por-pagar',
+    '/cobros/comisiones',
+    '/configuracion/usuarios',
+  ];
+
+  for (const ruta of PANTALLAS) {
+    test(`@regresion ${ruta}: cada panel queda dentro de la ventana y fuera del menú`, async ({ page }, testInfo) => {
+      await entrarComo(page, 'administradora');
+      await page.goto(ruta);
+      const botones = page.locator('.fm-btn');
+      await expect(botones.first()).toBeVisible();
+      const menu = await page.locator('.side').boundingBox();
+      const ventana = page.viewportSize()!;
+      const n = await botones.count();
+      for (let i = 0; i < n; i++) {
+        await botones.nth(i).click();
+        const panel = page.locator('.fm-panel');
+        await expect(panel).toBeVisible();
+        const caja = (await panel.boundingBox())!;
+        expect(caja.x, `panel ${i + 1} de ${ruta} bajo el menú`).toBeGreaterThanOrEqual(menu!.x + menu!.width);
+        expect(caja.x + caja.width).toBeLessThanOrEqual(ventana.width);
+        expect(caja.y + caja.height).toBeLessThanOrEqual(ventana.height);
+        // El botón «Aplicar» se puede pulsar (no queda tapado).
+        await expect(panel.getByRole('button', { name: 'Aplicar' })).toBeInViewport();
+        if (i === 0) await page.screenshot({ path: testInfo.outputPath(`panel-${ruta.replaceAll('/', '_')}.png`) });
+        await page.keyboard.press('Escape');
+        await expect(panel).toHaveCount(0);
+      }
+    });
+  }
+});
