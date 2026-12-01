@@ -453,7 +453,15 @@ export function historialDePoliza(polizaId: number, signal?: AbortSignal): Promi
   return pedir<EntradaHistorial[]>(`/polizas/${polizaId}/historial`, { signal });
 }
 
-const CAMPOS_DINERO = new Set(['prima_neta', 'valor_iva', 'prima_total', 'total_pagar', 'valor_asegurado', 'saldo']);
+const CAMPOS_DINERO = new Set([
+  'prima_neta',
+  'valor_iva',
+  'prima_total',
+  'total_pagar',
+  'valor_asegurado',
+  'saldo',
+  'devolucion',
+]);
 
 export const ETIQUETA_CAMBIO: Record<string, string> = {
   prima_neta: 'Prima neta',
@@ -465,6 +473,8 @@ export const ETIQUETA_CAMBIO: Record<string, string> = {
   estado: 'Estado',
   // HU-044 D4.
   observaciones: 'Observaciones',
+  // HU-045 D7.
+  devolucion: 'Devolución de prima',
 };
 
 /** Un valor de "antes / después" del historial, con formato de dinero cuando corresponde. */

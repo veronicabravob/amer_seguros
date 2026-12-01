@@ -35,7 +35,10 @@ from .models import ArchivoPoliza, Poliza
 TIPOS = TipoDocumentoPoliza
 CEDULA = TIPOS.CEDULA
 # D5: lo que una renovación toma de la póliza anterior (el vehículo y el tomador no cambian).
-HEREDABLES = (TIPOS.TARJETA_PROPIEDAD, TIPOS.CEDULA)
+# HU-044 (respuesta de AMER): el contrato también, porque una renovación de cumplimiento es sobre
+# el mismo contrato; se copia aunque la línea no lo exija.
+HEREDABLES = (TIPOS.TARJETA_PROPIEDAD, TIPOS.CEDULA, TIPOS.CONTRATO)
+SIEMPRE_HEREDADOS = (TIPOS.CONTRATO,)
 
 CARGAR = "cargar"
 DEL_CLIENTE = "cliente"
@@ -161,6 +164,7 @@ def adjuntar(
         for r in requisitos
         if r["origen"] == DE_POLIZA_ANTERIOR and documentos.get(r["tipo"]) is None
     ]
+    heredar += [t for t in SIEMPRE_HEREDADOS if t not in heredar and documentos.get(t) is None]
     if origen is not None and heredar:
         vistos = set()
         for original in _vigentes(origen, heredar).order_by("-creado_en", "-id"):

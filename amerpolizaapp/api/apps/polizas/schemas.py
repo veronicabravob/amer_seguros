@@ -194,7 +194,11 @@ class PolizaDetalleOut(PolizaFilaOut):
     )
     puede_cancelar: bool = Field(False, description="HU-045: ¿tiene `polizas.cancelar`?")
     cancelacion: "CancelacionOut | None" = Field(
-        None, description="HU-045: fecha, motivo, observación y quién, si está cancelada"
+        None,
+        description="HU-045: fecha, motivo, observación, quién y devolución, si está cancelada",
+    )
+    reactivar: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-045 D8: ¿se puede reactivar? (sólo las canceladas)"
     )
 
 
@@ -214,13 +218,45 @@ class CancelacionOut(Schema):
     usuario: str | None
     registrada_en: datetime | None
     importada: bool = Field(..., description="Cancelada en el sistema anterior, sin datos")
+    dias_vigencia: int | None = None
+    dias_no_causados: int | None = None
+    devolucion_sugerida: Decimal | None = Field(None, description="Prima con IVA no causada")
+    valor_devolucion: Decimal | None = Field(None, description="La registrada (editable)")
+    ajuste_comision: Decimal | None = Field(None, description="Sólo con `comisiones.ver`")
 
 
 class CancelarIn(Schema):
-    """`POST /api/polizas/{id}/cancelar` (HU-045 D2)."""
+    """`POST /api/polizas/{id}/cancelar` (HU-045 D2, D7)."""
 
     fecha: date | None = Field(None, description="Por omisión hoy; ni futura ni antes del inicio")
     motivo_id: int | None = Field(None, description="Motivo activo marcado «Cancelación»")
+    observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
+    valor_devolucion: Dinero | None = Field(
+        None, description="Devolución registrada; por omisión la sugerida a prorrata"
+    )
+    ajuste_comision: Dinero | None = Field(
+        None, description="Sólo con `comisiones.ver`; por omisión el sugerido"
+    )
+
+
+class PropuestaCancelacionOut(Schema):
+    """`GET /api/polizas/{id}/cancelacion/propuesta?fecha=` (HU-045 D7)."""
+
+    dias_vigencia: int
+    dias_causados: int
+    dias_no_causados: int
+    prima_neta_no_causada: Decimal
+    iva_no_causado: Decimal
+    total_devolver: Decimal = Field(..., description="Prima con IVA × no causados / vigencia")
+    ajuste_comision: Decimal | None = Field(None, description="Sólo con `comisiones.ver`")
+
+
+class ReactivarIn(Schema):
+    """`POST /api/polizas/{id}/reactivar` (HU-045 D8)."""
+
+    fecha: date | None = Field(
+        None, description="Por omisión hoy; ni futura ni antes de la cancelación"
+    )
     observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
 
 
@@ -283,6 +319,9 @@ class NumeroDisponibleOut(Schema):
     mensaje: str
     poliza: PolizaExistenteOut | None = Field(
         None, description="HU-044: la póliza que ya usa el número (en cualquier aseguradora)"
+    )
+    misma_aseguradora: bool = Field(
+        False, description="HU-044: la existente es de la misma aseguradora (bloquea)"
     )
 
 

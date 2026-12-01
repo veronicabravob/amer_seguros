@@ -24,6 +24,8 @@ vi.mock('../../api/polizas', async (importOriginal) => ({
   editarObservaciones: vi.fn(),
   cancelarPoliza: vi.fn(),
   motivosDeCancelacion: vi.fn(),
+  propuestaCancelacion: vi.fn(),
+  reactivarPoliza: vi.fn(),
 }));
 
 const parte = (extra: Partial<api.ParteApi> = {}): api.ParteApi => ({
@@ -65,6 +67,7 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     cancelar: { disponible: true, motivo: '' },
     puede_cancelar: true,
     cancelacion: null,
+    reactivar: { disponible: false, motivo: 'Sólo se reactivan pólizas canceladas' },
     fecha_expedicion: '2026-11-09',
     renovable: true,
     forma_pago: 'Financiado',
@@ -549,6 +552,15 @@ describe('HU-045 · cancelar la póliza', () => {
   beforeEach(() => {
     vi.mocked(api.motivosDeCancelacion).mockReset().mockResolvedValue(MOTIVOS);
     vi.mocked(api.cancelarPoliza).mockReset().mockResolvedValue(detalle());
+    vi.mocked(api.propuestaCancelacion).mockReset().mockResolvedValue({
+      dias_vigencia: 365,
+      dias_causados: 200,
+      dias_no_causados: 165,
+      prima_neta_no_causada: '452054.79',
+      iva_no_causado: '85890.41',
+      total_devolver: '537945.20',
+      ajuste_comision: '67808.22',
+    });
   });
 
   it('cancela con fecha, motivo y observación, y muestra el aviso de cancelada', async () => {
@@ -563,7 +575,13 @@ describe('HU-045 · cancelar la póliza', () => {
         usuario: 'Laura Gómez',
         registrada_en: '2026-11-30T15:00:00Z',
         importada: false,
+        dias_vigencia: 365,
+        dias_no_causados: 165,
+        devolucion_sugerida: '537945.20',
+        valor_devolucion: '500000.00',
+        ajuste_comision: '67808.22',
       },
+      reactivar: { disponible: true, motivo: '' },
     });
     vi.mocked(api.obtenerPoliza).mockResolvedValueOnce(detalle()).mockResolvedValue(cancelada);
     const usuario = userEvent.setup();
@@ -587,6 +605,8 @@ describe('HU-045 · cancelar la póliza', () => {
       fecha: hoy(),
       motivo_id: 3,
       observacion: 'El cliente vendió el vehículo',
+      valor_devolucion: null,
+      ajuste_comision: null,
     });
     const aviso = await screen.findByTestId('poliza-cancelada');
     expect(aviso).toHaveTextContent('Póliza cancelada el 30 Nov 2026 · Motivo: Vendió el objeto · Por Laura Gómez');
@@ -659,10 +679,138 @@ describe('HU-045 · cancelar la póliza', () => {
       detalle({
         estado: 'Cancelada',
         estado_vigencia: 'Cancelada',
-        cancelacion: { fecha: null, motivo: null, observacion: '', usuario: null, registrada_en: null, importada: true },
+        cancelacion: {
+          fecha: null,
+          motivo: null,
+          observacion: '',
+          usuario: null,
+          registrada_en: null,
+          importada: true,
+          dias_vigencia: null,
+          dias_no_causados: null,
+          devolucion_sugerida: null,
+          valor_devolucion: null,
+          ajuste_comision: null,
+        },
       }),
     );
     montar();
     expect(await screen.findByTestId('poliza-cancelada-detalle')).toHaveTextContent('en el sistema anterior');
+  });
+});
+
+describe('HU-045 · devolución de prima y reactivación', () => {
+  const MOTIVOS = [{ id: 3, nombre: 'Vendió el objeto' }];
+  const cancelada = () =>
+    detalle({
+      estado: 'Cancelada',
+      estado_vigencia: 'Cancelada',
+      cancelar: { disponible: false, motivo: 'La póliza ya está cancelada' },
+      reactivar: { disponible: true, motivo: '' },
+      cancelacion: {
+        fecha: '2026-11-20',
+        motivo: 'No pago',
+        observacion: 'No pagó la cuota',
+        usuario: 'Laura Gómez',
+        registrada_en: '2026-11-20T15:00:00Z',
+        importada: false,
+        dias_vigencia: 365,
+        dias_no_causados: 165,
+        devolucion_sugerida: '537945.20',
+        valor_devolucion: '500000.00',
+        ajuste_comision: '67808.22',
+      },
+    });
+
+  beforeEach(() => {
+    vi.mocked(api.motivosDeCancelacion).mockReset().mockResolvedValue(MOTIVOS);
+    vi.mocked(api.cancelarPoliza).mockReset().mockResolvedValue(detalle());
+    vi.mocked(api.reactivarPoliza).mockReset().mockResolvedValue(detalle());
+    vi.mocked(api.propuestaCancelacion).mockReset().mockResolvedValue({
+      dias_vigencia: 365,
+      dias_causados: 200,
+      dias_no_causados: 165,
+      prima_neta_no_causada: '452054.79',
+      iva_no_causado: '85890.41',
+      total_devolver: '537945.20',
+      ajuste_comision: '67808.22',
+    });
+  });
+
+  it('el diálogo muestra la devolución sugerida y envía la editada', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-cancelar-poliza'));
+
+    expect(await screen.findByTestId('devolucion-dias')).toHaveTextContent('365 · 200 · 165');
+    expect(screen.getByTestId('devolucion-prima')).toHaveTextContent('$ 452.055');
+    expect(screen.getByTestId('devolucion-iva')).toHaveTextContent('$ 85.890');
+    expect(screen.getByTestId('devolucion-total')).toHaveTextContent('$ 537.945');
+    expect(screen.getByTestId('devolucion-ajuste-comision')).toHaveTextContent('$ 67.808');
+    await usuario.selectOptions(screen.getByTestId('cancelar-motivo'), '3');
+    await usuario.type(screen.getByTestId('cancelar-observacion'), 'No pagó');
+    await usuario.type(screen.getByTestId('cancelar-valor-devolucion'), '500.000,50');
+    await usuario.type(screen.getByTestId('cancelar-ajuste-comision'), '60000');
+    await usuario.click(screen.getByTestId('btn-confirmar-cancelacion'));
+
+    expect(api.cancelarPoliza).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ valor_devolucion: '500000.50', ajuste_comision: '60000' }),
+    );
+  });
+
+  it('sin comisiones.ver no se muestra ni se envía el ajuste de comisión', async () => {
+    vi.mocked(api.propuestaCancelacion).mockResolvedValue({
+      dias_vigencia: 365,
+      dias_causados: 200,
+      dias_no_causados: 165,
+      prima_neta_no_causada: '452054.79',
+      iva_no_causado: '85890.41',
+      total_devolver: '537945.20',
+      ajuste_comision: null,
+    });
+    const usuario = userEvent.setup();
+    // Un perfil con `polizas.cancelar` pero sin `comisiones.ver` (hoy no existe: se simula).
+    montar('/polizas/7', 'Asesor comercial');
+    await screen.findByTestId('poliza-numero');
+    expect(screen.queryByTestId('btn-cancelar-poliza')).toBeInTheDocument();
+    await usuario.click(screen.getByTestId('btn-cancelar-poliza'));
+    expect(await screen.findByTestId('devolucion-total')).toBeInTheDocument();
+    expect(screen.queryByTestId('cancelar-ajuste-comision')).toBeNull();
+    expect(screen.queryByTestId('devolucion-ajuste-comision')).toBeNull();
+  });
+
+  it('el aviso de cancelada muestra la devolución y el ajuste; reactivar la vuelve a vigente', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValueOnce(cancelada()).mockResolvedValue(detalle());
+    const usuario = userEvent.setup();
+    montar();
+
+    expect(await screen.findByTestId('poliza-cancelada-devolucion')).toHaveTextContent('$ 500.000');
+    expect(screen.getByTestId('poliza-cancelada-ajuste')).toHaveTextContent('$ 67.808');
+    expect(screen.queryByTestId('btn-cancelar-poliza')).toBeNull();
+    await usuario.click(screen.getByTestId('btn-reactivar-poliza'));
+    expect(screen.getByTestId('reactivar-fecha')).toHaveAttribute('min', '2026-11-20');
+    await usuario.click(screen.getByTestId('btn-confirmar-reactivacion'));
+    expect(screen.getByTestId('reactivar-observacion-error')).toBeInTheDocument();
+    expect(api.reactivarPoliza).not.toHaveBeenCalled();
+    await usuario.type(screen.getByTestId('reactivar-observacion'), ' El cliente pagó ');
+    await usuario.click(screen.getByTestId('btn-confirmar-reactivacion'));
+
+    expect(api.reactivarPoliza).toHaveBeenCalledWith(7, { fecha: expect.any(String), observacion: 'El cliente pagó' });
+    await waitFor(() => expect(screen.queryByTestId('poliza-cancelada')).toBeNull());
+    expect(screen.queryByTestId('reactivar-poliza')).toBeNull();
+  });
+
+  it('un error del API al reactivar se muestra', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(cancelada());
+    vi.mocked(api.reactivarPoliza).mockRejectedValue(
+      new ApiError(422, { codigo: 'x', mensaje: 'La fecha de reactivación no puede ser futura', campo: 'fecha' }),
+    );
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-reactivar-poliza'));
+    await usuario.type(screen.getByTestId('reactivar-observacion'), 'Pagó');
+    await usuario.click(screen.getByTestId('btn-confirmar-reactivacion'));
+    expect(await screen.findByTestId('reactivar-fecha-error')).toHaveTextContent('no puede ser futura');
   });
 });

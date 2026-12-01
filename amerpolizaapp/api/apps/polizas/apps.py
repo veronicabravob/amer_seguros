@@ -23,7 +23,7 @@ def contar_anexos_del_motivo(motivo) -> int:
 
 def contar_cancelaciones_del_motivo(motivo) -> int:
     """HU-045: pólizas canceladas con el motivo."""
-    return motivo.polizas_canceladas.count()
+    return motivo.cancelaciones_de_poliza.count()
 
 
 def contar_siniestros_del_estado(estado) -> int:

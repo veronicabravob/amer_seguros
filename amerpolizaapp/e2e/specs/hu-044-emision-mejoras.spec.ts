@@ -85,25 +85,30 @@ test.describe('Requirement · Número de póliza único', () => {
   test('@regresion Número repetido en otra aseguradora', async ({ page }, testInfo) => {
     await entrarComo(page);
     const existente = (await emitirPolizaPropia(page)) as unknown as DetalleApi;
-    await abrirAsistente(page);
-
-    await page.getByTestId('campo-numero').fill(existente.numero.toLowerCase());
-
-    const aviso = page.getByTestId('numero-existente');
-    await expect(aviso).toContainText(
-      `Ya existe la póliza Nº ${existente.numero} (${existente.aseguradora}, ${existente.cliente})`,
-    );
-    await expect(aviso.getByTestId('link-poliza-existente')).toHaveText('Ir a la póliza para subir los anexos');
-    await page.screenshot({ path: testInfo.outputPath('hu-044-numero-existente.png'), fullPage: true });
-    await page.getByTestId('btn-siguiente').click();
-    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
-
-    // El backend también lo rechaza en otra aseguradora (Allianz · Autos, con sus documentos).
     const aseguradoras = await llamarApi<{ id: number; nombre: string }[]>(page, 'GET', '/aseguradoras?activa=true');
     const ramos = await llamarApi<{ id: number; subramo: string }[]>(page, 'GET', '/ramos?activo=true');
     const otra = aseguradoras.cuerpo.find((a) => a.nombre === 'Allianz Seguros')!;
     expect(otra.id).not.toBe(existente.aseguradora_id);
-    const alta = await emitirConDocumentosPorApi<{ codigo: string; campo: string }>(page, {
+    await abrirAsistente(page);
+
+    await page.getByTestId('campo-numero').fill(existente.numero.toLowerCase());
+    await page.getByTestId('campo-aseguradora_id').selectOption(String(otra.id));
+
+    const aviso = page.getByTestId('numero-existente');
+    await expect(aviso).toContainText(
+      `Ya existe la póliza Nº ${existente.numero} (${existente.aseguradora}, ${existente.cliente}) en otra aseguradora`,
+    );
+    await expect(aviso).toHaveAttribute('data-bloquea', 'no');
+    await expect(aviso.getByTestId('link-poliza-existente')).toHaveText('Ir a la póliza para subir los anexos');
+    await page.screenshot({ path: testInfo.outputPath('hu-044-numero-otra-aseguradora.png'), fullPage: true });
+    await page.getByTestId('campo-cliente_id').fill('Andina');
+    await page.getByTestId('cliente-opcion').filter({ hasText: 'Andina Construcciones SAS' }).first().click();
+    await page.getByTestId('campo-ramo_id').selectOption({ label: 'Autos/Vehículos · Vehículos livianos' });
+    await page.getByTestId('btn-siguiente').click();
+    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 2 de 4');
+
+    // El backend también la acepta en otra aseguradora (Allianz · Autos, con sus documentos).
+    const alta = await emitirConDocumentosPorApi<{ numero: string }>(page, {
       tipo: 'Individual',
       numero: existente.numero,
       cliente_id: await crearClientePorApi(page),
@@ -114,8 +119,27 @@ test.describe('Requirement · Número de póliza único', () => {
       riesgo: 'Placa FIC-044',
       prima_neta: '1000000',
     });
-    expect(alta.estado).toBe(409);
-    expect(alta.cuerpo).toMatchObject({ codigo: 'numero_duplicado', campo: 'numero' });
+    expect(alta.estado).toBe(201);
+  });
+
+  test('@regresion Número escrito antes de elegir la aseguradora', async ({ page }, testInfo) => {
+    await entrarComo(page);
+    const existente = (await emitirPolizaPropia(page)) as unknown as DetalleApi;
+    await abrirAsistente(page);
+
+    await page.getByTestId('campo-numero').fill(existente.numero);
+    const aviso = page.getByTestId('numero-existente');
+    await expect(aviso).toContainText(`Ya existe la póliza Nº ${existente.numero}`);
+    await expect(aviso).toHaveAttribute('data-bloquea', 'no');
+
+    await page.getByTestId('campo-aseguradora_id').selectOption(String(existente.aseguradora_id));
+    await expect(aviso).toHaveAttribute('data-bloquea', 'si');
+    await expect(aviso).toContainText(
+      `Ya existe la póliza Nº ${existente.numero} (${existente.aseguradora}, ${existente.cliente})`,
+    );
+    await page.screenshot({ path: testInfo.outputPath('hu-044-numero-misma-aseguradora.png'), fullPage: true });
+    await page.getByTestId('btn-siguiente').click();
+    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
   });
 
   test('@regresion Ir a la póliza existente', async ({ page }, testInfo) => {

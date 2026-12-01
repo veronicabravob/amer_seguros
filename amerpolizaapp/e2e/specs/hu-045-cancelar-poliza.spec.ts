@@ -4,7 +4,9 @@
  * Un `test()` por cada `#### Scenario` de
  * `openspec/changes/archive/2026-11-30-hu-045-cancelar-poliza/specs/` (sincronizados en
  * `openspec/specs/`): `cancelacion-polizas`, el chip «Canceladas» de `polizas` y el permiso de
- * `control-acceso`. La cuenta de Recepción de la semilla está inactiva: su 403 lo cubre pytest.
+ * `control-acceso`, y el cambio `hu-044-045-respuestas-amer` (devolución a prorrata y reactivación).
+ * La cuenta de Recepción de la semilla está inactiva: su 403 lo cubre pytest, igual que el
+ * «Ejemplo de AMER» (365 días cancelada a los 200), que es un cálculo puro.
  *
  * Usa la semilla: motivos «Vendió el objeto», «Falleció asegurado» y «Cambio de asesor» marcados
  * «Cancelación» y la 994-0024-14 (Berkley · Cumplimiento). Cada prueba cancela pólizas propias.
@@ -218,5 +220,69 @@ test.describe('Requirement · Permiso para cancelar pólizas', () => {
     }
     await entrarComo(page);
     expect((await cancelarPorApi(page, id)).estado).toBe(200);
+  });
+});
+
+test.describe('Requirement · Devolución de prima a prorrata', () => {
+  test('@regresion Devolución sugerida y registrada', async ({ page }, testInfo) => {
+    await entrarComo(page);
+    // Vigencia de 330 días que empezó hace 30: quedan 300 sin causar.
+    const poliza = await emitirPolizaPropia(page);
+    await abrirDialogo(page, poliza.id);
+
+    await expect(page.getByTestId('devolucion-dias')).toHaveText('330 · 30 · 300');
+    const { cuerpo: propuesta } = await llamarApi<{ total_devolver: string; ajuste_comision: string }>(
+      page,
+      'GET',
+      `/polizas/${poliza.id}/cancelacion/propuesta?fecha=${masDias(0)}`,
+    );
+    const total = Math.round(Number(propuesta.total_devolver));
+    await expect(page.getByTestId('devolucion-total')).toHaveText(`$ ${total.toLocaleString('es-CO')}`);
+    await expect(page.getByTestId('devolucion-ajuste-comision')).toBeVisible();
+    await page.getByTestId('cancelar-motivo').selectOption({ label: 'Vendió el objeto' });
+    await page.getByTestId('cancelar-observacion').fill('La aseguradora liquidó otro valor');
+    await page.getByTestId('cancelar-valor-devolucion').fill('500000');
+    await page.screenshot({ path: testInfo.outputPath('hu-045-devolucion.png'), fullPage: true });
+    await page.getByTestId('btn-confirmar-cancelacion').click();
+
+    await expect(page.getByTestId('poliza-cancelada-devolucion')).toHaveText('$ 500.000');
+    await expect(page.getByTestId('poliza-cancelada-ajuste')).toBeVisible();
+    await abrirPestana(page, 'bitacora');
+    const evento = page.getByTestId('historial-item').filter({ hasText: 'Canceló la póliza' });
+    await expect(evento.getByTestId('historial-cambio').filter({ hasText: 'Devolución de prima' })).toContainText('$ 500.000');
+  });
+});
+
+test.describe('Requirement · Reactivar una póliza cancelada', () => {
+  test('@regresion Reactivación tras el pago', async ({ page }, testInfo) => {
+    await entrarComo(page);
+    const poliza = await emitirPolizaPropia(page, { periodicidad: 'Mensual' });
+    expect((await cancelarPorApi(page, poliza.id)).estado).toBe(200);
+    const porCobrar = async () =>
+      (await llamarApi<{ total: number }>(page, 'GET', `/cobros/por-cobrar?q=${encodeURIComponent(poliza.numero)}`)).cuerpo.total;
+    expect(await porCobrar()).toBe(0);
+
+    // Sin observación o con fecha futura no se reactiva.
+    for (const cuerpo of [{ observacion: ' ' }, { observacion: 'Pagó', fecha: masDias(1) }]) {
+      expect((await llamarApi(page, 'POST', `/polizas/${poliza.id}/reactivar`, cuerpo)).estado).toBe(422);
+    }
+
+    await page.goto(`/polizas/${poliza.id}`);
+    await page.getByTestId('btn-reactivar-poliza').click();
+    await page.getByTestId('reactivar-observacion').fill('El cliente pagó y la aseguradora reactivó la póliza');
+    await page.screenshot({ path: testInfo.outputPath('hu-045-reactivar.png'), fullPage: true });
+    await page.getByTestId('btn-confirmar-reactivacion').click();
+
+    await expect(page.getByTestId('poliza-cancelada')).toHaveCount(0);
+    await expect(page.getByTestId('poliza-estado')).not.toHaveText('Cancelada');
+    await expect(page.getByTestId('btn-cancelar-poliza')).toBeVisible();
+    expect(await porCobrar()).toBeGreaterThan(0);
+    await abrirPestana(page, 'bitacora');
+    await expect(page.getByTestId('historial-item').filter({ hasText: 'Reactivó la póliza' })).toHaveCount(1);
+    await expect(page.getByTestId('historial-item').filter({ hasText: 'Canceló la póliza' })).toHaveCount(1);
+
+    // Una póliza vigente no se reactiva.
+    const { estado } = await llamarApi(page, 'POST', `/polizas/${poliza.id}/reactivar`, { observacion: 'Otra vez' });
+    expect(estado).toBe(409);
   });
 });

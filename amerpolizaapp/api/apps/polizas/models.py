@@ -240,27 +240,7 @@ class Poliza(ModeloAuditable):
         related_name="renovaciones",
     )
 
-    # --- cancelación (HU-045 D1): vacíos salvo en las canceladas desde la aplicación ---------
-    fecha_cancelacion = models.DateField("fecha de cancelación", null=True, blank=True)
-    motivo_cancelacion = models.ForeignKey(
-        "parametros.MotivoPoliza",
-        verbose_name="motivo de cancelación",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        limit_choices_to={"cancelacion": True},
-        related_name="polizas_canceladas",
-    )
-    observacion_cancelacion = models.TextField("observación de la cancelación", blank=True)
-    cancelada_por = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        verbose_name="cancelada por",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="polizas_canceladas",
-    )
-    cancelada_en = models.DateTimeField("cancelación registrada en", null=True, blank=True)
+    # HU-045: la cancelación (y su reactivación) vive en `CancelacionPoliza` (`cancelaciones`).
 
     # --- beneficiario oneroso (HU-013 CA-3, CA-4) -------------------------------------------
     beneficiario_oneroso_nombre = models.CharField(
@@ -760,3 +740,58 @@ class CambioEstadoSiniestro(RegistroInmutable):
         verbose_name = "cambio de estado de siniestro"
         verbose_name_plural = "cambios de estado de siniestro"
         ordering = ["-creado_en", "-id"]
+
+
+class CancelacionPoliza(ModeloAuditable):
+    """Una cancelación de la póliza (HU-045 D1, ampliado con la respuesta de AMER).
+
+    Guarda la fecha, el motivo, la observación y la devolución de prima a prorrata (sugerida y la
+    registrada, que la aseguradora puede liquidar distinto) con el ajuste de comisión de la
+    agencia. Quién y cuándo son `creado_por` / `creado_en`. Al reactivar la póliza se completa la
+    reactivación y la cancelación queda en el historial: ya no es la vigente y su devolución se
+    da por anulada. Una póliza tiene a lo sumo una cancelación sin reactivar.
+    """
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="cancelaciones"
+    )
+    fecha = models.DateField("fecha de cancelación")
+    motivo = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo",
+        on_delete=models.PROTECT,
+        limit_choices_to={"cancelacion": True},
+        related_name="cancelaciones_de_poliza",
+    )
+    observacion = models.TextField("observación")
+    # --- devolución a prorrata (prima con IVA, sin gastos de expedición) ---------------------
+    dias_vigencia = models.PositiveIntegerField("días de vigencia", default=0)
+    dias_no_causados = models.PositiveIntegerField("días no causados", default=0)
+    devolucion_sugerida = _dinero("devolución sugerida")
+    valor_devolucion = _dinero("devolución registrada")
+    ajuste_comision_sugerido = _dinero("ajuste de comisión sugerido")
+    ajuste_comision = _dinero("ajuste de comisión registrado")
+    # --- reactivación -----------------------------------------------------------------------
+    fecha_reactivacion = models.DateField("fecha de reactivación", null=True, blank=True)
+    observacion_reactivacion = models.TextField("observación de la reactivación", blank=True)
+    reactivada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="reactivada por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="polizas_reactivadas",
+    )
+    reactivada_en = models.DateTimeField("reactivación registrada en", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "cancelación de póliza"
+        verbose_name_plural = "cancelaciones de póliza"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"Cancelación de {self.poliza} ({self.fecha})"
+
+    @property
+    def vigente(self) -> bool:
+        return self.reactivada_en is None
