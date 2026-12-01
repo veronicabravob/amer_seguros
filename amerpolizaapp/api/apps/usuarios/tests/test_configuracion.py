@@ -17,6 +17,14 @@ _VARIABLES_BD = (
     "DJANGO_DB_HOST",
     "DJANGO_DB_PORT",
     "DJANGO_DB_CONN_MAX_AGE",
+    # HU-046: tiempos límite de PostgreSQL.
+    "DJANGO_DB_CONNECT_TIMEOUT",
+    "DJANGO_DB_KEEPALIVES_IDLE",
+    "DJANGO_DB_KEEPALIVES_INTERVAL",
+    "DJANGO_DB_KEEPALIVES_COUNT",
+    "DJANGO_DB_STATEMENT_TIMEOUT",
+    "DJANGO_DB_LOCK_TIMEOUT",
+    "DJANGO_DB_IDLE_TX_TIMEOUT",
 )
 
 
@@ -117,8 +125,19 @@ def test_prod_lee_database_url(monkeypatch):
         "PASSWORD": "cl@ve",
         "HOST": "db.interna",
         "PORT": "5433",
-        "OPTIONS": {"sslmode": "require"},
+        # HU-046: los tiempos límite por omisión, más lo que trae la URL.
+        "OPTIONS": {
+            "keepalives": 1,
+            "connect_timeout": 5,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+            "options": "-c statement_timeout=30s -c lock_timeout=10s "
+            "-c idle_in_transaction_session_timeout=60s",
+            "sslmode": "require",
+        },
         "CONN_MAX_AGE": 0,
+        "CONN_HEALTH_CHECKS": True,
     }
 
 

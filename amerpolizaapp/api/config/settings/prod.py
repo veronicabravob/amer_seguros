@@ -5,20 +5,26 @@ Variables de entorno:
 - `DJANGO_SECRET_KEY` (obligatoria, ≥ 32 bytes) y `DJANGO_ALLOWED_HOSTS` (separados por coma).
 - Base de datos: `DATABASE_URL` (`postgres://usuario:clave@host:5432/nombre`) o, si no está,
   `DJANGO_DB_ENGINE`, `DJANGO_DB_NAME`, `DJANGO_DB_USER`, `DJANGO_DB_PASSWORD`,
-  `DJANGO_DB_HOST`, `DJANGO_DB_PORT`; además `DJANGO_DB_CONN_MAX_AGE`. Sin ninguna se usa
+  `DJANGO_DB_HOST`, `DJANGO_DB_PORT`; además `DJANGO_DB_CONN_MAX_AGE` y los tiempos límite de
+  HU-046 (`DJANGO_DB_CONNECT_TIMEOUT`, `DJANGO_DB_STATEMENT_TIMEOUT`, …). Sin ninguna se usa
   SQLite (`DJANGO_DB_NAME` o `db.sqlite3`). El controlador de PostgreSQL (`psycopg[binary]`)
   ya es dependencia del proyecto. Detalle en `config/settings/bd.py` y `docs/despliegue.md`.
 - `DJANGO_LOG_LEVEL` (por omisión `INFO`).
 - Correo de los avisos al cliente (HU-026): `DJANGO_EMAIL_BACKEND` (por omisión SMTP,
   `django.core.mail.backends.smtp.EmailBackend`), `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`
   (587), `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS` (1),
-  `DJANGO_EMAIL_USE_SSL` (0), `DJANGO_EMAIL_TIMEOUT` (segundos, 20) y
+  `DJANGO_EMAIL_USE_SSL` (0), `DJANGO_EMAIL_TIMEOUT` (segundos, 10) y
   `DJANGO_DEFAULT_FROM_EMAIL` (remitente). Las credenciales nunca van al repositorio.
 - Avisos: `NOTIFICACIONES_VENTANAS_DIAS` (días separados por coma, por omisión `30,7`),
   `NOTIFICACIONES_VENTANAS_COBRO_DIAS` (HU-033, días antes del vencimiento de una cuota; vacío
   por omisión = sin avisos de cobro) y `NOTIFICACIONES_MAX_REINTENTOS` (por omisión 3). El
   proceso diario es `python manage.py enviar_avisos`, programado con cron o el Programador de
   tareas (ver el comando en `apps/notificaciones/management/commands/enviar_avisos.py`).
+  `NOTIFICACIONES_LIMITE_POR_PETICION` (por omisión 25): envíos como máximo por cada
+  `POST /api/notificaciones/procesar`; el resto queda para el comando.
+- S3 (HU-046): `AWS_S3_CONNECT_TIMEOUT` (5 s), `AWS_S3_READ_TIMEOUT` (20 s) y
+  `AWS_S3_MAX_INTENTOS` (2, contando el primero).
+- `AMER_PETICION_LENTA_SEGUNDOS` (por omisión 5): peticiones más lentas quedan en el registro.
 """
 
 import os
@@ -53,6 +59,15 @@ if AWS_STORAGE_BUCKET_NAME:
     AWS_QUERYSTRING_AUTH = False
     AWS_S3_FILE_OVERWRITE = False
     AWS_LOCATION = os.environ.get("AWS_S3_PREFIJO", "").strip("/")
+    # HU-046: sin tiempos límite, un S3 que no responde deja colgado el hilo de la petición
+    # (botocore espera 60 s por lectura y reintenta). Con estos, falla rápido con 500.
+    from botocore.config import Config as _ConfigS3
+
+    AWS_S3_CLIENT_CONFIG = _ConfigS3(
+        connect_timeout=int(os.environ.get("AWS_S3_CONNECT_TIMEOUT", "5")),
+        read_timeout=int(os.environ.get("AWS_S3_READ_TIMEOUT", "20")),
+        retries={"max_attempts": int(os.environ.get("AWS_S3_MAX_INTENTOS", "2"))},
+    )
     STORAGES = {
         "default": {"BACKEND": "storages.backends.s3.S3Storage"},
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
@@ -68,7 +83,9 @@ EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "1") == "1"
 EMAIL_USE_SSL = os.environ.get("DJANGO_EMAIL_USE_SSL", "0") == "1"
-EMAIL_TIMEOUT = int(os.environ.get("DJANGO_EMAIL_TIMEOUT", "20"))
+# HU-046: 10 s por operación SMTP. El correo nunca se envía dentro de una transacción y cada
+# petición envía como mucho NOTIFICACIONES_LIMITE_POR_PETICION avisos.
+EMAIL_TIMEOUT = int(os.environ.get("DJANGO_EMAIL_TIMEOUT", "10"))
 if os.environ.get("DJANGO_DEFAULT_FROM_EMAIL"):
     DEFAULT_FROM_EMAIL = os.environ["DJANGO_DEFAULT_FROM_EMAIL"]
 if os.environ.get("NOTIFICACIONES_VENTANAS_DIAS"):
@@ -77,6 +94,8 @@ if os.environ.get("NOTIFICACIONES_VENTANAS_DIAS"):
     )
 if os.environ.get("NOTIFICACIONES_MAX_REINTENTOS"):
     NOTIFICACIONES_MAX_REINTENTOS = int(os.environ["NOTIFICACIONES_MAX_REINTENTOS"])
+if os.environ.get("NOTIFICACIONES_LIMITE_POR_PETICION"):
+    NOTIFICACIONES_LIMITE_POR_PETICION = int(os.environ["NOTIFICACIONES_LIMITE_POR_PETICION"])
 
 # --- HTTPS y cabeceras -------------------------------------------------------
 # La SPA y el API se sirven bajo el mismo dominio (design.md D2): la cookie de sesión
@@ -111,6 +130,11 @@ SESION_ACEPTAR_BEARER = False
 API_DOCS_HABILITADOS = False
 
 # --- Registro ----------------------------------------------------------------
+# HU-046: todo a la consola (lo recoge `docker compose logs`). Los 500 llegan con su traza por
+# `django.request` (errores fuera de Ninja) y por `config.api` (manejador `error_interno`); las
+# peticiones lentas, por `amer.peticiones` (`apps.core.middleware.PeticionesLentasMiddleware`).
+if os.environ.get("AMER_PETICION_LENTA_SEGUNDOS"):
+    PETICION_LENTA_SEGUNDOS = float(os.environ["AMER_PETICION_LENTA_SEGUNDOS"])
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -123,6 +147,8 @@ LOGGING = {
     "root": {"handlers": ["consola"], "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO")},
     "loggers": {
         "django": {"handlers": ["consola"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["consola"], "level": "WARNING", "propagate": False},
+        "amer.peticiones": {"handlers": ["consola"], "level": "INFO", "propagate": False},
     },
 }
 

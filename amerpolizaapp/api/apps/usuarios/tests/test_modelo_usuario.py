@@ -100,7 +100,8 @@ def test_la_contrasena_se_guarda_con_argon2(crear_usuario):
 
 
 def test_argon2_es_el_primer_hasher_configurado():
-    assert settings.PASSWORD_HASHERS[0].endswith("Argon2PasswordHasher")
+    # HU-046: Argon2 con los parámetros de OWASP (subclase del de Django, mismo algoritmo).
+    assert settings.PASSWORD_HASHERS[0] == "apps.usuarios.hashers.Argon2Owasp"
 
 
 def test_check_password_valida_la_contrasena_correcta(crear_usuario):

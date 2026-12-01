@@ -34,6 +34,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # HU-046: el primero, para medir la petición completa.
+    "apps.core.middleware.PeticionesLentasMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -80,9 +82,15 @@ DATABASES = {
 # El modelo de usuario se declara desde la primera migración: cambiarlo después es caro.
 AUTH_USER_MODEL = "usuarios.Usuario"
 
-# Argon2 primero (RN-1): es el hasher recomendado por Django.
+# Argon2 primero (RN-1): es el hasher recomendado por Django. HU-046: con los parámetros de
+# Django 5.2 (102 400 KiB y 8 carriles) cada inicio de sesión reservaba ~100 MiB; con 8 hilos,
+# ~800 MiB. `Argon2Owasp` usa el mínimo recomendado por OWASP (19 MiB, t=2, p=1). Comparte el
+# nombre de algoritmo `argon2`, así que verifica los hashes viejos (Argon2 lee los parámetros del
+# propio hash) y, al entrar, los reescribe con los nuevos (`must_update`). Por eso no se lista
+# también el `Argon2PasswordHasher` de Django: con el mismo algoritmo, el último de la lista
+# ganaría la verificación. PBKDF2 se conserva para hashes anteriores.
 PASSWORD_HASHERS = [
-    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "apps.usuarios.hashers.Argon2Owasp",
     "django.contrib.auth.hashers.PBKDF2PasswordHasher",
 ]
 
@@ -150,6 +158,15 @@ DEFAULT_FROM_EMAIL = "AMER Seguros <no-responder@amerseguros.example>"
 NOTIFICACIONES_VENTANAS_DIAS = (30, 7)
 # CA-4: reintentos tras el primer fallo (4 intentos en total).
 NOTIFICACIONES_MAX_REINTENTOS = 3
+# HU-046: `POST /api/notificaciones/procesar` intenta como mucho estos envíos; lo demás queda para
+# el comando programado `enviar_avisos`, que no tiene tope.
+NOTIFICACIONES_LIMITE_POR_PETICION = 25
+
+# --- Estabilidad (HU-046) ----------------------------------------------------------------------
+# Peticiones que tardan más quedan en el registro (`amer.peticiones`) con la ruta y la duración.
+PETICION_LENTA_SEGUNDOS = 5.0
+# El chequeo de salud de Docker llama por HTTP directo al contenedor, sin el proxy TLS.
+SECURE_REDIRECT_EXEMPT = [r"^api/salud$"]
 # HU-033: días antes del vencimiento de una cuota en que sale el aviso "cobro por vencer".
 # Vacío por omisión (sin avisos de cobro) hasta que AMER apruebe el texto y la ventana; se
 # activa con la variable `NOTIFICACIONES_VENTANAS_COBRO_DIAS` (p. ej. `5` o `7,2`).
