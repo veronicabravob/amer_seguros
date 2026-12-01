@@ -1,10 +1,14 @@
 """Esquemas de entrada y salida de las pólizas."""
 
+import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Literal
 
 from ninja import Field, Schema
+from pydantic import field_validator
+
+from apps.core import limites
 
 EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
 DocumentoFiltro = Literal["pendientes"]
@@ -134,8 +138,8 @@ class LiquidacionOut(Schema):
     comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
 
 
-Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
-Porcentaje = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+Dinero = limites.Dinero
+Porcentaje = limites.Porcentaje
 
 
 class LiquidarIn(Schema):
@@ -205,6 +209,10 @@ class PolizaRefOut(Schema):
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
 Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
+TipoColectivo = Literal["", "Empleados", "Deudores", "Estudiantes", "Asociados"]
+CriterioAgrupacion = Literal["", "Por cliente", "Por ramo", "Por aseguradora"]
+# HU-048: tope de los conteos (asegurados, pólizas a agrupar): cabe en un entero de PostgreSQL.
+MAXIMO_CONTEO = 1_000_000
 
 
 class PolizaIn(Schema):
@@ -215,10 +223,14 @@ class PolizaIn(Schema):
     cliente_id: int | None = None
     aseguradora_id: int | None = None
     ramo_id: int | None = None
-    tipo_colectivo: str | None = Field(None, description="Obligatorio en Colectiva")
-    numero_asegurados: int | None = Field(None, description="Obligatorio en Colectiva (≥ 1)")
-    criterio_agrupacion: str | None = Field(None, description="Obligatorio en Agrupadora")
-    polizas_a_agrupar: int | None = Field(None, ge=0)
+    tipo_colectivo: TipoColectivo | None = Field(None, description="Obligatorio en Colectiva")
+    numero_asegurados: int | None = Field(
+        None, le=MAXIMO_CONTEO, description="Obligatorio en Colectiva (≥ 1)"
+    )
+    criterio_agrupacion: CriterioAgrupacion | None = Field(
+        None, description="Obligatorio en Agrupadora"
+    )
+    polizas_a_agrupar: int | None = Field(None, ge=0, le=MAXIMO_CONTEO)
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
     renovable: bool = True
@@ -256,8 +268,20 @@ class VendedorAsignableOut(Schema):
 
 
 class BorradorIn(Schema):
-    datos: dict = Field(default_factory=dict, description="Lo capturado en el asistente, tal cual")
+    datos: dict = Field(
+        default_factory=dict,
+        description="Lo capturado en el asistente, tal cual (máximo 64 KB en JSON)",
+    )
     paso: int = Field(1, ge=1, le=4)
+
+    @field_validator("datos")
+    @classmethod
+    def _tamano_razonable(cls, datos: dict) -> dict:
+        """HU-048: el borrador es lo que se escribió en el asistente; 64 KB sobra."""
+        tamano = len(json.dumps(datos, default=str, ensure_ascii=False).encode("utf-8"))
+        if tamano > limites.MAXIMO_BYTES_BORRADOR:
+            raise ValueError("El borrador es demasiado grande")
+        return datos
 
 
 class BorradorOut(Schema):

@@ -8,6 +8,7 @@ from datetime import date
 
 from ninja import Router, Status
 
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -29,7 +30,7 @@ ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
 @router.get("", response={200: VendedorListaOut, 403: ErrorOut}, summary="Listar vendedores")
 @requiere_permiso("vendedores.ver")
-def listar(request, q: str | None = None, activo: bool | None = None):
+def listar(request, q: Busqueda = None, activo: bool | None = None):
     """CA-6: filtra por nombre o documento. `activo` separa las pestañas Activos / Inactivos."""
     return {
         "resultados": list(vendedores.listar_vendedores(q, activo)),

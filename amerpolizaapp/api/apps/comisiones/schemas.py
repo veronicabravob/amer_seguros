@@ -9,20 +9,20 @@ from .models import Vendedor
 
 
 class ComisionAnualIn(Schema):
-    anio: int = Field(..., ge=1, examples=[1])
+    anio: int = Field(..., ge=1, le=100, examples=[1])
     pct: Decimal = Field(..., ge=0, le=100, max_digits=5, decimal_places=2, examples=["12.00"])
 
 
 class VendedorIn(Schema):
     """Datos del formulario. `comisiones_anuales` sólo cuenta con `comisiones_por_anio`."""
 
-    nombre: str = Field(..., min_length=1, examples=["Álvaro Rueda Tovar"])
+    nombre: str = Field(..., min_length=1, max_length=120, examples=["Álvaro Rueda Tovar"])
     tipo_persona: Vendedor.TipoPersona = Vendedor.TipoPersona.NATURAL
     tipo_documento: Vendedor.TipoDocumento = Vendedor.TipoDocumento.CC
-    documento: str = Field(..., examples=["1.098.100.201"])
-    celular: str = ""
-    correo: str = ""
-    cuenta_bancaria: str = ""
+    documento: str = Field(..., max_length=20, examples=["1.098.100.201"])
+    celular: str = Field("", max_length=30)
+    correo: str = Field("", max_length=254)
+    cuenta_bancaria: str = Field("", max_length=40)
     sede_id: int | None = Field(None, examples=[1])
     usuario_id: int | None = None
     pct_comision: Decimal = Field(..., ge=0, le=100, max_digits=5, decimal_places=2)
@@ -32,7 +32,7 @@ class VendedorIn(Schema):
     pct_retencion_ica: Decimal = Field(Decimal("0"), ge=0, le=100, max_digits=5, decimal_places=2)
     es_agencia: bool = False
     comisiones_por_anio: bool = False
-    comisiones_anuales: list[ComisionAnualIn] = []
+    comisiones_anuales: list[ComisionAnualIn] = Field(default_factory=list, max_length=100)
     activo: bool = True
 
 

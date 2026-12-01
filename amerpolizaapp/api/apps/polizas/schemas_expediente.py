@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from ninja import Field, Schema
 
@@ -98,9 +98,21 @@ class ArchivoOut(Schema):
 # --- HU-029: bitácora de cobro --------------------------------------------------------------
 
 
+# HU-048: opciones cerradas como en el modelo. `""` sigue llegando al servicio, que responde el
+# 422 con el campo («Elige un canal…») o toma el valor por omisión (AMER, Otro).
+CanalGestion = Literal["", "llamada", "whatsapp", "correo", "visita"]
+ResultadoGestion = Literal[
+    "", "no_contesta", "volver_a_llamar", "pago_comprometido", "informacion_enviada", "se_niega"
+]
+RecibidoPorPago = Literal["", "amer", "aseguradora"]
+MedioPago = Literal[
+    "", "efectivo", "transferencia", "consignacion", "tarjeta", "link_aseguradora", "otro"
+]
+
+
 class GestionIn(Schema):
-    canal: str = Field("", description="llamada, whatsapp, correo o visita (RN-1)")
-    resultado: str = Field("", description="Resultado de la gestión (D2)")
+    canal: CanalGestion = Field("", description="llamada, whatsapp, correo o visita (RN-1)")
+    resultado: ResultadoGestion = Field("", description="Resultado de la gestión (D2)")
     observacion: str = Field("", max_length=500)
     fecha_compromiso: date | None = Field(None, description='Obligatoria con "Pago comprometido"')
     proximo_contacto: date | None = None
@@ -139,10 +151,10 @@ class PagoIn(Schema):
     valor: Dinero | None = None
     fecha: date | None = Field(None, description="Por defecto, hoy; no puede ser futura")
     referencia: str = Field("", max_length=120)
-    recibido_por: str = Field(
+    recibido_por: RecibidoPorPago = Field(
         "amer", description="HU-033: `amer` (AMER) o `aseguradora` (la aseguradora directo)"
     )
-    medio: str = Field(
+    medio: MedioPago = Field(
         "otro",
         description="HU-033: efectivo, transferencia, consignacion, tarjeta, "
         "link_aseguradora u otro",

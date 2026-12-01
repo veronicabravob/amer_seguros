@@ -365,7 +365,9 @@ def test_hu033_endpoints_de_cartera(mensual, cobrador, usuario_asesor, cliente_d
     assert pago["medio_texto"] == "Efectivo"
     assert pago["aplicaciones"] == [{"cuota_id": tercera, "numero": 3, "valor": "50000.00"}]
     error = cobros_api.post(f"{base}/pagos", {"valor": "10", "recibido_por": "nadie"})
-    assert (error.status_code, error.json()["campo"]) == (422, "recibido_por")
+    # HU-048: el esquema ya sólo admite las opciones del modelo (422 del esquema, con el detalle).
+    assert error.status_code == 422
+    assert error.json()["detalle"][0]["loc"][-1] == "recibido_por"
 
     # Cambiar la periodicidad: Cobros no edita pólizas; el asesor dueño sí.
     assert cobros_api.put(f"{base}/periodicidad", {"periodicidad": "Anual"}).status_code == 403

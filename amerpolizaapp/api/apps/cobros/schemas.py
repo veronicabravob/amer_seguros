@@ -6,6 +6,8 @@ from typing import Literal
 
 from ninja import Field, Schema
 
+from apps.core import limites
+
 EstadoPorCobrar = Literal["vencida", "parcial", "pendiente"]
 
 
@@ -298,11 +300,14 @@ class CuotaGiroIn(Schema):
 class GiroIn(Schema):
     aseguradora_id: int | None = None
     fecha: date | None = Field(None, description="Por omisión, hoy")
-    medio: str = ""
+    # El servicio valida la opción y responde el 422 con el campo (`MENSAJE_MEDIO`).
+    medio: str = Field("", max_length=20)
     referencia: str = Field("", max_length=120)
     observacion: str = Field("", max_length=300)
     todo: bool = Field(False, description="Girar todo lo pendiente")
-    cuotas: list[CuotaGiroIn] = []
+    cuotas: list[CuotaGiroIn] = Field(
+        default_factory=list, max_length=limites.MAXIMO_CUOTAS_POR_OPERACION
+    )
 
 
 class GiroFilaOut(Schema):
@@ -431,7 +436,8 @@ class DetalleComisionesOut(Schema):
 class PagoComisionIn(Schema):
     aseguradora_id: int | None = None
     fecha: date | None = Field(None, description="Por omisión, hoy")
-    medio: str = ""
+    # El servicio valida la opción y responde el 422 con el campo (`MENSAJE_MEDIO`).
+    medio: str = Field("", max_length=20)
     referencia: str = Field("", max_length=120)
     observacion: str = Field("", max_length=300)
     retenciones: Decimal | None = Field(
@@ -444,7 +450,9 @@ class PagoComisionIn(Schema):
         decimal_places=2,
         description="Con `todo`: lo recibido, aplicado de lo más antiguo a lo más nuevo",
     )
-    cuotas: list[CuotaGiroIn] = []
+    cuotas: list[CuotaGiroIn] = Field(
+        default_factory=list, max_length=limites.MAXIMO_CUOTAS_POR_OPERACION
+    )
 
 
 class PagoComisionFilaOut(Schema):

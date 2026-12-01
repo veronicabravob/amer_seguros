@@ -17,6 +17,7 @@ from ninja import File, Form, Query, Router, Schema, Status
 from ninja.files import UploadedFile
 
 from apps.core import adjuntos, lotes
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
@@ -47,7 +48,7 @@ ERRORES_ESCRITURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut,
 
 
 class FiltrosIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: EstadoCliente | None = None
     tipo: TipoCliente | None = None
     ciudad: str | None = None

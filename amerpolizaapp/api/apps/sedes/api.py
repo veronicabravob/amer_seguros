@@ -6,6 +6,7 @@ Consultar: `sedes.ver` (todos los perfiles). Crear, editar, marcar principal y e
 
 from ninja import Router, Status
 
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -19,7 +20,7 @@ ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
 @router.get("", response={200: list[SedeOut]}, summary="Listar sedes con su conteo de usuarios")
 @requiere_permiso("sedes.ver")
-def listar(request, q: str | None = None):
+def listar(request, q: Busqueda = None):
     """Filtra por nombre o ciudad sin distinguir mayúsculas ni acentos."""
     return list(services.listar_sedes(q))
 
