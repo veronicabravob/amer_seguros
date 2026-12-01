@@ -29,10 +29,15 @@ ERRORES = {403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 
 @router.get("", response={200: VendedorListaOut, 403: ErrorOut}, summary="Listar vendedores")
 @requiere_permiso("vendedores.ver")
-def listar(request, q: str | None = None, activo: bool | None = None):
-    """CA-6: filtra por nombre o documento. `activo` separa las pestañas Activos / Inactivos."""
+def listar(
+    request, q: str | None = None, activo: bool | None = None, sin_cuenta: bool | None = None
+):
+    """CA-6: filtra por nombre o documento. `activo` separa las pestañas Activos / Inactivos.
+
+    `sin_cuenta=true`: sólo los que no tienen cuenta enlazada (HU-041, para enlazar una cuenta).
+    """
     return {
-        "resultados": list(vendedores.listar_vendedores(q, activo)),
+        "resultados": list(vendedores.listar_vendedores(q, activo, sin_cuenta)),
         "conteos": vendedores.conteos(),
     }
 
