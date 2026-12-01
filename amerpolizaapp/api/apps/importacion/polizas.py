@@ -22,6 +22,7 @@ from decimal import Decimal
 from apps.core.busqueda import normalizar
 from apps.polizas import cuotas
 from apps.polizas.models import DIAS_EXPEDICION_ANTES_DEL_INICIO, Poliza, numero_para_buscar
+from apps.polizas.vigencia import errores_de_fechas
 
 from . import clientes as cli
 from . import valores as v
@@ -241,6 +242,23 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
         return Mapeo({}, [Aviso("FECHA INICIO / FECHA FIN", "", str(error), ERROR)], False)
     if inicio is None or fin is None:
         return Mapeo({}, [Aviso("FECHA INICIO / FECHA FIN", "", "Falta la vigencia", ERROR)], False)
+    # HU-046: un año absurdo o una vigencia de décadas generaría miles de cuotas: la fila no se
+    # importa (se reporta) y la corrida sigue.
+    fuera_de_rango = errores_de_fechas(inicio, fin)
+    if fuera_de_rango:
+        return Mapeo(
+            {},
+            [
+                Aviso(
+                    fila.columna(*(C_INICIO if campo == "fecha_inicio" else C_FIN)),
+                    inicio if campo == "fecha_inicio" else fin,
+                    mensaje,
+                    ERROR,
+                )
+                for campo, mensaje in fuera_de_rango.items()
+            ],
+            False,
+        )
     if fin <= inicio:
         avisos.append(Aviso(fila.columna(*C_FIN), fin, "La fecha de fin no es posterior al inicio"))
     try:

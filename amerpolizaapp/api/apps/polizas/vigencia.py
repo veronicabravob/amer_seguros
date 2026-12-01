@@ -97,3 +97,52 @@ def meses_de_vigencia(inicio: date, fin: date) -> int:
     """Meses calendario entre inicio y fin (al menos 1): 12 en una póliza anual."""
     meses = (fin.year - inicio.year) * 12 + fin.month - inicio.month
     return max(1, meses)
+
+
+# --- límites de la vigencia (HU-046) -------------------------------------------------------
+# Una fecha mal digitada (año 20206, 2206…) generaba miles de cuotas en una sola petición. Las
+# pólizas de la agencia caben de sobra en estos límites; las de cumplimiento con amparo de
+# estabilidad de obra (contrato + 5 años) son las más largas que se conocen.
+
+ANIO_MINIMO = 2000
+ANIO_MAXIMO = 2100
+ANIOS_MAXIMOS_VIGENCIA = 10
+MENSAJE_ANIO_FUERA_DE_RANGO = f"El año debe estar entre {ANIO_MINIMO} y {ANIO_MAXIMO}"
+MENSAJE_VIGENCIA_DEMASIADO_LARGA = (
+    f"La vigencia no puede superar {ANIOS_MAXIMOS_VIGENCIA} años; revisa las fechas"
+)
+
+
+def anio_valido(dia: date | None) -> bool:
+    """¿El año de `dia` está entre `ANIO_MINIMO` y `ANIO_MAXIMO`? (vacío cuenta como válido)."""
+    return dia is None or ANIO_MINIMO <= dia.year <= ANIO_MAXIMO
+
+
+def vigencia_demasiado_larga(inicio: date, fin: date) -> bool:
+    """¿Supera `ANIOS_MAXIMOS_VIGENCIA` años? (un fin igual al límite todavía vale)."""
+    return fin > sumar_meses(inicio, ANIOS_MAXIMOS_VIGENCIA * 12)
+
+
+def errores_de_fechas(
+    inicio: date | None, fin: date | None, expedicion: date | None = None
+) -> dict[str, str]:
+    """Errores de rango por campo (año fuera de rango, vigencia demasiado larga). Puro."""
+    errores = {
+        campo: MENSAJE_ANIO_FUERA_DE_RANGO
+        for campo, dia in (
+            ("fecha_inicio", inicio),
+            ("fecha_fin", fin),
+            ("fecha_expedicion", expedicion),
+        )
+        if not anio_valido(dia)
+    }
+    if inicio and fin and not errores and fin > inicio and vigencia_demasiado_larga(inicio, fin):
+        errores["fecha_fin"] = MENSAJE_VIGENCIA_DEMASIADO_LARGA
+    return errores
+
+
+def validar_anio(dia: date | None) -> date | None:
+    """Validador de los esquemas de entrada: 422 si el año está fuera de rango."""
+    if not anio_valido(dia):
+        raise ValueError(MENSAJE_ANIO_FUERA_DE_RANGO)
+    return dia

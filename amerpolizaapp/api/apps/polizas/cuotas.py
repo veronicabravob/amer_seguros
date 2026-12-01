@@ -76,6 +76,9 @@ ESTADOS_POR_COBRAR = {
 
 # Desplazamiento temporal al renumerar (la pareja póliza-número es única).
 _DESPLAZAMIENTO = 10_000
+# HU-046: tope del plan. 10 años mensuales (la vigencia máxima, `vigencia.ANIOS_MAXIMOS_VIGENCIA`)
+# son 120 cuotas; el tope protege de fechas absurdas que se colaran por otra vía (datos viejos).
+MAX_CUOTAS = 120
 
 
 # --- periodicidad (D1) ----------------------------------------------------------------------
@@ -124,12 +127,13 @@ def forma_para(periodicidad: str, inicio: date, fin: date, actual: str | None = 
 
 
 def numero_de_cuotas(periodicidad: str, inicio: date, fin: date) -> int:
-    """Única → 1; si no, meses de vigencia entre meses del periodo, redondeado (mínimo 1)."""
+    """Única → 1; si no, meses de vigencia entre meses del periodo, redondeado (mínimo 1 y
+    máximo `MAX_CUOTAS`, HU-046)."""
     meses = MESES_POR_PERIODO.get(periodicidad)
     if meses is None:
         return 1
     cociente = Decimal(meses_de_vigencia(inicio, fin)) / Decimal(meses)
-    return max(1, int(cociente.quantize(PESO, ROUND_HALF_UP)))
+    return min(MAX_CUOTAS, max(1, int(cociente.quantize(PESO, ROUND_HALF_UP))))
 
 
 def fechas_de_vencimiento(periodicidad: str, inicio: date, fin: date) -> list[date]:
@@ -435,7 +439,19 @@ def asegurar(poliza: Poliza, usuario=None) -> Aseguramiento:
     """D8: materializa las cuotas de una póliza anterior a HU-033 y aplica sus pagos.
 
     Sólo escribe si faltan la periodicidad o las cuotas, o si hay pagos sin aplicar.
+
+    HU-046: bloquea la fila de la póliza antes de mirar si faltan cuotas (si ya hay una
+    transacción, dentro de ella), para que dos consultas simultáneas no las creen dos veces.
     """
+    with transaction.atomic():
+        bloqueada = Poliza.objects.select_for_update().filter(pk=poliza.pk).first()
+        if bloqueada is not None and not poliza.periodicidad:
+            # Otra petición pudo fijarla mientras se esperaba el candado.
+            poliza.periodicidad, poliza.forma_pago = bloqueada.periodicidad, bloqueada.forma_pago
+        return _asegurar(poliza, usuario)
+
+
+def _asegurar(poliza: Poliza, usuario=None) -> Aseguramiento:
     cambio = Cambio()
     if not poliza.periodicidad or not Cuota.objects.filter(poliza=poliza).exists():
         cambio = sincronizar(poliza, usuario)

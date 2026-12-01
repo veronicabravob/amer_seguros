@@ -264,7 +264,8 @@ def _numero_de_pago(texto: str) -> tuple[int, int] | None:
     if not coincide or not coincide.group(1) or not coincide.group(2):
         return None
     n, total = int(coincide.group(1)), int(coincide.group(2))
-    if n < 1 or total < 1 or n > total:
+    # HU-046: más de `MAX_CUOTAS` no es un plan de pagos real (p. ej. «1/1200»).
+    if n < 1 or total < 1 or n > total or total > cuotas.MAX_CUOTAS:
         return None
     return n, total
 

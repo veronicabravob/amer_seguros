@@ -5,6 +5,9 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from ninja import Field, Schema
+from pydantic import AfterValidator
+
+from .vigencia import validar_anio
 
 EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
 DocumentoFiltro = Literal["pendientes"]
@@ -204,6 +207,8 @@ class PolizaRefOut(Schema):
 # --- HU-014: emisión ------------------------------------------------------------------------
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
+# HU-046: un año absurdo (20206) se rechaza con 422 antes de llegar al servicio.
+FechaPoliza = Annotated[date, AfterValidator(validar_anio)]
 Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
 
 
@@ -219,8 +224,8 @@ class PolizaIn(Schema):
     numero_asegurados: int | None = Field(None, description="Obligatorio en Colectiva (≥ 1)")
     criterio_agrupacion: str | None = Field(None, description="Obligatorio en Agrupadora")
     polizas_a_agrupar: int | None = Field(None, ge=0)
-    fecha_inicio: date | None = None
-    fecha_fin: date | None = None
+    fecha_inicio: FechaPoliza | None = None
+    fecha_fin: FechaPoliza | None = None
     renovable: bool = True
     riesgo: str = Field("", max_length=200, description="Obligatorio en Individual")
     prima_neta: Dinero | None = None
@@ -231,7 +236,7 @@ class PolizaIn(Schema):
     vendedor_id: int | None = Field(
         None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
     )
-    fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
+    fecha_expedicion: FechaPoliza | None = Field(None, description="Por defecto, hoy o el inicio")
     periodicidad: Periodicidad | None = Field(
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",

@@ -321,7 +321,9 @@ class Poliza(ModeloAuditable):
         super().clean_fields(exclude=exclude)
 
     def clean(self):
-        errores = {}
+        from .vigencia import errores_de_fechas  # HU-046: años y duración de la vigencia
+
+        errores = errores_de_fechas(self.fecha_inicio, self.fecha_fin, self.fecha_expedicion)
         if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
             errores["fecha_fin"] = MENSAJE_FIN_ANTES_DEL_INICIO
         expedicion, inicio = self.fecha_expedicion, self.fecha_inicio
