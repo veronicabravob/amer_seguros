@@ -8,7 +8,6 @@
  * desde 1280 px.
  */
 
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { paginasVisibles } from '../../api/clientes';
 import { listarPagosComision, obtenerComisionesPorCobrar } from '../../api/comisionesPorCobrar';
@@ -16,6 +15,10 @@ import { claseDeGiro } from '../../api/giros';
 import { fechaDeDia } from '../../api/polizas';
 import { pesosConSigno } from '../../api/recibos';
 import { useConsulta } from '../../api/useConsulta';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import { claveDe, comoOpciones, contarActivos, todos } from '../../components/filtros/seleccion';
+import { useSeleccionEnUrl } from '../../components/filtros/useSeleccionEnUrl';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { pesos } from '../../data/helpers';
 import CobrosTabs from './CobrosTabs';
@@ -123,9 +126,9 @@ function ComisionesPorAseguradora() {
 
 function HistorialPagos() {
   const navigate = useNavigate();
-  const [aseguradora, setAseguradora] = useState<number | null>(null);
-  const [pagina, setPagina] = useState(1);
-  const { datos, error } = useConsulta((signal) => listarPagosComision(aseguradora, pagina, signal), [aseguradora, pagina]);
+  // HU-047: filtro de aseguradoras múltiple y página en la URL.
+  const { seleccion: aseguradora, pagina, setSeleccion: setAseguradora, setPagina } = useSeleccionEnUrl('aseguradora');
+  const { datos, error } = useConsulta((signal) => listarPagosComision(aseguradora, pagina, signal), [claveDe(aseguradora), pagina]);
   const filas = datos?.resultados ?? [];
   const paginaActual = datos?.pagina ?? 1;
   const paginas = datos?.paginas ?? 1;
@@ -136,20 +139,17 @@ function HistorialPagos() {
         <div className="h1" style={{ fontSize: 16 }}>Pagos de comisiones recibidos</div>
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar pagos de comisiones por aseguradora"
-            data-testid="pagos-comision-filtro-aseguradora"
-            value={aseguradora ?? ''}
-            onChange={(e) => {
-              setAseguradora(e.target.value ? Number(e.target.value) : null);
-              setPagina(1);
-            }}
-          >
-            <option value="">Todas las aseguradoras</option>
-            {(datos?.aseguradoras ?? []).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-          </select>
+          <FiltroMultiple
+            etiqueta="Aseguradora"
+            todos="Todas las aseguradoras"
+            plural="aseguradoras"
+            opciones={comoOpciones(datos?.aseguradoras ?? [])}
+            valor={aseguradora}
+            onChange={setAseguradora}
+            testId="pagos-comision-filtro-aseguradora"
+          />
         </div>
+        <LimpiarFiltros activos={contarActivos(aseguradora)} onLimpiar={() => setAseguradora(todos())} />
       </div>
       {error !== null ? (
         <div className="card empty">{error.message}</div>

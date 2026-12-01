@@ -5,6 +5,7 @@
  */
 
 import { pedir } from './client';
+import { enConsulta, type Seleccion } from '../components/filtros/seleccion';
 import type { Opcion } from './cobros';
 import type { AseguradoraGiro, MedioGiro } from './giros';
 
@@ -145,8 +146,9 @@ export function registrarPagoComision(entrada: EntradaPagoComision): Promise<Pag
   return pedir<PagoComision>('/cobros/pagos-comision', { metodo: 'POST', cuerpo: { ...entrada, fecha: entrada.fecha || null } });
 }
 
-export function listarPagosComision(aseguradora: number | null, pagina: number, signal?: AbortSignal): Promise<PaginaPagosComision> {
-  return pedir<PaginaPagosComision>('/cobros/pagos-comision', { query: { aseguradora: aseguradora ?? undefined, pagina }, signal });
+/** HU-047: una o varias aseguradoras, o todas menos (`aseguradora_excluir`). */
+export function listarPagosComision(aseguradora: Seleccion, pagina: number, signal?: AbortSignal): Promise<PaginaPagosComision> {
+  return pedir<PaginaPagosComision>('/cobros/pagos-comision', { query: { ...enConsulta('aseguradora', aseguradora), pagina }, signal });
 }
 
 export function obtenerPagoComision(id: number, signal?: AbortSignal): Promise<PagoComision> {

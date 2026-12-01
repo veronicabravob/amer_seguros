@@ -528,3 +528,35 @@ a.tab{text-decoration:none}
   .content{padding:18px 14px 40px}
   .pagehd .btn{height:36px}
 }
+/* HU-047: filtro de selección múltiple (FiltroMultiple) y chips de varios a la vez. */
+.fm{position:relative;display:inline-flex}
+.fm-btn{text-align:left;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-btn.on{border-color:var(--brand);color:var(--brand);background-color:var(--brand-t)}
+.fm-btn:focus-visible,.chip:focus-visible,.fm-lista:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.fm-ov{display:none}
+.fm-panel{position:absolute;top:calc(100% + 6px);right:0;z-index:50;width:300px;max-width:calc(100vw - 32px);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(12,34,51,.16);display:flex;flex-direction:column}
+.fm-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 12px 8px}
+.fm-t{font-size:13px;font-weight:700;color:var(--ink)}
+.fm-buscar{position:relative;margin:0 12px}
+.fm-buscar svg{position:absolute;left:10px;top:10px;color:var(--mut)}
+.fm-buscar input{width:100%;height:34px;border:1px solid var(--line);border-radius:9px;padding:0 10px 0 30px;font:inherit;font-size:12.5px;background:var(--bg);color:var(--ink)}
+.fm-buscar input:focus{outline:none;border-color:var(--brand);background:var(--card)}
+.fm-acc{display:flex;gap:4px;padding:6px 8px 2px}
+.fm-ayuda{margin:2px 12px 4px;font-size:11.5px;color:var(--mut)}
+.fm-lista{max-height:240px;overflow-y:auto;padding:4px 6px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+.fm-op{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;font-size:12.5px;color:var(--ink);cursor:pointer}
+.fm-op:hover,.fm-op.act{background:var(--bg)}
+.fm-op-t{flex:1;min-width:0}
+.fm-op.fuera .fm-op-t{text-decoration:line-through;color:var(--mut)}
+.fm-op .ck{pointer-events:none;flex:none}
+.fm-vacio{padding:14px 8px;font-size:12.5px;color:var(--mut);text-align:center}
+.fm-pie{display:flex;align-items:center;gap:6px;padding:10px 12px}
+.fm-cuenta{flex:1;font-size:11.5px;color:var(--mut);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-modo button{height:24px;padding:0 9px;font-size:11.5px}
+.filtros-activos{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+@media (max-width:720px){
+  .fm-ov{display:block;position:fixed;inset:0;background:rgba(12,34,51,.5);z-index:49}
+  .fm-panel{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;border-radius:14px 14px 0 0;max-height:80vh}
+  .fm-lista{max-height:none;flex:1}
+  .fm-btn{max-width:none}
+}

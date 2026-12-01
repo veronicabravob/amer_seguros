@@ -25,6 +25,7 @@ from apps.comisiones.vendedores import (
 )
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.filtros import aplicar
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
 from apps.sedes.models import Sede
@@ -50,14 +51,18 @@ CAMPOS_AUDITADOS = ("nombre", "correo", "nombre_usuario", "telefono", "rol", "se
 
 
 def listar_usuarios(
-    q: str | None = None, rol: str | None = None, estado: str | None = None
+    q: str | None = None,
+    rol: list[str] | str | None = None,
+    estado: list[str] | str | None = None,
+    rol_excluir: list[str] | str | None = None,
 ) -> QuerySet:
-    """Cuentas por nombre, filtradas por texto (nombre sin acentos, correo o usuario) y perfil."""
+    """Cuentas por nombre, filtradas por texto (nombre sin acentos, correo o usuario) y perfil.
+
+    HU-047: `rol` y `estado` admiten uno o varios valores; `rol_excluir` deja fuera perfiles.
+    """
     usuarios = Usuario.objects.select_related("sede", "vendedor")
-    if rol:
-        usuarios = usuarios.filter(rol=rol)
-    if estado:
-        usuarios = usuarios.filter(estado=estado)
+    usuarios = aplicar(usuarios, "rol", rol, rol_excluir)
+    usuarios = aplicar(usuarios, "estado", estado)
     termino = normalizar(q)
     if termino:
         crudo = (q or "").strip().lower()

@@ -9,6 +9,7 @@ import * as api from '../../api/cobros';
 import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PorCobrarPage from './PorCobrarPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/cobros', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/cobros')>()),
@@ -114,11 +115,38 @@ describe('HU-033 · Por cobrar', () => {
     await screen.findAllByTestId('cobro-fila');
 
     await usuario.click(screen.getByTestId('chip-cobro-vencida'));
-    await usuario.selectOptions(screen.getByTestId('por-cobrar-filtro-aseguradora'), '2');
-    await usuario.selectOptions(screen.getByTestId('por-cobrar-filtro-vendedor'), '4');
+    await elegirEnFiltro(usuario, 'por-cobrar-filtro-aseguradora', ['Aseguradora Dos']);
+    await elegirEnFiltro(usuario, 'por-cobrar-filtro-vendedor', ['Ana Vendedora']);
 
-    await waitFor(() => expect(ultimaConsulta()).toMatchObject({ estado: 'vencida', aseguradora: 2, vendedor: 4, pagina: 1 }));
+    await waitFor(() =>
+      expect(ultimaConsulta()).toMatchObject({
+        estado: ['vencida'],
+        aseguradora: { valores: [2], excluir: false },
+        vendedor: { valores: [4], excluir: false },
+        pagina: 1,
+      }),
+    );
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/cobros?estado=vencida&aseguradora=2&vendedor=4');
+  });
+
+  it('HU-047 · varios estados a la vez, excluir aseguradoras y «Limpiar filtros»', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findAllByTestId('cobro-fila');
+
+    await usuario.click(screen.getByTestId('chip-cobro-vencida'));
+    await usuario.click(screen.getByTestId('chip-cobro-parcial'));
+    expect(screen.getByTestId('chip-cobro-vencida')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('chip-cobro-parcial')).toHaveAttribute('aria-pressed', 'true');
+    await elegirEnFiltro(usuario, 'por-cobrar-filtro-aseguradora', ['Aseguradora Uno'], { excluir: true });
+
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('estado=vencida&estado=parcial&aseguradora_excluir=1');
+    expect(screen.getByTestId('por-cobrar-filtro-aseguradora')).toHaveTextContent('Todas menos Aseguradora Uno');
+    expect(screen.getByTestId('filtros-activos')).toHaveTextContent('2 filtros activos');
+
+    await usuario.click(screen.getByTestId('filtros-limpiar'));
+    await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent(/^\/cobros$/));
+    expect(screen.getByTestId('chip-cobro-todas')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('el rango de vencimiento filtra por fechas', async () => {
@@ -179,7 +207,15 @@ describe('HU-033 · Por cobrar', () => {
 describe('HU-033 · filtros de Por cobrar en la URL', () => {
   it('lee y escribe sin los valores por defecto', () => {
     const vacio = api.leerPorCobrar(new URLSearchParams());
-    expect(vacio).toEqual({ q: '', estado: 'todas', aseguradora: null, vendedor: null, desde: '', hasta: '', pagina: 1 });
+    expect(vacio).toEqual({
+      q: '',
+      estado: [],
+      aseguradora: { valores: [], excluir: false },
+      vendedor: { valores: [], excluir: false },
+      desde: '',
+      hasta: '',
+      pagina: 1,
+    });
     expect(api.escribirPorCobrar(vacio).toString()).toBe('');
     const lleno = api.leerPorCobrar(
       new URLSearchParams('q=ana&estado=vencida&aseguradora=3&vendedor=4&desde=2026-06-01&hasta=2026-06-30&pagina=2'),
@@ -187,11 +223,18 @@ describe('HU-033 · filtros de Por cobrar en la URL', () => {
     expect(api.escribirPorCobrar(lleno).toString()).toBe(
       'q=ana&estado=vencida&aseguradora=3&vendedor=4&desde=2026-06-01&hasta=2026-06-30&pagina=2',
     );
+    const varios = api.leerPorCobrar(new URLSearchParams('estado=vencida,parcial&aseguradora=1&aseguradora=2&vendedor_excluir=4'));
+    expect(varios).toMatchObject({
+      estado: ['vencida', 'parcial'],
+      aseguradora: { valores: [1, 2], excluir: false },
+      vendedor: { valores: [4], excluir: true },
+    });
+    expect(api.escribirPorCobrar(varios).toString()).toBe('estado=vencida&estado=parcial&aseguradora=1&aseguradora=2&vendedor_excluir=4');
   });
 
   it('descarta valores no válidos', () => {
     const raro = api.leerPorCobrar(new URLSearchParams('estado=otra&aseguradora=x&desde=ayer&pagina=-1'));
-    expect(raro).toMatchObject({ estado: 'todas', aseguradora: null, desde: '', pagina: 1 });
+    expect(raro).toMatchObject({ estado: [], aseguradora: { valores: [] }, desde: '', pagina: 1 });
   });
 
   it('textoDeMora', () => {

@@ -4,6 +4,7 @@ import { paginasVisibles } from '../../api/clientes';
 import { listaLegible } from '../../api/documentos';
 import {
   claseDeVigencia,
+  claveListado,
   colorDeVigencia,
   escribirListado,
   fechaDeDia,
@@ -17,6 +18,9 @@ import { useConsulta } from '../../api/useConsulta';
 import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { fmt } from '../../data/helpers';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import { alternarChip, comoOpciones, contarActivos, enConsulta, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import { usePuede } from '../../components/auth/permisos';
 import type { Accion } from '../../api/sesion';
@@ -85,7 +89,7 @@ export default function PolizasListPage() {
         },
         signal,
       ),
-    [search, filtros.estado, filtros.aseguradora, filtros.ramo, filtros.documentos, filtros.pagina],
+    [search, claveListado(filtros)],
   );
 
   const filas = datos?.resultados ?? [];
@@ -124,8 +128,12 @@ export default function PolizasListPage() {
   const totalAgencia = datos?.total_agencia ?? 0;
   const paginas = datos?.paginas ?? 1;
   const paginaActual = datos?.pagina ?? 1;
-  const hayFiltros =
-    filtros.estado !== 'todas' || filtros.aseguradora !== null || filtros.ramo !== null || filtros.documentos !== null;
+  // HU-047: cada filtro activo cuenta una vez (los chips de estado, juntos, cuentan como uno).
+  const activos =
+    contarActivos(filtros.aseguradora, filtros.ramo) +
+    (filtros.estado.length > 0 ? 1 : 0) +
+    (filtros.documentos !== null ? 1 : 0);
+  const hayFiltros = activos > 0;
 
   const statusChips = CHIPS.map((c) => ({
     key: c.key,
@@ -147,7 +155,7 @@ export default function PolizasListPage() {
     seleccion.marcarPagina(checked);
   }
   function limpiarFiltros() {
-    cambiarFiltro({ estado: 'todas', aseguradora: null, ramo: null, documentos: null });
+    cambiarFiltro({ estado: [], aseguradora: todos(), ramo: todos(), documentos: null });
   }
   const numeroDe = (id: number) => filas.find((p) => p.id === id)?.numero;
 
@@ -177,33 +185,33 @@ export default function PolizasListPage() {
       </div>
 
       <div className="toolbar">
-        <Chips chips={statusChips} active={filtros.estado} onChange={(k) => cambiarFiltro({ estado: k as ChipPoliza })} />
+        <Chips
+          label="Estado de la póliza"
+          todos="todas"
+          chips={statusChips}
+          active={filtros.estado}
+          onChange={(k) => cambiarFiltro({ estado: alternarChip(filtros.estado, k, 'todas') })}
+        />
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar por aseguradora"
-            data-testid="poliza-filtro-aseguradora"
-            value={filtros.aseguradora ?? ''}
-            onChange={(e) => cambiarFiltro({ aseguradora: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Todas las aseguradoras</option>
-            {(datos?.aseguradoras ?? []).map((a) => (
-              <option key={a.id} value={a.id}>{a.nombre}</option>
-            ))}
-          </select>
-          <select
-            className="sel"
-            aria-label="Filtrar por ramo"
-            data-testid="poliza-filtro-ramo"
-            value={filtros.ramo ?? ''}
-            onChange={(e) => cambiarFiltro({ ramo: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Todos los ramos</option>
-            {(datos?.ramos ?? []).map((r) => (
-              <option key={r.id} value={r.id}>{r.nombre}</option>
-            ))}
-          </select>
+          <FiltroMultiple
+            etiqueta="Aseguradora"
+            todos="Todas las aseguradoras"
+            plural="aseguradoras"
+            opciones={comoOpciones(datos?.aseguradoras ?? [])}
+            valor={filtros.aseguradora}
+            onChange={(a) => cambiarFiltro({ aseguradora: a })}
+            testId="poliza-filtro-aseguradora"
+          />
+          <FiltroMultiple
+            etiqueta="Ramo"
+            todos="Todos los ramos"
+            plural="ramos"
+            opciones={comoOpciones(datos?.ramos ?? [])}
+            valor={filtros.ramo}
+            onChange={(r) => cambiarFiltro({ ramo: r })}
+            testId="poliza-filtro-ramo"
+          />
           {/* HU-032 D6: pólizas a las que les falta un documento obligatorio de su línea. */}
           <select
             className="sel"
@@ -257,6 +265,7 @@ export default function PolizasListPage() {
             </button>
           </div>
         </div>
+        <LimpiarFiltros activos={activos} onLimpiar={limpiarFiltros} />
       </div>
 
       <BarraAcciones
@@ -530,9 +539,10 @@ export default function PolizasListPage() {
           ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
           filtros={{
             q: search,
-            estado: filtros.estado === 'todas' ? undefined : filtros.estado,
-            aseguradora: filtros.aseguradora,
-            ramo: filtros.ramo,
+            // HU-047: los mismos filtros múltiples del listado.
+            estado: filtros.estado,
+            ...enConsulta('aseguradora', filtros.aseguradora),
+            ...enConsulta('ramo', filtros.ramo),
             documentos: filtros.documentos,
           }}
           conRango

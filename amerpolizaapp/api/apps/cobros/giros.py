@@ -27,6 +27,7 @@ from apps.catalogos.models import Aseguradora
 from apps.comisiones import causacion
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.filtros import aplicar
 from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
@@ -479,11 +480,17 @@ def fila(giro: GiroAseguradora, ve: bool = True) -> dict:
     }
 
 
-def listar(usuario, aseguradora_id: int | None, pagina: int = 1, tam: int = TAM_PAGINA) -> dict:
+def listar(
+    usuario,
+    aseguradora_id: list[int] | int | None,
+    pagina: int = 1,
+    tam: int = TAM_PAGINA,
+    aseguradora_excluir: list[int] | int | None = None,
+) -> dict:
     """`GET /api/cobros/giros`: del más reciente al más antiguo."""
     consulta = GiroAseguradora.objects.select_related("aseguradora")
-    if aseguradora_id:
-        consulta = consulta.filter(aseguradora_id=aseguradora_id)
+    # HU-047: una o varias aseguradoras, o todas menos `aseguradora_excluir`.
+    consulta = aplicar(consulta, "aseguradora_id", aseguradora_id, aseguradora_excluir)
     total = consulta.count()
     tam = max(1, min(tam, TAM_MAXIMO))
     paginas = max(1, math.ceil(total / tam))

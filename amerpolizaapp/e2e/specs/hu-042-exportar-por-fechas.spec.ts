@@ -12,6 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { crearAseguradoraPorApi, entrarComo } from '../apoyo/catalogos';
 import { borrarClientesDeCiudad, sufijo } from '../apoyo/clientes';
 import { descargarDesdeDialogo, hoyEnColombia, leerCsv } from '../apoyo/exportar';
+import { elegirEnFiltro } from '../apoyo/filtros';
 import { crearClientePorApi, numeroUnico } from '../apoyo/polizas';
 import { enLaBaseDePruebas } from '../apoyo/sesion';
 
@@ -228,7 +229,7 @@ test.describe('Requirement · Exportación de clientes por fecha de alta', () =>
     );
     try {
       await page.goto('/clientes');
-      await page.getByTestId('cliente-filtro-ciudad').selectOption(ciudad);
+      await elegirEnFiltro(page, 'cliente-filtro-ciudad', [ciudad]);
       await expect(page.getByTestId('cliente-fila')).toHaveCount(3);
       await page.getByTestId('btn-exportar').click();
       await expect(page.getByTestId('exportar-fecha')).toHaveValue('alta');

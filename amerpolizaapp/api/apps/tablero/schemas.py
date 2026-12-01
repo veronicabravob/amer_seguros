@@ -142,3 +142,16 @@ class ResumenOut(Schema):
     cartera: CarteraEdadesOut | None = Field(None, description="null sin cobros.ver")
     composicion: ComposicionOut
     para_hoy: ParaHoyOut
+
+
+class OpcionOut(Schema):
+    id: int
+    nombre: str
+
+
+class OpcionesOut(Schema):
+    """HU-047: opciones de los filtros del tablero."""
+
+    aseguradoras: list[OpcionOut]
+    ramos: list[OpcionOut]
+    vendedores: list[OpcionOut] = Field(..., description="Vacía con cartera propia")

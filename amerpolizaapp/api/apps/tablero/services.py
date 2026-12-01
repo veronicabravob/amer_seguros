@@ -12,6 +12,7 @@ Colombia. Cada bloque es un número fijo de consultas agregadas (D9): nada recor
 """
 
 import calendar
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -28,7 +29,10 @@ from django.db.models import (
 )
 from django.db.models.functions import Coalesce, TruncMonth
 
+from apps.catalogos.models import Aseguradora, Ramo
+from apps.comisiones.models import Vendedor
 from apps.core.busqueda import normalizar
+from apps.core.filtros import aplicar
 from apps.polizas import cobros, cuotas, vigencia
 from apps.polizas import services as polizas_services
 from apps.polizas.models import Cuota, Poliza
@@ -494,10 +498,13 @@ def _saldo_compromiso(poliza: Poliza) -> Decimal:
 # --- respuesta completa (D1) --------------------------------------------------------------
 
 
-def resumen(usuario) -> dict:
-    """`GET /api/dashboard/resumen`: todos los bloques del tablero con la misma fecha de corte."""
+def resumen(usuario, filtros: "Filtros | None" = None) -> dict:
+    """`GET /api/dashboard/resumen`: todos los bloques del tablero con la misma fecha de corte.
+
+    HU-047: con `filtros` todos los bloques se calculan sobre la cartera filtrada.
+    """
     dia = hoy()
-    polizas = cartera(usuario)
+    polizas = filtrar(usuario, cartera(usuario), filtros or Filtros())
     return {
         "fecha_corte": dia,
         "alcance": "propia" if es_cartera_propia(usuario) else "agencia",
@@ -507,4 +514,56 @@ def resumen(usuario) -> dict:
         "cartera": cartera_por_edades(usuario, polizas, dia),
         "composicion": composicion(usuario, polizas, dia),
         "para_hoy": para_hoy(usuario, polizas, dia),
+    }
+
+
+# --- filtros del tablero (HU-047 D6) ------------------------------------------------------
+
+
+@dataclass
+class Filtros:
+    """Aseguradoras, ramos y vendedores a incluir o excluir (listas de ids o un id)."""
+
+    aseguradora: list[int] | int | None = None
+    aseguradora_excluir: list[int] | int | None = None
+    ramo: list[int] | int | None = None
+    ramo_excluir: list[int] | int | None = None
+    vendedor: list[int] | int | None = None
+    vendedor_excluir: list[int] | int | None = None
+
+
+def filtrar(usuario, polizas: QuerySet, filtros: Filtros) -> QuerySet:
+    """La cartera con los filtros. Se aplica después del alcance del perfil, nunca lo amplía.
+
+    El vendedor sólo filtra con alcance de agencia: en la cartera propia no se ofrece.
+    """
+    polizas = aplicar(polizas, "aseguradora_id", filtros.aseguradora, filtros.aseguradora_excluir)
+    polizas = aplicar(polizas, "ramo_id", filtros.ramo, filtros.ramo_excluir)
+    if not es_cartera_propia(usuario):
+        polizas = aplicar(polizas, "vendedor_id", filtros.vendedor, filtros.vendedor_excluir)
+    return polizas
+
+
+def _opciones_de(modelo, ids, etiqueta) -> list[dict]:
+    consulta = modelo.objects.filter(pk__in=ids)
+    if modelo is Ramo:
+        consulta = consulta.select_related("ramo_principal")
+    opciones = [{"id": o.pk, "nombre": etiqueta(o)} for o in consulta]
+    return sorted(opciones, key=lambda o: normalizar(o["nombre"]))
+
+
+def opciones(usuario) -> dict:
+    """`GET /api/dashboard/opciones`: lo que hay en la cartera visible del usuario, por nombre.
+
+    Tres consultas; el frontend las guarda en caché (catálogos pequeños). Sin vendedores con
+    cartera propia.
+    """
+    polizas = cartera(usuario).order_by()
+    ids = lambda campo: polizas.values_list(campo, flat=True).distinct()  # noqa: E731
+    return {
+        "aseguradoras": _opciones_de(Aseguradora, ids("aseguradora_id"), lambda a: a.nombre),
+        "ramos": _opciones_de(Ramo, ids("ramo_id"), polizas_services.nombre_ramo),
+        "vendedores": []
+        if es_cartera_propia(usuario)
+        else _opciones_de(Vendedor, ids("vendedor_id"), lambda v: v.nombre),
     }

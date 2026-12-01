@@ -1,7 +1,18 @@
-import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { listarUsuarios, PERFILES, type Perfil } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import {
+  claveDe,
+  contarActivos,
+  escribirSeleccion,
+  leerSeleccion,
+  opcionesDeTextos,
+  todos,
+  unoDe,
+  type Seleccion,
+} from '../../components/filtros/seleccion';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { LIMITE_BUSQUEDA } from '../../data/limites';
 
@@ -16,12 +27,21 @@ type Estado = { vendedorCreado?: { id: number | null; nombre: string | null } } 
 export default function UsuariosListPage() {
   const navigate = useNavigate();
   const vendedorCreado = (useLocation().state as Estado)?.vendedorCreado ?? null;
-  const [search, setSearch] = useState('');
-  const [perfil, setPerfil] = useState<Perfil | ''>('');
+  // HU-047: búsqueda y perfiles en la URL (`?q=&rol=…&rol_excluir=…`).
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const perfil = leerSeleccion(params, 'rol', unoDe(PERFILES));
+
+  function cambiar(q: string, rol: Seleccion<Perfil>) {
+    const siguiente = new URLSearchParams();
+    if (q !== '') siguiente.set('q', q);
+    escribirSeleccion(siguiente, 'rol', rol);
+    setParams(siguiente, { replace: true });
+  }
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) => listarUsuarios({ q: search, rol: perfil }, signal),
-    [search, perfil],
+    [search, claveDe(perfil)],
   );
   const filas = datos ?? [];
 
@@ -81,26 +101,22 @@ export default function UsuariosListPage() {
             maxLength={LIMITE_BUSQUEDA}
             data-testid="usuario-buscador"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => cambiar(e.target.value, perfil)}
           />
         </div>
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar por perfil"
-            data-testid="usuario-filtro-perfil"
-            value={perfil}
-            onChange={(e) => setPerfil(e.target.value as Perfil | '')}
-          >
-            <option value="">Todos los perfiles</option>
-            {PERFILES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+          <FiltroMultiple
+            etiqueta="Perfil"
+            todos="Todos los perfiles"
+            plural="perfiles"
+            opciones={opcionesDeTextos<Perfil>(PERFILES)}
+            valor={perfil}
+            onChange={(r) => cambiar(search, r)}
+            testId="usuario-filtro-perfil"
+          />
         </div>
+        <LimpiarFiltros activos={contarActivos(perfil)} onLimpiar={() => cambiar(search, todos())} />
       </div>
 
       {error !== null ? (
@@ -116,7 +132,7 @@ export default function UsuariosListPage() {
         <div className="card empty">Cargando usuarios…</div>
       ) : filas.length === 0 ? (
         <div className="card empty" data-testid="usuarios-vacio">
-          {search.trim() !== '' || perfil !== ''
+          {search.trim() !== '' || contarActivos(perfil) > 0
             ? 'Ningún usuario coincide con la búsqueda'
             : 'No hay usuarios registrados'}
         </div>

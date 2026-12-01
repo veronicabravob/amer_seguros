@@ -463,6 +463,9 @@ def test_hu036_listado_y_comprobante(admin, cobrador, aseguradora, mensual, crea
     assert pagina["resultados"][0]["medio_texto"] == "Cheque"
     assert comisiones.listar(admin, otra.pk)["total"] == 0
     assert comisiones.listar(admin, None, pagina=9, tam=0)["pagina"] == 1
+    # HU-047: varias aseguradoras o todas menos una.
+    assert comisiones.listar(admin, [aseguradora.pk, otra.pk])["total"] == 1
+    assert comisiones.listar(admin, None, aseguradora_excluir=[aseguradora.pk])["total"] == 0
 
     comprobante = comisiones.detalle_pago(admin, pago.pk)
     assert comprobante["registrado_por"] == admin.nombre
@@ -556,6 +559,9 @@ def test_hu036_endpoints(cliente_de, cobrador, admin, usuario_asesor, asegurador
     assert len(admin_api.get(f"{url}?saldadas=true").json()["cuotas"]) == 1
 
     assert admin_api.get("/api/cobros/pagos-comision").json()["total"] == 2
+    filtrado = admin_api.get(f"/api/cobros/pagos-comision?aseguradora_excluir={aseguradora.pk}")
+    assert filtrado.status_code == 200 and filtrado.json()["total"] == 0
+    assert admin_api.get("/api/cobros/pagos-comision?aseguradora=0").status_code == 422
     assert admin_api.get(f"/api/cobros/pagos-comision/{pago['id']}").status_code == 200
     assert admin_api.get("/api/cobros/pagos-comision/99999").status_code == 404
     assert cobros_api.get(f"/api/cobros/pagos-comision/{pago['id']}").status_code == 403

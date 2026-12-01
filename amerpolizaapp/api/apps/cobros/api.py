@@ -12,6 +12,7 @@ from datetime import date
 
 from ninja import Query, Router, Schema, Status
 
+from apps.core.filtros import Ids, Valores
 from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
@@ -43,6 +44,14 @@ from .schemas import (
 
 router = Router(tags=["cobros"])
 
+
+class AseguradorasIn(Schema):
+    """HU-047: filtro de aseguradoras de giros y pagos de comisión (convención común)."""
+
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+
+
 ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 422: ErrorOut}
 ERRORES_DETALLE = {**ERRORES_LECTURA, 404: ErrorOut}
 ERRORES_ESCRITURA = {**ERRORES_DETALLE, 409: ErrorOut}
@@ -50,9 +59,11 @@ ERRORES_ESCRITURA = {**ERRORES_DETALLE, 409: ErrorOut}
 
 class PorCobrarIn(Schema):
     q: Busqueda = None
-    estado: EstadoPorCobrar | None = None
-    aseguradora: int | None = None
-    vendedor: int | None = None
+    estado: Valores(EstadoPorCobrar) = []
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+    vendedor: Ids = []
+    vendedor_excluir: Ids = []
     desde: date | None = None
     hasta: date | None = None
     pagina: int = 1
@@ -70,8 +81,10 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
     `q` busca por número de póliza, tomador o asegurado (nombre o documento) y aseguradora;
     `estado` (vencida, parcial, pendiente), `aseguradora`, `vendedor` y `desde`/`hasta`
-    (vencimiento) se combinan. 25 por página (máx. 100). `conteos` por estado con los demás
-    filtros; `totales` (saldo y vencido) del filtro completo.
+    (vencimiento) se combinan. HU-047: estado, aseguradora y vendedor admiten varios valores
+    (`?estado=vencida&estado=parcial`) y `_excluir` (`?aseguradora_excluir=3`).
+    25 por página (máx. 100). `conteos` por estado con los demás filtros; `totales` (saldo y
+    vencido) del filtro completo.
     """
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")
@@ -83,8 +96,9 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
 class RecibosIn(Schema):
     q: Busqueda = None
-    estado: EstadoRecibo | None = None
-    sede: int | None = None
+    estado: Valores(EstadoRecibo) = []
+    sede: Ids = []
+    sede_excluir: Ids = []
     desde: date | None = None
     hasta: date | None = None
     pagina: int = 1
@@ -100,7 +114,8 @@ class RecibosIn(Schema):
 def listar_recibos(request, filtros: Query[RecibosIn]):
     """Del más reciente al más antiguo. `q` busca por número de recibo, cliente (nombre o
     documento) o número de póliza; `estado` (emitido, anulado), `sede` y `desde`/`hasta` (fecha
-    de emisión) se combinan. `conteos` por estado con los demás filtros."""
+    de emisión) se combinan. `conteos` por estado con los demás filtros. HU-047: estado y sede
+    admiten varios valores y `sede_excluir`."""
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")
     return recibos.listar(request.auth, recibos.Filtros(**datos), pagina, tam)
@@ -225,10 +240,17 @@ def registrar_giro(request, data: GiroIn):
 )
 @requiere_permiso("giros.registrar")
 def listar_giros(
-    request, aseguradora: int | None = None, pagina: int = 1, tam: int = giros.TAM_PAGINA
+    request, filtros: Query[AseguradorasIn], pagina: int = 1, tam: int = giros.TAM_PAGINA
 ):
-    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
-    return giros.listar(request.auth, aseguradora, pagina, tam)
+    """Del más reciente al más antiguo, filtrables por aseguradora (HU-047: varias o
+    `aseguradora_excluir`). 25 por página (máx. 100)."""
+    return giros.listar(
+        request.auth,
+        filtros.aseguradora,
+        pagina,
+        tam,
+        aseguradora_excluir=filtros.aseguradora_excluir,
+    )
 
 
 @router.get(
@@ -300,10 +322,17 @@ def registrar_pago_comision(request, data: PagoComisionIn):
 )
 @requiere_permiso("comisiones.cobrar")
 def listar_pagos_comision(
-    request, aseguradora: int | None = None, pagina: int = 1, tam: int = comisiones.TAM_PAGINA
+    request, filtros: Query[AseguradorasIn], pagina: int = 1, tam: int = comisiones.TAM_PAGINA
 ):
-    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
-    return comisiones.listar(request.auth, aseguradora, pagina, tam)
+    """Del más reciente al más antiguo, filtrables por aseguradora (HU-047: varias o
+    `aseguradora_excluir`). 25 por página (máx. 100)."""
+    return comisiones.listar(
+        request.auth,
+        filtros.aseguradora,
+        pagina,
+        tam,
+        aseguradora_excluir=filtros.aseguradora_excluir,
+    )
 
 
 @router.get(

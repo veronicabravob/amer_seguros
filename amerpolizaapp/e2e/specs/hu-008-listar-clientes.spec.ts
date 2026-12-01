@@ -19,6 +19,7 @@ import {
   sembrarClientesEnCiudad,
   sufijo,
 } from '../apoyo/clientes';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 test.describe('Requirement · Listado inicial de clientes', () => {
   test('@regresion CA-1 · apertura de /clientes', async ({ page }, testInfo) => {
@@ -43,7 +44,7 @@ test.describe('Requirement · Listado inicial de clientes', () => {
       expect(api.paginas).toBe(2);
       expect(api.resultados).toHaveLength(25);
 
-      await page.getByTestId('cliente-filtro-ciudad').selectOption(ciudad);
+      await elegirEnFiltro(page, 'cliente-filtro-ciudad', [ciudad]);
       await expect(page.getByTestId('cliente-fila')).toHaveCount(25);
       await expect(page.getByTestId('clientes-conteo')).toContainText('27 de');
       await page.getByTestId('clientes-pagina-siguiente').click();
@@ -108,7 +109,7 @@ test.describe('Requirement · Combinación de filtros', () => {
     expect(esperado.total).toBeGreaterThan(0);
 
     await page.getByTestId('chip-cliente').click();
-    await page.getByTestId('cliente-filtro-ciudad').selectOption('Duitama');
+    await elegirEnFiltro(page, 'cliente-filtro-ciudad', ['Duitama']);
 
     await expect(page.getByTestId('cliente-fila')).toHaveCount(esperado.total);
     for (const fila of await page.getByTestId('cliente-fila').all()) {

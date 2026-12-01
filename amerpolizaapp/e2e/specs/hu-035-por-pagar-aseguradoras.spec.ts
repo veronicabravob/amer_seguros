@@ -20,6 +20,7 @@ import {
   type AseguradoraGiros,
 } from '../apoyo/giros';
 import { numeroUnico } from '../apoyo/polizas';
+import { elegirEnFiltro } from '../apoyo/filtros';
 
 type SaldoApi = { aseguradora_id: number; saldo: string };
 
@@ -226,7 +227,7 @@ test.describe('Requirement · Comprobante e historial de giros', () => {
     const giro = await girarTodo(page, a.id, 'TRF-IMPRIMIR');
 
     await page.goto('/cobros/por-pagar');
-    await page.getByTestId('giros-filtro-aseguradora').selectOption(String(a.id));
+    await elegirEnFiltro(page, 'giros-filtro-aseguradora', [a.nombre]);
     await expect(page.getByTestId('giro-fila')).toHaveCount(1);
     await page.getByTestId('giro-fila').click();
     await expect(page.getByTestId('giro-numero')).toHaveText(giro.numero);

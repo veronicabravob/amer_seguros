@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import * as api from '../../api/usuarios';
 import UsuariosListPage from './UsuariosListPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/usuarios', async (original) => ({
   ...(await original<typeof import('../../api/usuarios')>()),
@@ -78,14 +79,18 @@ describe('UsuariosListPage', () => {
     montar();
     await screen.findAllByTestId('usuario-fila');
 
-    await userEvent.selectOptions(screen.getByTestId('usuario-filtro-perfil'), 'Asesor comercial');
+    const u = userEvent.setup();
+    await elegirEnFiltro(u, 'usuario-filtro-perfil', ['Asesor comercial', 'Cobros']);
 
     await waitFor(() =>
       expect(api.listarUsuarios).toHaveBeenLastCalledWith(
-        { q: '', rol: 'Asesor comercial' },
+        { q: '', rol: { valores: ['Asesor comercial', 'Cobros'], excluir: false } },
         expect.anything(),
       ),
     );
+    expect(screen.getByTestId('usuario-filtro-perfil')).toHaveTextContent('2 perfiles');
+    await u.click(screen.getByTestId('filtros-limpiar'));
+    expect(screen.getByTestId('usuario-filtro-perfil')).toHaveTextContent('Todos los perfiles');
   });
 
   it('consulta el API con el texto del buscador', async () => {
@@ -95,7 +100,10 @@ describe('UsuariosListPage', () => {
     await userEvent.type(screen.getByTestId('usuario-buscador'), 'gom');
 
     await waitFor(() =>
-      expect(api.listarUsuarios).toHaveBeenLastCalledWith({ q: 'gom', rol: '' }, expect.anything()),
+      expect(api.listarUsuarios).toHaveBeenLastCalledWith(
+        { q: 'gom', rol: { valores: [], excluir: false } },
+        expect.anything(),
+      ),
     );
   });
 
