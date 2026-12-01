@@ -1,6 +1,7 @@
 /** Exportación de los listados (HU-025, design D2 y D8). */
 
 import { descargar } from './client';
+import { fechaIso } from './expediente';
 
 export type ModuloExportable = 'polizas' | 'clientes';
 export type FormatoExportacion = 'xlsx' | 'csv';
@@ -12,6 +13,57 @@ export type PedidoExportacion = {
   /** CA-1: los filtros del listado (los vacíos no viajan). */
   filtros?: Record<string, string | number | null | undefined>;
 };
+
+/** HU-042 D1/D2: a qué fecha de la póliza aplica el rango (por omisión, la de expedición). */
+export type FechaRango = 'expedicion' | 'inicio';
+
+/** HU-042: rango de fechas de la exportación de pólizas (fechas ISO; vacío = sin extremo). */
+export type RangoFechas = { desde: string; hasta: string; fecha: FechaRango };
+
+export const SIN_RANGO: RangoFechas = { desde: '', hasta: '', fecha: 'expedicion' };
+
+export const FECHAS_RANGO: { valor: FechaRango; etiqueta: string }[] = [
+  { valor: 'expedicion', etiqueta: 'Fecha de expedición' },
+  { valor: 'inicio', etiqueta: 'Inicio de vigencia' },
+];
+
+export const MENSAJE_RANGO = 'La fecha inicial no puede ser posterior a la final';
+
+/** ¿Tiene al menos un extremo? */
+export function rangoActivo(rango: RangoFechas): boolean {
+  return rango.desde !== '' || rango.hasta !== '';
+}
+
+/** D3: el error del rango, o `null` si es válido. Las fechas ISO se comparan como texto. */
+export function errorRango(rango: RangoFechas): string | null {
+  return rango.desde !== '' && rango.hasta !== '' && rango.desde > rango.hasta ? MENSAJE_RANGO : null;
+}
+
+/**
+ * D7: el rango en palabras para el alcance del diálogo: "expedidas entre el 01/11/2026 y el
+ * 30/11/2026", "con inicio de vigencia desde el 01/11/2026"… Fechas en dd/mm/aaaa (D8).
+ * Vacío si no hay rango.
+ */
+export function textoRango(rango: RangoFechas): string {
+  if (!rangoActivo(rango)) return '';
+  const cual = rango.fecha === 'inicio' ? 'con inicio de vigencia' : 'expedidas';
+  const { desde, hasta } = rango;
+  if (desde !== '' && hasta !== '') {
+    if (desde === hasta) return `${cual} el ${fechaIso(desde)}`;
+    return `${cual} entre el ${fechaIso(desde)} y el ${fechaIso(hasta)}`;
+  }
+  if (desde !== '') return `${cual} desde el ${fechaIso(desde)}`;
+  return `${cual} hasta el ${fechaIso(hasta)}`;
+}
+
+/** D1: el rango viaja dentro de los filtros; sin extremos no se envía. */
+export function filtrosConRango(
+  filtros: PedidoExportacion['filtros'] = {},
+  rango: RangoFechas = SIN_RANGO,
+): PedidoExportacion['filtros'] {
+  if (!rangoActivo(rango)) return filtros;
+  return { ...filtros, desde: rango.desde, hasta: rango.hasta, fecha: rango.fecha };
+}
 
 /** Quita los filtros vacíos para que el backend no los reciba. */
 export function filtrosLimpios(

@@ -1,7 +1,9 @@
-"""Columnas de cada exportación (HU-025 design D4).
+"""Columnas de cada exportación (HU-025 design D4, HU-042 design D4 y D5).
 
-Son las del listado en pantalla, en el mismo orden. Las de comisión sólo se agregan con
-`comisiones.ver` (CA-4, HU-020 RN-2): se deciden aquí, en el backend, nunca en el frontend.
+Son las del listado en pantalla, en el mismo orden; las de pólizas agregan las cifras de HU-042
+(ramo principal, expedición, prima neta, gastos, IVA, prima con IVA y total), que no se muestran
+en el listado. Las de comisión sólo se agregan con `comisiones.ver` (CA-4, HU-020 RN-2): se
+deciden aquí, en el backend, nunca en el frontend.
 """
 
 from collections.abc import Callable
@@ -42,8 +44,16 @@ POLIZAS = (
     _col("cliente", "Cliente"),
     _col("documento", "Documento"),
     _col("aseguradora", "Aseguradora"),
+    _col("ramo_principal", "Ramo principal"),
     _col("ramo", "Ramo"),
-    _col("prima_total", "Prima anual (IVA incluido)", Tipo.DINERO),
+    _col("fecha_expedicion", "Fecha de expedición", Tipo.FECHA),
+    # HU-042: cifras de la liquidación guardada (HU-015 RN-3). Prima neta + IVA = prima con IVA;
+    # el IVA de los gastos queda dentro del total a pagar.
+    _col("prima_neta", "Prima neta (antes de IVA)", Tipo.DINERO),
+    _col("gastos_expedicion", "Gastos de expedición", Tipo.DINERO),
+    _col("iva_prima", "IVA", Tipo.DINERO),
+    _col("prima_total", "Prima con IVA", Tipo.DINERO),
+    _col("total_pagar", "Total a pagar", Tipo.DINERO),
     _col("fecha_inicio", "Inicio de vigencia", Tipo.FECHA),
     _col("fecha_fin", "Fin de vigencia", Tipo.FECHA),
     _col("estado_vigencia", "Estado"),

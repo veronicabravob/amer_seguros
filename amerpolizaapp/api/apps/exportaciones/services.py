@@ -4,7 +4,9 @@
 que el usuario puede consultar:
 
 - con `ids`: sólo esos (CA-2), en el orden del listado;
-- sin `ids`: los del filtro, todas las páginas (CA-1), con el mismo filtro del listado.
+- sin `ids`: los del filtro, todas las páginas (CA-1), con el mismo filtro del listado. En
+  pólizas el filtro puede traer además un rango de fechas (`desde`, `hasta`, `fecha`: HU-042 D1)
+  que el listado no conoce: se separa aquí y se aplica sobre la consulta.
 
 Punto de extensión RN-2 (design D6): por encima de `EXPORTAR_LIMITE_SINCRONO` registros hoy se
 rechaza la exportación; si el producto define cómo entregar los archivos grandes, aquí es donde se
@@ -12,8 +14,10 @@ encolaría la generación en lugar de rechazarla.
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 
 from apps.clientes import services as clientes
@@ -34,6 +38,14 @@ TITULOS = {"polizas": "Pólizas", "clientes": "Clientes"}
 NOMBRES = {"polizas": ("póliza", "pólizas"), "clientes": ("cliente", "clientes")}
 
 MENSAJE_VACIA = "No hay registros para exportar"
+MENSAJE_RANGO = "La fecha inicial no puede ser posterior a la final"
+
+# HU-042 D1/D2: a qué fecha de la póliza aplica el rango; por omisión, la de expedición.
+CAMPOS_FECHA = {"expedicion": "fecha_expedicion", "inicio": "fecha_inicio"}
+FECHA_POR_OMISION = "expedicion"
+# D6: cómo se nombra la fecha en el archivo.
+NOMBRES_FECHA = {"expedicion": "expedidas", "inicio": "inicio"}
+CLAVES_RANGO = ("desde", "hasta", "fecha")
 
 
 def limite_sincrono() -> int:
@@ -48,20 +60,97 @@ class Archivo:
     registros: int
 
 
-def nombre_archivo(modulo: str, formato: str) -> str:
-    """CA-3: `<modulo>-<AAAA-MM-DD>.<formato>` con la fecha de hoy en Colombia."""
+def _a_fecha(campo: str, valor) -> date | None:
+    if valor is None or isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor))
+    except ValueError as error:
+        raise ValidationError({campo: "Fecha no válida"}) from error
+
+
+@dataclass(frozen=True)
+class Rango:
+    """HU-042: rango de fechas de la exportación de pólizas, ambos extremos incluidos."""
+
+    desde: date | None = None
+    hasta: date | None = None
+    fecha: str = FECHA_POR_OMISION
+
+    @classmethod
+    def de_filtros(cls, filtros: dict) -> "Rango":
+        fecha = filtros.get("fecha") or FECHA_POR_OMISION
+        if fecha not in CAMPOS_FECHA:
+            raise ValidationError({"fecha": "Fecha de rango desconocida"})
+        desde = _a_fecha("desde", filtros.get("desde"))
+        hasta = _a_fecha("hasta", filtros.get("hasta"))
+        if desde and hasta and desde > hasta:
+            raise ValidationError({"desde": MENSAJE_RANGO})  # D3: 422
+        return cls(desde, hasta, fecha)
+
+    @property
+    def activo(self) -> bool:
+        return self.desde is not None or self.hasta is not None
+
+    def aplicar(self, consulta: QuerySet) -> QuerySet:
+        campo = CAMPOS_FECHA[self.fecha]
+        if self.desde:
+            consulta = consulta.filter(**{f"{campo}__gte": self.desde})
+        if self.hasta:
+            consulta = consulta.filter(**{f"{campo}__lte": self.hasta})
+        return consulta
+
+    def como_filtros(self) -> dict:
+        """El rango como queda en la auditoría (fechas ISO); vacío si no hay rango."""
+        if not self.activo:
+            return {}
+        filtros = {"fecha": self.fecha}
+        if self.desde:
+            filtros["desde"] = self.desde.isoformat()
+        if self.hasta:
+            filtros["hasta"] = self.hasta.isoformat()
+        return filtros
+
+    def sufijo(self) -> str:
+        """D6: `expedidas-2026-11-01-a-2026-11-30`, `inicio-desde-…` o `expedidas-hasta-…`."""
+        nombre = NOMBRES_FECHA[self.fecha]
+        if self.desde and self.hasta:
+            return f"{nombre}-{self.desde.isoformat()}-a-{self.hasta.isoformat()}"
+        if self.desde:
+            return f"{nombre}-desde-{self.desde.isoformat()}"
+        return f"{nombre}-hasta-{self.hasta.isoformat()}"
+
+
+SIN_RANGO = Rango()
+
+
+def nombre_archivo(modulo: str, formato: str, rango: Rango = SIN_RANGO) -> str:
+    """CA-3: `<modulo>-<AAAA-MM-DD>.<formato>` con la fecha de hoy en Colombia.
+
+    HU-042 D6: con un rango de fechas, el rango reemplaza a la fecha de hoy.
+    """
+    if rango.activo:
+        return f"{modulo}-{rango.sufijo()}.{formato}"
     return f"{modulo}-{polizas.hoy().isoformat()}.{formato}"
+
+
+def separar_rango(modulo: str, ids, filtros: dict) -> tuple[Rango, dict]:
+    """Saca el rango de los filtros: sólo aplica a pólizas y sin selección (HU-042 D1)."""
+    resto = {k: v for k, v in filtros.items() if k not in CLAVES_RANGO}
+    if modulo != "polizas" or ids:
+        return SIN_RANGO, resto
+    return Rango.de_filtros(filtros), resto
 
 
 def _filtrar_por_ids(queryset: QuerySet, ids) -> QuerySet:
     return queryset.filter(pk__in=list(dict.fromkeys(ids)))
 
 
-def _consulta_polizas(usuario, ids, filtros: dict) -> QuerySet:
+def _consulta_polizas(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) -> QuerySet:
     if ids:
         base = _filtrar_por_ids(polizas.polizas_visibles(usuario), ids)
     else:
-        base = polizas.polizas_filtradas(usuario, polizas.Filtros(**filtros))
+        base = rango.aplicar(polizas.polizas_filtradas(usuario, polizas.Filtros(**filtros)))
     return base.order_by("-fecha_expedicion", "-id")
 
 
@@ -74,6 +163,7 @@ def _filas_polizas(usuario, consulta: QuerySet) -> list[dict]:
     ):
         # Las columnas exportadas no incluyen los documentos pendientes (HU-032): no se calculan.
         fila = polizas.fila(poliza, dia, pendientes=[])
+        fila.update(_cifras(poliza))
         if con_comision:
             fila["pct_comision"] = poliza.pct_comision
             fila["valor_comision"] = poliza.valor_comision
@@ -81,7 +171,20 @@ def _filas_polizas(usuario, consulta: QuerySet) -> list[dict]:
     return filas
 
 
-def _consulta_clientes(usuario, ids, filtros: dict) -> QuerySet:
+def _cifras(poliza) -> dict:
+    """HU-042 D4: ramo principal y cifras de la liquidación guardada (HU-015 RN-3)."""
+    return {
+        "ramo_principal": poliza.ramo.ramo_principal.nombre,
+        "fecha_expedicion": poliza.fecha_expedicion,
+        "prima_neta": poliza.prima_neta,
+        "gastos_expedicion": poliza.gastos_expedicion,
+        # IVA de la prima: prima neta + IVA = prima con IVA (el de los gastos va en el total).
+        "iva_prima": poliza.prima_total - poliza.prima_neta,
+        "total_pagar": poliza.total_pagar,
+    }
+
+
+def _consulta_clientes(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) -> QuerySet:
     if ids:
         base = _filtrar_por_ids(clientes.clientes_visibles(usuario), ids)
     else:
@@ -113,8 +216,9 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
     if formato not in FORMATOS:
         raise ValueError(f"Formato de exportación desconocido: {formato!r}")
     filtros = {k: v for k, v in (filtros or {}).items() if v not in (None, "")}
+    rango, filtros = separar_rango(modulo, ids, filtros)
 
-    consulta = CONSULTAS[modulo](usuario, ids, filtros)
+    consulta = CONSULTAS[modulo](usuario, ids, filtros, rango)
     total = consulta.count()
     if total == 0:
         raise ReglaDeNegocio("exportacion_vacia", MENSAJE_VACIA)
@@ -131,7 +235,9 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
         contenido = archivos.a_xlsx(TITULOS[modulo], cols, filas)
     else:
         contenido = archivos.a_csv(cols, filas)
-    archivo = Archivo(nombre_archivo(modulo, formato), contenido, FORMATOS[formato], len(filas))
+    archivo = Archivo(
+        nombre_archivo(modulo, formato, rango), contenido, FORMATOS[formato], len(filas)
+    )
 
     registrar_evento(
         usuario,
@@ -142,7 +248,7 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
         datos={
             "modulo": modulo,
             "formato": formato,
-            "filtros": {} if ids else filtros,
+            "filtros": {} if ids else {**filtros, **rango.como_filtros()},
             "ids": list(dict.fromkeys(ids)) if ids else None,
             "registros": archivo.registros,
             "columnas": [c.titulo for c in cols],

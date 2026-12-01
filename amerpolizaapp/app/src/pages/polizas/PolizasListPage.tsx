@@ -533,6 +533,7 @@ export default function PolizasListPage() {
             ramo: filtros.ramo,
             documentos: filtros.documentos,
           }}
+          conRango
           onCerrar={() => setExportando(null)}
         />
       )}

@@ -77,7 +77,8 @@ def test_hu025_ca3_nombre_con_modulo_y_fecha(hoy_fijo, modulo, formato, nombre):
 
 # --- archivos (RN-1) ------------------------------------------------------------------------
 
-COLS = [*POLIZAS[:1], POLIZAS[6], POLIZAS[7], *POLIZAS_COMISION]
+POR_CLAVE = {c.clave: c for c in POLIZAS}
+COLS = [POLIZAS[0], POR_CLAVE["prima_total"], POR_CLAVE["fecha_inicio"], *POLIZAS_COMISION]
 FILA = {
     "numero": '=HYPERLINK("x")',
     "prima_total": Decimal("1190000.50"),
@@ -95,7 +96,7 @@ def test_hu025_rn1_csv_utf8_con_bom_coma_y_crlf():
     filas = leer_csv(contenido)
     assert filas[0] == [
         "Nº de póliza",
-        "Prima anual (IVA incluido)",
+        "Prima con IVA",
         "Inicio de vigencia",
         *TITULOS_COMISION,
     ]
