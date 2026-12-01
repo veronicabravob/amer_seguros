@@ -3,15 +3,21 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   TIPOS_CLIENTE,
   claseDeEstado,
+  claveListadoClientes,
+  escribirListadoClientes,
+  leerListadoClientes,
+  type EstadoListadoClientes,
   clasesDeTipo,
   iniciales,
   listarBorradores,
   listarClientes,
   paginasVisibles,
-  type EstadoCliente,
   type TipoCliente,
 } from '../../api/clientes';
 import { useConsulta } from '../../api/useConsulta';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import { alternarChip, contarActivos, opcionesDeTextos, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -28,29 +34,19 @@ import {
   type AccionDeLote,
 } from '../../components/seleccion/useSeleccion';
 
-type StatusKey = 'all' | EstadoCliente;
-
-const ESTADOS: EstadoCliente[] = ['Cliente', 'Prospecto', 'Inactivo'];
-
 /**
  * Acciones por lote de la barra (HU-024 D6). "Segmentar" y el correo libre no tienen HU: se
  * retiraron del prototipo hasta que la tengan.
  */
 const ACCIONES_CLIENTES: (AccionDeLote & { permiso: Accion })[] = [];
 
-function estadoInicial(valor: string | null): StatusKey {
-  return ESTADOS.includes(valor as EstadoCliente) ? (valor as EstadoCliente) : 'all';
-}
-
 export default function ClientesListPage() {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  // HU-047: búsqueda, filtros y página viven en la URL con la convención común.
+  const [params, setParams] = useSearchParams();
+  const filtros = leerListadoClientes(params);
+  const { q: search, estado, tipo, ciudad, pagina } = filtros;
   const puede = usePuede();
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<StatusKey>(() => estadoInicial(params.get('estado')));
-  const [tipo, setTipo] = useState<TipoCliente | ''>('');
-  const [ciudad, setCiudad] = useState('');
-  const [pagina, setPagina] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [verBorradores, setVerBorradores] = useState(false);
   // Retomar un borrador es terminar un alta: basta `clientes.crear` (HU-020 CA-4).
@@ -61,17 +57,8 @@ export default function ClientesListPage() {
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) =>
-      listarClientes(
-        {
-          q: search,
-          estado: status === 'all' ? undefined : status,
-          tipo: tipo || undefined,
-          ciudad,
-          pagina,
-        },
-        signal,
-      ),
-    [search, status, tipo, ciudad, pagina],
+      listarClientes({ q: search, estado, tipo, ciudad, pagina }, signal),
+    [claveListadoClientes(filtros)],
   );
 
   const filas = datos?.resultados ?? [];
@@ -90,27 +77,24 @@ export default function ClientesListPage() {
   const totalAgencia = datos?.total_agencia ?? 0;
   const paginas = datos?.paginas ?? 1;
   const paginaActual = datos?.pagina ?? 1;
-  const hayFiltros = search.trim() !== '' || status !== 'all' || tipo !== '' || ciudad !== '';
+  const activos = contarActivos(tipo, ciudad) + (estado.length > 0 ? 1 : 0);
+  const hayFiltros = search.trim() !== '' || activos > 0;
+
+  function cambiar(cambio: Partial<EstadoListadoClientes>) {
+    setParams(escribirListadoClientes({ ...filtros, pagina: 1, ...cambio }), { replace: true });
+  }
 
   // Cada cambio de filtro vuelve a la primera página; con selección, avisa antes (RN-1).
-  function filtrar(cambio: () => void) {
-    aviso.proteger(() => {
-      cambio();
-      setPagina(1);
-    });
+  function filtrar(cambio: Partial<EstadoListadoClientes>) {
+    aviso.proteger(() => cambiar(cambio));
   }
 
   function irAPagina(n: number) {
-    aviso.proteger(() => setPagina(n));
+    aviso.proteger(() => cambiar({ pagina: n }));
   }
 
   function limpiarFiltros() {
-    filtrar(() => {
-      setSearch('');
-      setStatus('all');
-      setTipo('');
-      setCiudad('');
-    });
+    filtrar({ q: '', estado: [], tipo: todos(), ciudad: todos() });
   }
 
   const statusChips = [
@@ -176,45 +160,36 @@ export default function ClientesListPage() {
             aria-label="Buscar cliente por nombre, documento o correo"
             data-testid="cliente-buscador"
             value={search}
-            onChange={(e) => {
-              const valor = e.target.value;
-              filtrar(() => setSearch(valor));
-            }}
+            onChange={(e) => filtrar({ q: e.target.value })}
           />
         </div>
-        <Chips chips={statusChips} active={status} onChange={(k) => filtrar(() => setStatus(k as StatusKey))} />
+        <Chips
+          label="Estado del cliente"
+          todos="all"
+          chips={statusChips}
+          active={estado}
+          onChange={(k) => filtrar({ estado: alternarChip(estado, k, 'all') })}
+        />
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar por tipo de cliente"
-            data-testid="cliente-filtro-tipo"
-            value={tipo}
-            onChange={(e) => {
-              const valor = e.target.value as TipoCliente | '';
-              filtrar(() => setTipo(valor));
-            }}
-          >
-            <option value="">Todos los tipos</option>
-            {TIPOS_CLIENTE.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-          <select
-            className="sel"
-            aria-label="Filtrar por ciudad"
-            data-testid="cliente-filtro-ciudad"
-            value={ciudad}
-            onChange={(e) => {
-              const valor = e.target.value;
-              filtrar(() => setCiudad(valor));
-            }}
-          >
-            <option value="">Todas las ciudades</option>
-            {(datos?.ciudades ?? []).map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
+          <FiltroMultiple
+            etiqueta="Tipo de cliente"
+            todos="Todos los tipos"
+            plural="tipos"
+            opciones={opcionesDeTextos<TipoCliente>(TIPOS_CLIENTE)}
+            valor={tipo}
+            onChange={(t) => filtrar({ tipo: t })}
+            testId="cliente-filtro-tipo"
+          />
+          <FiltroMultiple
+            etiqueta="Ciudad"
+            todos="Todas las ciudades"
+            plural="ciudades"
+            opciones={opcionesDeTextos(datos?.ciudades ?? [])}
+            valor={ciudad}
+            onChange={(c) => filtrar({ ciudad: c })}
+            testId="cliente-filtro-ciudad"
+          />
           <button
             className="btn"
             type="button"
@@ -228,6 +203,7 @@ export default function ClientesListPage() {
             Exportar
           </button>
         </div>
+        <LimpiarFiltros activos={activos} onLimpiar={limpiarFiltros} />
       </div>
 
       <BarraAcciones
@@ -438,9 +414,9 @@ export default function ClientesListPage() {
           ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
           filtros={{
             q: search,
-            estado: status === 'all' ? undefined : status,
-            tipo: tipo || undefined,
-            ciudad: ciudad || undefined,
+            estado: estado.length === 1 ? estado[0] : undefined,
+            tipo: tipo.valores.length === 1 && !tipo.excluir ? tipo.valores[0] : undefined,
+            ciudad: ciudad.valores.length === 1 && !ciudad.excluir ? ciudad.valores[0] : undefined,
           }}
           onCerrar={() => setExportando(null)}
         />

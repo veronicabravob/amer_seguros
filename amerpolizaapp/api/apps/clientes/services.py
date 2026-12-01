@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from apps.core.busqueda import buscar, normalizar
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.filtros import aplicar, como_lista, total_de
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.polizas.models import Poliza
@@ -101,10 +102,14 @@ def _buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
 
 @dataclass
 class Filtros:
+    """HU-047: estado, tipo y ciudad admiten un valor o una lista; `_excluir` excluye."""
+
     q: str | None = None
-    estado: str | None = None
-    tipo: str | None = None
-    ciudad: str | None = None
+    estado: list[str] | str | None = None
+    tipo: list[str] | str | None = None
+    tipo_excluir: list[str] | str | None = None
+    ciudad: list[str] | str | None = None
+    ciudad_excluir: list[str] | str | None = None
     seleccionables: bool = False
 
 
@@ -123,12 +128,15 @@ class Pagina:
 def _filtrar_sin_estado(filtros: Filtros) -> QuerySet:
     clientes = clientes_seleccionables() if filtros.seleccionables else _base()
     clientes = _buscar_texto(clientes, filtros.q)
-    if filtros.tipo:
-        clientes = clientes.filter(tipo=filtros.tipo)
-    ciudad = normalizar(filtros.ciudad)
-    if ciudad:
-        clientes = clientes.filter(ciudad_normalizada=ciudad)
-    return clientes
+    clientes = aplicar(clientes, "tipo", filtros.tipo, filtros.tipo_excluir)
+    # La ciudad se compara normalizada (sin tildes ni mayúsculas), con su índice.
+    return aplicar(
+        clientes,
+        "ciudad_normalizada",
+        [c for c in como_lista(filtros.ciudad) if normalizar(c)],
+        [c for c in como_lista(filtros.ciudad_excluir) if normalizar(c)],
+        transformar=normalizar,
+    )
 
 
 def contar_por_estado(queryset: QuerySet) -> dict:
@@ -159,9 +167,7 @@ def ciudades_registradas() -> list[str]:
 
 def clientes_filtrados(filtros: Filtros) -> QuerySet:
     """Todos los clientes del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
-    clientes = _filtrar_sin_estado(filtros)
-    if filtros.estado:
-        clientes = clientes.filter(estado=filtros.estado)
+    clientes = aplicar(_filtrar_sin_estado(filtros), "estado", filtros.estado)
     return clientes.order_by("-creado_en", "-id")
 
 
@@ -170,8 +176,8 @@ def listar_clientes(filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) ->
     tam = max(1, min(tam, TAM_MAXIMO))
     sin_estado = _filtrar_sin_estado(filtros)
     conteos = contar_por_estado(sin_estado)
-    filtrados = sin_estado.filter(estado=filtros.estado) if filtros.estado else sin_estado
-    total = conteos[filtros.estado] if filtros.estado else conteos["todos"]
+    filtrados = aplicar(sin_estado, "estado", filtros.estado)
+    total = total_de(conteos, filtros.estado, filtrados, "todos")
     paginas = max(1, math.ceil(total / tam))
     pagina = max(1, min(pagina, paginas))
     inicio = (pagina - 1) * tam

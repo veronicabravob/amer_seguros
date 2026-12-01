@@ -166,3 +166,37 @@ def test_hu008_rn1_sin_consulta_por_fila(crear_cliente, django_assert_max_num_qu
 
 def test_estados_validos():
     assert Cliente.Estado.values == ["Prospecto", "Cliente", "Inactivo"]
+
+
+# --- HU-047: filtros múltiples ---------------------------------------------------------------
+
+
+def test_hu047_varios_estados_tipos_y_ciudades(crear_cliente):
+    crear_cliente(estado="Cliente", ciudad="Duitama", nombres="Uno")
+    crear_cliente(estado="Prospecto", ciudad="Tunja", nombres="Dos")
+    crear_cliente(estado="Inactivo", ciudad="Bogotá", nombres="Tres")
+    crear_cliente(tipo="Empresa", estado="Cliente", ciudad="Bogotá", documento="901.333.555-3")
+
+    pagina = listar_clientes(Filtros(estado=["Cliente", "Prospecto"], tipo=["Persona"]))
+    assert sorted(nombres(pagina)) == ["Dos Prueba", "Uno Prueba"]
+    assert pagina.total == 2
+    assert listar_clientes(Filtros(ciudad=["duitama", "BOGOTA"])).total == 3
+    assert listar_clientes(Filtros(ciudad_excluir=["Bogotá"])).total == 2
+    assert listar_clientes(Filtros(tipo_excluir=["Persona"])).total == 1
+    exportables = services.clientes_filtrados(Filtros(estado=["Inactivo", "Prospecto"]))
+    assert sorted(c.nombre for c in exportables) == ["Dos Prueba", "Tres Prueba"]
+
+
+def test_hu047_varios_valores_no_agregan_consultas(crear_cliente):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    crear_cliente(estado="Cliente", ciudad="Duitama")
+
+    def consultas(**filtros) -> int:
+        with CaptureQueriesContext(connection) as contexto:
+            listar_clientes(Filtros(**filtros))
+        return len(contexto.captured_queries)
+
+    uno = consultas(tipo="Persona", ciudad="Duitama")
+    assert consultas(tipo=["Persona", "Empresa"], ciudad_excluir=["Tunja", "Cali"]) == uno

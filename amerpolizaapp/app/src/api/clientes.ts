@@ -2,6 +2,17 @@
 
 import { fechaCorta } from '../data/fechas';
 import { pedir } from './client';
+import {
+  claveDe,
+  enConsulta,
+  escribirSeleccion,
+  id,
+  leerSeleccion,
+  texto,
+  todos,
+  unoDe,
+  type Seleccion,
+} from '../components/filtros/seleccion';
 
 export type TipoCliente = 'Persona' | 'Empresa' | 'Consorcio';
 export type EstadoCliente = 'Prospecto' | 'Cliente' | 'Inactivo';
@@ -42,9 +53,10 @@ export type PaginaClientes = {
 
 export type FiltrosClientes = {
   q?: string;
-  estado?: EstadoCliente;
-  tipo?: TipoCliente;
-  ciudad?: string;
+  /** HU-047: uno o varios estados (vacío o sin definir: todos). */
+  estado?: EstadoCliente | EstadoCliente[];
+  tipo?: Seleccion<TipoCliente>;
+  ciudad?: Seleccion<string>;
   pagina?: number;
 };
 
@@ -57,12 +69,50 @@ export function listarClientes(
     query: {
       q: q === '' ? undefined : q,
       estado: filtros.estado,
-      tipo: filtros.tipo,
-      ciudad: filtros.ciudad || undefined,
+      ...enConsulta('tipo', filtros.tipo ?? todos()),
+      ...enConsulta('ciudad', filtros.ciudad ?? todos()),
       pagina: filtros.pagina,
     },
     signal,
   });
+}
+
+// --- filtros en la URL (HU-047) ---------------------------------------------------------------
+
+export const ESTADOS_CLIENTE: EstadoCliente[] = ['Cliente', 'Prospecto', 'Inactivo'];
+
+export type EstadoListadoClientes = {
+  q: string;
+  /** Vacío: «Todos». */
+  estado: EstadoCliente[];
+  tipo: Seleccion<TipoCliente>;
+  ciudad: Seleccion<string>;
+  pagina: number;
+};
+
+/** Lee `?q=&estado=&tipo=&tipo_excluir=&ciudad=&ciudad_excluir=&pagina=`. */
+export function leerListadoClientes(params: URLSearchParams): EstadoListadoClientes {
+  return {
+    q: params.get('q') ?? '',
+    estado: leerSeleccion(params, 'estado', unoDe(ESTADOS_CLIENTE)).valores,
+    tipo: leerSeleccion(params, 'tipo', unoDe(TIPOS_CLIENTE)),
+    ciudad: leerSeleccion(params, 'ciudad', texto),
+    pagina: id(params.get('pagina') ?? '') ?? 1,
+  };
+}
+
+export function escribirListadoClientes(e: EstadoListadoClientes): URLSearchParams {
+  const params = new URLSearchParams();
+  if (e.q !== '') params.set('q', e.q);
+  for (const estado of e.estado) params.append('estado', estado);
+  escribirSeleccion(params, 'tipo', e.tipo);
+  escribirSeleccion(params, 'ciudad', e.ciudad);
+  if (e.pagina > 1) params.set('pagina', String(e.pagina));
+  return params;
+}
+
+export function claveListadoClientes(e: EstadoListadoClientes): string {
+  return [e.q, e.estado.join('|'), claveDe(e.tipo), claveDe(e.ciudad), e.pagina].join(';');
 }
 
 // --- presentación ----------------------------------------------------------------------------

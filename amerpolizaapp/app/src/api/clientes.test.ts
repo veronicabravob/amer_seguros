@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   claseDeEstado,
+  escribirListadoClientes,
+  leerListadoClientes,
   clasesDeTipo,
   iniciales,
   listarClientes,
@@ -25,11 +27,43 @@ const llamada = (n = 0) => vi.mocked(fetch).mock.calls[n];
 
 describe('listarClientes', () => {
   it('envía los filtros como parámetros y omite los vacíos', async () => {
-    await listarClientes({ q: '  andina ', estado: 'Cliente', tipo: 'Empresa', ciudad: 'Duitama', pagina: 2 });
-    await listarClientes({ q: '   ', ciudad: '' });
+    await listarClientes({
+      q: '  andina ',
+      estado: 'Cliente',
+      tipo: { valores: ['Empresa'], excluir: false },
+      ciudad: { valores: ['Duitama'], excluir: false },
+      pagina: 2,
+    });
+    await listarClientes({ q: '   ', ciudad: { valores: [], excluir: false } });
 
     expect(llamada(0)[0]).toBe('/api/clientes?q=andina&estado=Cliente&tipo=Empresa&ciudad=Duitama&pagina=2');
     expect(llamada(1)[0]).toBe('/api/clientes');
+  });
+
+  it('HU-047 · varios valores con la clave repetida y la exclusión con _excluir', async () => {
+    await listarClientes({
+      estado: ['Cliente', 'Prospecto'],
+      tipo: { valores: ['Consorcio'], excluir: true },
+      ciudad: { valores: ['Bogotá, D.C.', 'Tunja'], excluir: false },
+    });
+    expect(decodeURIComponent(llamada(0)[0] as string).replace(/\+/g, ' ')).toBe(
+      '/api/clientes?estado=Cliente&estado=Prospecto&tipo_excluir=Consorcio&ciudad=Bogotá, D.C.&ciudad=Tunja',
+    );
+  });
+});
+
+describe('HU-047 · filtros de clientes en la URL', () => {
+  it('lee y escribe con la convención común', () => {
+    const params = new URLSearchParams('q=ana&estado=Cliente&estado=raro&tipo_excluir=Consorcio&ciudad=Tunja&pagina=3');
+    const e = leerListadoClientes(params);
+    expect(e).toEqual({
+      q: 'ana',
+      estado: ['Cliente'],
+      tipo: { valores: ['Consorcio'], excluir: true },
+      ciudad: { valores: ['Tunja'], excluir: false },
+      pagina: 3,
+    });
+    expect(escribirListadoClientes(e).toString()).toBe('q=ana&estado=Cliente&tipo_excluir=Consorcio&ciudad=Tunja&pagina=3');
   });
 });
 

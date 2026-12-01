@@ -17,6 +17,7 @@ from ninja import File, Form, Query, Router, Schema, Status
 from ninja.files import UploadedFile
 
 from apps.core import adjuntos, lotes
+from apps.core.filtros import Textos, Valores
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
@@ -47,10 +48,15 @@ ERRORES_ESCRITURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut,
 
 
 class FiltrosIn(Schema):
+    """HU-047: `?estado=Cliente&estado=Prospecto`, `?tipo_excluir=Consorcio`,
+    `?ciudad=Tunja&ciudad=…` (la ciudad no se parte por comas). Ver `apps.core.filtros`."""
+
     q: str | None = None
-    estado: EstadoCliente | None = None
-    tipo: TipoCliente | None = None
-    ciudad: str | None = None
+    estado: Valores(EstadoCliente) = []
+    tipo: Valores(TipoCliente) = []
+    tipo_excluir: Valores(TipoCliente) = []
+    ciudad: Textos = []
+    ciudad_excluir: Textos = []
     seleccionables: bool = False
     pagina: int = 1
     tam: int = services.TAM_PAGINA

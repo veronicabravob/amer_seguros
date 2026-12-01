@@ -62,3 +62,17 @@ def test_valor_desconocido_responde_422(cliente_admin, query):
 
     assert r.status_code == 422
     assert r.json()["codigo"] == "entrada_invalida"
+
+
+def test_hu047_convencion_comun_de_filtros(cliente_admin, crear_cliente):
+    crear_cliente(estado="Cliente", ciudad="Bogotá, D.C.")
+    crear_cliente(estado="Prospecto", ciudad="Tunja")
+    crear_cliente(estado="Inactivo", ciudad="Tunja")
+
+    r = cliente_admin.get(f"{URL}?estado=Cliente&estado=Prospecto")
+    assert r.status_code == 200 and r.json()["total"] == 2
+    assert cliente_admin.get(f"{URL}?estado=Cliente,Inactivo").json()["total"] == 2
+    # La ciudad con coma no se parte.
+    assert cliente_admin.get(f"{URL}?ciudad=Bogot%C3%A1,%20D.C.").json()["total"] == 1
+    assert cliente_admin.get(f"{URL}?ciudad_excluir=tunja").json()["total"] == 1
+    assert cliente_admin.get(f"{URL}?tipo_excluir=Raro").status_code == 422

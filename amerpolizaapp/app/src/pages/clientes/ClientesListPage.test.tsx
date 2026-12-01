@@ -8,6 +8,7 @@ import * as api from '../../api/clientes';
 import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import ClientesListPage from './ClientesListPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/clientes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/clientes')>()),
@@ -96,7 +97,7 @@ describe('ClientesListPage', () => {
     expect(screen.getByTestId('chip-prospecto')).toHaveTextContent('2');
     expect(screen.getByTestId('chip-inactivo')).toHaveTextContent('1');
     expect(screen.getAllByTestId('cliente-polizas')[0]).toHaveTextContent('3');
-    expect(ultimaLlamada()).toMatchObject({ pagina: 1, estado: undefined });
+    expect(ultimaLlamada()).toMatchObject({ pagina: 1, estado: [] });
   });
 
   it('CA-7 · etiqueta de tipo, avatar con iniciales y fila inactiva atenuada', async () => {
@@ -121,7 +122,7 @@ describe('ClientesListPage', () => {
     await userEvent.click(screen.getByTestId('chip-prospecto'));
 
     await waitFor(() =>
-      expect(ultimaLlamada()).toMatchObject({ estado: 'Prospecto', pagina: 1 }),
+      expect(ultimaLlamada()).toMatchObject({ estado: ['Prospecto'], pagina: 1 }),
     );
   });
 
@@ -129,7 +130,7 @@ describe('ClientesListPage', () => {
     montar('Asesor comercial', '/clientes?estado=Prospecto');
     await screen.findAllByTestId('cliente-fila');
 
-    expect(ultimaLlamada()).toMatchObject({ estado: 'Prospecto' });
+    expect(ultimaLlamada()).toMatchObject({ estado: ['Prospecto'] });
     expect(screen.getByTestId('chip-prospecto')).toHaveClass('on');
   });
 
@@ -138,16 +139,17 @@ describe('ClientesListPage', () => {
     await screen.findAllByTestId('cliente-fila');
 
     await userEvent.type(screen.getByTestId('cliente-buscador'), 'gil');
-    await userEvent.selectOptions(screen.getByTestId('cliente-filtro-tipo'), 'Persona');
-    await userEvent.selectOptions(screen.getByTestId('cliente-filtro-ciudad'), 'Duitama');
+    const u = userEvent.setup();
+    await elegirEnFiltro(u, 'cliente-filtro-tipo', ['Persona']);
+    await elegirEnFiltro(u, 'cliente-filtro-ciudad', ['Duitama']);
     await userEvent.click(screen.getByTestId('chip-cliente'));
 
     await waitFor(() =>
       expect(ultimaLlamada()).toEqual({
         q: 'gil',
-        estado: 'Cliente',
-        tipo: 'Persona',
-        ciudad: 'Duitama',
+        estado: ['Cliente'],
+        tipo: { valores: ['Persona'], excluir: false },
+        ciudad: { valores: ['Duitama'], excluir: false },
         pagina: 1,
       }),
     );
@@ -169,9 +171,9 @@ describe('ClientesListPage', () => {
     await waitFor(() =>
       expect(ultimaLlamada()).toEqual({
         q: '',
-        estado: undefined,
-        tipo: undefined,
-        ciudad: '',
+        estado: [],
+        tipo: { valores: [], excluir: false },
+        ciudad: { valores: [], excluir: false },
         pagina: 1,
       }),
     );
@@ -326,9 +328,9 @@ describe('HU-024 · selección en clientes', () => {
     expect(screen.getByTestId('cliente-buscador')).toHaveValue('');
     expect(casillas[0]).toBeChecked();
 
-    await u.selectOptions(screen.getByTestId('cliente-filtro-tipo'), 'Empresa');
+    await elegirEnFiltro(u, 'cliente-filtro-tipo', ['Empresa']);
     await u.click(screen.getByTestId('btn-seguir-sin-seleccion'));
-    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ tipo: 'Empresa', pagina: 1 }));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ tipo: { valores: ['Empresa'] }, pagina: 1 }));
     expect(screen.queryByTestId('bulkbar')).toBeNull();
   });
 
@@ -366,5 +368,29 @@ describe('HU-025 · exportar desde el listado de clientes', () => {
     await u.click(casillas[1]);
     await u.click(screen.getByTestId('bulk-accion-exportar'));
     expect(screen.getByTestId('exportar-alcance')).toHaveTextContent('Se exportarán los 2 clientes seleccionados');
+  });
+});
+
+describe('HU-047 · filtros múltiples de clientes', () => {
+  it('varios estados, tipos excluidos y ciudades, en la URL y con «Limpiar filtros»', async () => {
+    const u = userEvent.setup();
+    montar('Asesor comercial', '/clientes?estado=Cliente&estado=Prospecto&ciudad=Duitama');
+    await screen.findAllByTestId('cliente-fila');
+    expect(ultimaLlamada()).toMatchObject({
+      estado: ['Cliente', 'Prospecto'],
+      ciudad: { valores: ['Duitama'], excluir: false },
+    });
+    expect(screen.getByTestId('chip-cliente')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('chip-prospecto')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('cliente-filtro-ciudad')).toHaveTextContent('Duitama');
+
+    await elegirEnFiltro(u, 'cliente-filtro-tipo', ['Consorcio'], { excluir: true });
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ tipo: { valores: ['Consorcio'], excluir: true } }));
+    expect(screen.getByTestId('cliente-filtro-tipo')).toHaveTextContent('Todos menos Consorcio');
+    expect(screen.getByTestId('filtros-activos')).toHaveTextContent('3 filtros activos');
+
+    await u.click(screen.getByTestId('filtros-limpiar'));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: [], tipo: { valores: [] }, ciudad: { valores: [] } }));
+    expect(screen.queryByTestId('filtros-limpiar')).not.toBeInTheDocument();
   });
 });
