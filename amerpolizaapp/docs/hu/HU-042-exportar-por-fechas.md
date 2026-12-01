@@ -97,13 +97,17 @@ Nº de póliza · Riesgo · Cliente · Documento · Aseguradora · **Ramo princi
 
 ## Preguntas abiertas para AMER
 
-1. ¿«IVA» debe ser sólo el de la prima (hoy) o el total, incluido el de los gastos de expedición?
-   Con el de la prima, prima neta + IVA = prima con IVA; el total ya está en «Total a pagar».
-2. ¿Las cifras del mes se toman por fecha de expedición (por omisión) o por inicio de vigencia?
-   Ambas están disponibles; si casi siempre usan la otra, se cambia el valor por omisión.
-3. ¿Quieren el rango de fechas también en la exportación de clientes o como filtro del listado en
+Respondidas por AMER el 30-nov:
+- **IVA:** lo que necesitan es prima neta y prima con IVA; la columna «IVA» sola puede quedarse
+  (no estorba). Se deja como está.
+- **Fecha del rango:** les sirven las dos y a veces necesitan ambas; se deja el selector
+  «Exportar por» (fecha de expedición o fecha de inicio de vigencia) al momento de exportar.
+
+Siguen abiertas:
+
+1. ¿Quieren el rango de fechas también en la exportación de clientes o como filtro del listado en
    pantalla? Hoy sólo está en la exportación de pólizas.
-4. ¿Les sirve el renombre «Prima con IVA» o tienen plantillas atadas a «Prima anual (IVA incluido)»?
+2. ¿Les sirve el renombre «Prima con IVA» o tienen plantillas atadas a «Prima anual (IVA incluido)»?
 
 ## Hecho cuando
 
