@@ -21,6 +21,7 @@ import {
   type VendedorFormulario,
 } from '../../api/vendedores';
 import Switch from '../../components/ui/Switch';
+import { LIMITES } from '../../data/limites';
 
 type CampoTexto =
   | 'nombre'
@@ -148,6 +149,7 @@ export default function VendedorFormPage() {
         placeholder={placeholder}
         value={f[campo]}
         onChange={(e) => cambiar(campo, e.target.value)}
+        maxLength={(LIMITES.vendedor as Record<string, number>)[campo]}
         aria-invalid={errores[campo] ? true : undefined}
         autoComplete="off"
         data-testid={`campo-${campo}`}

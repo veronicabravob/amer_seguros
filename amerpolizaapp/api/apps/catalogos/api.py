@@ -7,6 +7,7 @@ Cada operación declara su acción de la matriz de HU-020 (`requiere_permiso`): 
 
 from ninja import Router, Status
 
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -33,7 +34,7 @@ ERRORES_ESCRITURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut,
     summary="Listar aseguradoras (búsqueda por nombre o NIT)",
 )
 @requiere_permiso("aseguradoras.ver")
-def listar_aseguradoras(request, q: str | None = None, activa: bool | None = None):
+def listar_aseguradoras(request, q: Busqueda = None, activa: bool | None = None):
     """`q` busca en nombre y NIT (con o sin puntos); `activa=true` es lo que usan los selectores."""
     return services.listar_aseguradoras(request.auth, q=q, activa=activa)
 
@@ -87,7 +88,7 @@ def cambiar_estado_aseguradora(request, aseguradora_id: int, data: EstadoAsegura
     summary="Listar ramos (búsqueda por ramo o aseguradora)",
 )
 @requiere_permiso("ramos.ver")
-def listar_ramos(request, q: str | None = None, activo: bool | None = None):
+def listar_ramos(request, q: Busqueda = None, activo: bool | None = None):
     return services.listar_ramos(request.auth, q=q, activo=activo)
 
 

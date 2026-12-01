@@ -46,6 +46,7 @@ import Switch from '../../components/ui/Switch';
 import { pesos } from '../../data/helpers';
 import ClienteRapidoDialogo from './ClienteRapidoDialogo';
 import DocumentosObligatorios, { type ErroresDocumentos } from './DocumentosObligatorios';
+import { DIGITOS_CONTEO, LIMITE_BUSQUEDA, LIMITES } from '../../data/limites';
 
 type Campo = keyof FormularioPoliza;
 
@@ -605,6 +606,7 @@ export default function PolizaCreatePage() {
                         onChange={(e) => cambiar('numero', e.target.value)}
                         aria-invalid={numeroBloquea || undefined}
                         aria-describedby={numeroExistente !== null ? 'numero-existente' : undefined}
+                        maxLength={LIMITES.poliza.numero}
                         data-testid="campo-numero"
                       />
                       {/* HU-044 D2: el número ya existe (en cualquier aseguradora): ir a esa póliza. */}
@@ -707,6 +709,7 @@ export default function PolizaCreatePage() {
                             inputMode="numeric"
                             value={form.numero_asegurados}
                             onChange={(e) => cambiar('numero_asegurados', soloDigitos(e.target.value))}
+                            maxLength={DIGITOS_CONTEO}
                             data-testid="campo-numero_asegurados"
                           />
                         </Campo>
@@ -737,6 +740,7 @@ export default function PolizaCreatePage() {
                             inputMode="numeric"
                             value={form.polizas_a_agrupar}
                             onChange={(e) => cambiar('polizas_a_agrupar', soloDigitos(e.target.value))}
+                            maxLength={DIGITOS_CONTEO}
                             data-testid="campo-polizas_a_agrupar"
                           />
                         </Campo>
@@ -814,6 +818,7 @@ export default function PolizaCreatePage() {
                         }
                         value={form.riesgo}
                         onChange={(e) => cambiar('riesgo', e.target.value)}
+                        maxLength={LIMITES.poliza.riesgo}
                         data-testid="campo-riesgo"
                       />
                       {errores.riesgo && <span className="hint err" role="alert" data-testid="error-riesgo">{errores.riesgo}</span>}
@@ -1133,6 +1138,7 @@ function BuscadorCliente({
         id="cliente"
         className={`inp${error ? ' err' : ''}`}
         placeholder="Buscar cliente…"
+        maxLength={LIMITE_BUSQUEDA}
         value={valor}
         autoComplete="off"
         onChange={(e) => {

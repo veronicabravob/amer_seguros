@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { listarUsuarios, PERFILES, type Perfil } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
 import StatusBadge from '../../components/ui/StatusBadge';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 type Estado = { vendedorCreado?: { id: number | null; nombre: string | null } } | null;
 
@@ -77,6 +78,7 @@ export default function UsuariosListPage() {
           <input
             placeholder="Buscar usuario…"
             aria-label="Buscar usuario por nombre, correo o usuario"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="usuario-buscador"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

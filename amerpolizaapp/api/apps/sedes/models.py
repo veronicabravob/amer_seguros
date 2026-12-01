@@ -4,6 +4,7 @@ from django.db import models
 from django.db.models import Q
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import ajustar_normalizados
 from apps.core.models import ModeloAuditable
 
 
@@ -50,6 +51,7 @@ class Sede(ModeloAuditable):
         self.direccion = (self.direccion or "").strip()
         self.nombre_normalizado = normalizar(self.nombre)
         self.ciudad_normalizada = normalizar(self.ciudad)
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         # Se normaliza antes de validar para que "  " cuente como vacío.

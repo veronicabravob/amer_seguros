@@ -8,11 +8,11 @@ from ninja import Field, Schema
 class SedeIn(Schema):
     """Datos que captura el Administrador. El conteo de usuarios no se recibe (RN-3)."""
 
-    nombre: str = Field(..., examples=["Duitama"])
-    correo: str = Field(..., examples=["duitama@amerseguros.com"])
-    telefono: str = Field(..., examples=["+57 (608) 700 1001"])
-    direccion: str = Field(..., examples=["Cra 15 # 10-20"])
-    ciudad: str = Field(..., examples=["Duitama"])
+    nombre: str = Field(..., max_length=80, examples=["Duitama"])
+    correo: str = Field(..., max_length=254, examples=["duitama@amerseguros.com"])
+    telefono: str = Field(..., max_length=30, examples=["+57 (608) 700 1001"])
+    direccion: str = Field(..., max_length=160, examples=["Cra 15 # 10-20"])
+    ciudad: str = Field(..., max_length=80, examples=["Duitama"])
     es_principal: bool = False
 
 

@@ -26,7 +26,12 @@ from apps.clientes.duplicados import (
     solo_digitos,
     un_error_de_digitacion,
 )
-from apps.clientes.models import Cliente, documento_para_buscar
+from apps.clientes.models import (
+    LIMITE_OBSERVACIONES,
+    Cliente,
+    documento_para_buscar,
+    recortar_observaciones,
+)
 from apps.core.busqueda import normalizar
 
 from . import valores as v
@@ -373,7 +378,15 @@ def construir(datos: dict, *, extra_obs: bool = True) -> Mapeo:
     if lineas and extra_obs:
         bloque = f"{ENCABEZADO_OBSERVACIONES} — " + " · ".join(lineas)
         observaciones = f"{observaciones}\n{bloque}" if observaciones else bloque
-    valores["observaciones"] = observaciones
+    if len(observaciones) > LIMITE_OBSERVACIONES:
+        avisos.append(
+            Aviso(
+                col("observaciones"),
+                val("observaciones"),
+                f"Observaciones de más de {LIMITE_OBSERVACIONES} caracteres: se recortan",
+            )
+        )
+    valores["observaciones"] = recortar_observaciones(observaciones)
 
     estado_texto = normalizar(v.texto(val("estado")))
     estado = ESTADOS.get(estado_texto)

@@ -6,6 +6,7 @@ HU-020). Los errores los traduce `config.api`.
 
 from ninja import Router, Status
 
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -26,7 +27,7 @@ ERRORES = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut, 422: Erro
 @requiere_permiso("usuarios.ver")
 def listar(
     request,
-    q: str | None = None,
+    q: Busqueda = None,
     rol: Usuario.Rol | None = None,
     estado: Usuario.Estado | None = None,
 ):

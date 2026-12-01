@@ -7,6 +7,7 @@ from typing import Literal
 from ninja import Schema
 from pydantic import Field
 
+from apps.core.limites import MAXIMO_COMISIONES_POR_RAMO, DigitosPorcentaje, Dinero
 from apps.parametros.schemas import CatalogoIn, CatalogoOut
 from apps.usuarios.permisos import puede
 
@@ -15,6 +16,7 @@ class AseguradoraIn(Schema):
     """Campos editables. `activa` no está: se cambia sólo con `PATCH …/estado` (CA-6)."""
 
     nombre: str = Field(max_length=150)
+    # Se acepta con espacios y puntos; se guarda normalizado como NNN.NNN.NNN-D (13).
     nit: str = Field(max_length=30)
     email: str = Field("", max_length=254)
     telefono: str = Field("", max_length=40)
@@ -22,10 +24,10 @@ class AseguradoraIn(Schema):
     codigo_intermediario: str = Field("", max_length=40)
     cuenta_bancaria: str = Field("", max_length=60)
     link_pago: str = Field("", max_length=255)
-    pct_iva: Decimal = Decimal("19.00")
-    pct_retencion: Decimal = Decimal("0.00")
-    pct_retencion_iva: Decimal = Decimal("0.00")
-    pct_retencion_ica: Decimal = Decimal("0.00")
+    pct_iva: DigitosPorcentaje = Decimal("19.00")
+    pct_retencion: DigitosPorcentaje = Decimal("0.00")
+    pct_retencion_iva: DigitosPorcentaje = Decimal("0.00")
+    pct_retencion_ica: DigitosPorcentaje = Decimal("0.00")
     # HU-035 D4/D9: opcional; si no viene, no cambia.
     gira_neto: bool | None = None
 
@@ -88,8 +90,8 @@ class RamoPrincipalOut(CatalogoOut):
 
 class ComisionIn(Schema):
     aseguradora_id: int
-    pct: Decimal
-    gastos_defecto: Decimal = Decimal("0.00")
+    pct: DigitosPorcentaje
+    gastos_defecto: Dinero = Decimal("0.00")
 
 
 class RamoIn(Schema):
@@ -105,7 +107,9 @@ class RamoIn(Schema):
     calcular_iva_gastos: bool = False
     aplica_iva: bool = True
     mostrar_mapa_oportunidad: bool = True
-    comisiones: list[ComisionIn] = []
+    comisiones: list[ComisionIn] = Field(
+        default_factory=list, max_length=MAXIMO_COMISIONES_POR_RAMO
+    )
 
 
 def _ve_comisiones(context) -> bool:

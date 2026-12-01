@@ -24,6 +24,7 @@ import { useConsulta } from '../../api/useConsulta';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
 import { fechaCorta } from '../../data/fechas';
+import { LIMITE_BUSQUEDA, LIMITES } from '../../data/limites';
 
 export type ColumnaExtra<T> = {
   encabezado: string;
@@ -223,6 +224,7 @@ export default function CatalogoSimple<T extends ElementoCatalogo, E extends Ent
           <input
             placeholder={buscarPlaceholder}
             aria-label={buscarPlaceholder.replace('…', '')}
+            maxLength={LIMITE_BUSQUEDA}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid={`${p}-buscador`}
@@ -326,6 +328,7 @@ export default function CatalogoSimple<T extends ElementoCatalogo, E extends Ent
               placeholder={nombrePlaceholder}
               value={entrada.nombre}
               onChange={(ev) => cambiar({ nombre: ev.target.value } as Partial<E>)}
+              maxLength={LIMITES.catalogo.nombre}
               aria-invalid={errorNombre !== undefined}
               aria-describedby={errorNombre !== undefined ? `${p}-nombre-error` : undefined}
               autoFocus

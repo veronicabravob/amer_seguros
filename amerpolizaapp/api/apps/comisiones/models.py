@@ -12,6 +12,7 @@ from django.db import models
 from apps.catalogos.models import campo_porcentaje
 from apps.clientes.models import documento_para_buscar
 from apps.core.busqueda import normalizar
+from apps.core.limites import ajustar_normalizados
 from apps.core.models import ModeloAuditable
 
 MENSAJE_DOCUMENTO_DUPLICADO = "Ya existe un vendedor con este documento"
@@ -96,6 +97,7 @@ class Vendedor(ModeloAuditable):
         self.celular = (self.celular or "").strip()
         self.correo = (self.correo or "").strip().lower()
         self.cuenta_bancaria = (self.cuenta_bancaria or "").strip()
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         self._normalizar_campos()

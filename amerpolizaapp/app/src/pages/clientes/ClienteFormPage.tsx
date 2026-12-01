@@ -30,6 +30,7 @@ import { hoyIso } from '../../api/expediente';
 import { useConsulta } from '../../api/useConsulta';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
+import { ANIO_MINIMO, LIMITES } from '../../data/limites';
 
 type Campo = keyof ClienteEntrada;
 
@@ -268,7 +269,9 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
           if (CAMPOS_DUPLICADOS.has(campo)) void revisarDuplicados();
         }}
         disabled={opciones.deshabilitado}
-        max={opciones.max}
+        maxLength={(LIMITES.cliente as Record<string, number>)[campo]}
+        min={opciones.tipoInput === 'date' ? `${ANIO_MINIMO}-01-01` : undefined}
+        max={opciones.max ?? (opciones.tipoInput === 'date' ? hoyIso() : undefined)}
         aria-invalid={errores[campo] ? true : undefined}
         data-testid={`campo-${campo}`}
       />
@@ -441,6 +444,7 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
               placeholder="Notas internas sobre el cliente"
               value={valores.observaciones}
               onChange={(e) => cambiar('observaciones', e.target.value)}
+              maxLength={LIMITES.cliente.observaciones}
               data-testid="campo-observaciones"
             />
           </div>

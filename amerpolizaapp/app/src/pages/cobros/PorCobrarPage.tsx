@@ -26,6 +26,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
 import { pesos } from '../../data/helpers';
 import CobrosTabs from './CobrosTabs';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 const CHIPS: { key: ChipPorCobrar; label: string }[] = [
   { key: 'todas', label: 'Todas' },
@@ -107,6 +108,7 @@ export default function PorCobrarPage() {
           <input
             placeholder="Buscar póliza, cliente, documento…"
             aria-label="Buscar por póliza, cliente o documento"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="por-cobrar-buscador"
             value={texto}
             onChange={(e) => setTexto(e.target.value)}

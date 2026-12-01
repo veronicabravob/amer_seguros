@@ -17,6 +17,8 @@ from decimal import Decimal
 from django.db.models import Max
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import recortar
+from apps.core.services import guardar
 from apps.parametros.models import MotivoPoliza
 from apps.polizas.models import Anexo, numero_para_buscar
 
@@ -56,6 +58,7 @@ C_MOTIVO = ("motivo anexo", "motivo creacion anexo")
 C_OBSERVACIONES = ("observaciones",)
 USADAS = USADAS_POLIZA | {c for g in (C_NUMERO_ANEXO, C_MOTIVO, C_OBSERVACIONES) for c in g}
 MOTIVO_SIN_DATO = "Sin motivo (sistema anterior)"
+LARGO_MOTIVO = MotivoPoliza._meta.get_field("nombre").max_length
 LIMITE_DESCRIPCION = 500
 
 
@@ -85,12 +88,17 @@ def descripcion(
 
 
 def _motivo(ctx: Contexto, nombre: str) -> MotivoPoliza:
-    clave = normalizar(nombre)
+    # HU-048: el nombre sale de una celda cruda; se recorta al ancho del catálogo (120) y se
+    # valida como en el alta en pantalla (`guardar` → `full_clean`).
+    nombre = recortar(" ".join(nombre.split()), LARGO_MOTIVO).rstrip() or MOTIVO_SIN_DATO
+    nuevo = MotivoPoliza(nombre=nombre, anexo=True)
+    nuevo._normalizar()
+    clave = nuevo.nombre_normalizado
     cache = ctx.resumen_extra.setdefault("motivos", {})
     if clave not in cache:
         motivo = MotivoPoliza.objects.filter(nombre_normalizado=clave).first()
         if motivo is None:
-            motivo = MotivoPoliza.objects.create(nombre=nombre, anexo=True, creado_por=ctx.usuario)
+            motivo = guardar(nuevo, ctx.usuario)
         elif not motivo.anexo:
             motivo.anexo = True
             motivo.save(update_fields=["anexo"])

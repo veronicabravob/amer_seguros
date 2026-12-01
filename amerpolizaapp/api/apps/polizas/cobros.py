@@ -38,6 +38,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, Least
 
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
@@ -253,10 +254,14 @@ def _validar_gestion(datos: dict, hoy: date) -> dict:
             errores["fecha_compromiso"] = MENSAJE_FECHA_COMPROMISO
         elif compromiso < hoy:
             errores["fecha_compromiso"] = MENSAJE_COMPROMISO_PASADO
+        elif not fecha_razonable(compromiso):
+            errores["fecha_compromiso"] = MENSAJE_ANIO
     else:
         compromiso = None
     if proximo is not None and proximo < hoy:
         errores["proximo_contacto"] = MENSAJE_PROXIMO_PASADO
+    elif not fecha_razonable(proximo):
+        errores["proximo_contacto"] = MENSAJE_ANIO
     if errores:
         raise ValidationError(errores)
     # D5: con compromiso y sin próximo contacto, se vuelve a llamar el día comprometido.
@@ -312,6 +317,8 @@ def _validar_pago(poliza: Poliza, datos: dict, saldo: Decimal, hoy: date) -> tup
     fecha = datos.get("fecha") or hoy
     if fecha > hoy:
         errores["fecha"] = MENSAJE_FECHA_FUTURA
+    elif not fecha_razonable(fecha):
+        errores["fecha"] = MENSAJE_ANIO
     recibido_por = datos.get("recibido_por") or PagoCobro.RecibidoPor.AMER
     if recibido_por not in RECIBIDO_VALIDO:
         errores["recibido_por"] = MENSAJE_RECIBIDO

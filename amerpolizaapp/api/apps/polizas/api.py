@@ -17,6 +17,7 @@ from apps.clientes.schemas import EventoOut
 from apps.comisiones import services as comisiones
 from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core import lotes
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
@@ -48,7 +49,7 @@ ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut}
 
 
 class FiltrosIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: EstadoFiltro | None = None
     aseguradora: int | None = None
     ramo: int | None = None

@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from apps.catalogos.models import TipoDocumentoPoliza
 from apps.core.busqueda import normalizar
+from apps.core.limites import ajustar_normalizados, validar_anio_razonable
 from apps.core.models import ModeloAuditable
 
 DIAS_EXPEDICION_ANTES_DEL_INICIO = 8  # HU-013 RN-1
@@ -318,6 +319,7 @@ class Poliza(ModeloAuditable):
     def _normalizar_campos(self):
         self.numero = " ".join((self.numero or "").split())
         self.numero_normalizado = numero_para_buscar(self.numero)
+        ajustar_normalizados(self)
         self.riesgo = " ".join((self.riesgo or "").split())
         nombre = self.beneficiario_oneroso_nombre or ""
         self.beneficiario_oneroso_nombre = " ".join(nombre.split())
@@ -520,8 +522,16 @@ class GestionCobro(RegistroInmutable):
     canal = models.CharField("canal", max_length=12, choices=Canal.choices)
     resultado = models.CharField("resultado", max_length=24, choices=Resultado.choices)
     observacion = models.CharField("observación", max_length=500)
-    fecha_compromiso = models.DateField("fecha comprometida", null=True, blank=True)
-    proximo_contacto = models.DateField("próximo contacto", null=True, blank=True, db_index=True)
+    fecha_compromiso = models.DateField(
+        "fecha comprometida", null=True, blank=True, validators=[validar_anio_razonable]
+    )
+    proximo_contacto = models.DateField(
+        "próximo contacto",
+        null=True,
+        blank=True,
+        db_index=True,
+        validators=[validar_anio_razonable],
+    )
 
     class Meta:
         verbose_name = "gestión de cobro"
@@ -560,7 +570,7 @@ class PagoCobro(RegistroInmutable):
     )
     # Positivo; negativo sólo en un reverso (HU-034 D5). Lo valida `clean` y la restricción.
     valor = models.DecimalField("valor", max_digits=14, decimal_places=2)
-    fecha = models.DateField("fecha del pago")
+    fecha = models.DateField("fecha del pago", validators=[validar_anio_razonable])
     referencia = models.CharField("referencia", max_length=120, blank=True)
     recibido_por = models.CharField(
         "recibido por", max_length=12, choices=RecibidoPor.choices, default=RecibidoPor.AMER

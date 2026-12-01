@@ -55,7 +55,7 @@ class ClienteDatosIn(Schema):
     """Datos que escribe el formulario. `tipo` y `estado` no se editan aquí (design D4)."""
 
     tipo_documento: TipoDocumento | None = None
-    documento: str = Field("", max_length=30)
+    documento: str = Field("", max_length=20)
     nombres: str = Field("", max_length=80)
     apellidos: str = Field("", max_length=80)
     razon_social: str = Field("", max_length=160)

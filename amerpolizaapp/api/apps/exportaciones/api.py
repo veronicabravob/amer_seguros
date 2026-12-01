@@ -11,6 +11,7 @@ from django.http import HttpResponse
 from ninja import Field, Router, Schema
 
 from apps.clientes.schemas import EstadoCliente, TipoCliente
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 from apps.polizas.schemas import DocumentoFiltro, EstadoFiltro
@@ -33,7 +34,7 @@ ARCHIVO = {
 
 
 class FiltrosPolizasIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: EstadoFiltro | None = None
     aseguradora: int | None = None
     ramo: int | None = None
@@ -47,7 +48,7 @@ class FiltrosPolizasIn(Schema):
 
 
 class FiltrosClientesIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: EstadoCliente | None = None
     tipo: TipoCliente | None = None
     ciudad: str | None = None

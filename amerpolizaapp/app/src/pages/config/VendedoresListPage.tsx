@@ -4,6 +4,7 @@ import { listarVendedores, pct } from '../../api/vendedores';
 import { useConsulta } from '../../api/useConsulta';
 import { initialsOf, agFlag } from '../../data/helpers';
 import Tabs from '../../components/ui/Tabs';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 type TabKey = 'activos' | 'inactivos';
 
@@ -61,6 +62,7 @@ export default function VendedoresListPage() {
           <input
             placeholder="Buscar nombre o cédula…"
             aria-label="Buscar vendedor por nombre o documento"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="vendedor-buscador"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

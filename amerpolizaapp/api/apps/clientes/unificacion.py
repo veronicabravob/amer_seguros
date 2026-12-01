@@ -42,7 +42,7 @@ from .duplicados import (
     solo_digitos,
     un_error_de_digitacion,
 )
-from .models import Cliente, documento_para_buscar
+from .models import Cliente, documento_para_buscar, recortar_observaciones
 
 ENTIDAD = "clientes.Cliente"
 # Campos que no se completan desde un absorbido: identidad, auditoría y derivados.
@@ -267,8 +267,10 @@ def unificar(
             _completar(resultado, conservar, absorbido)
             _anotar_lo_distinto(resultado, conservar, absorbido, nuevo_documento)
         if resultado.observaciones:
-            conservar.observaciones = "\n".join(
-                p for p in (conservar.observaciones, *resultado.observaciones) if p
+            # HU-048: sin pasar de 2000 (si no, toda edición posterior del cliente da 422); el
+            # texto completo de cada absorbido queda en la bitácora (`antes`).
+            conservar.observaciones = recortar_observaciones(
+                "\n".join(p for p in (conservar.observaciones, *resultado.observaciones) if p)
             )
         nombre_limpio = {
             c: limpiar_nombre(getattr(conservar, c))
