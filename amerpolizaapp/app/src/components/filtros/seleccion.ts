@@ -121,6 +121,16 @@ export type Opcion<T extends string | number = number> = {
   conteo?: number;
 };
 
+/** Las opciones `{id, nombre}` que devuelve el API, como opciones del filtro. */
+export function comoOpciones(lista: { id: number; nombre: string; conteo?: number }[]): Opcion<number>[] {
+  return lista.map((o) => ({ valor: o.id, etiqueta: o.nombre, conteo: o.conteo }));
+}
+
+/** Valores fijos (estados, tipos…) como opciones con su misma etiqueta. */
+export function opcionesDeTextos<T extends string>(valores: readonly T[]): Opcion<T>[] {
+  return valores.map((v) => ({ valor: v, etiqueta: v }));
+}
+
 /** Opciones cuya etiqueta contiene lo buscado (sin tildes ni mayúsculas). */
 export function filtrarOpciones<T extends string | number>(opciones: Opcion<T>[], buscado: string): Opcion<T>[] {
   const termino = normalizar(buscado);

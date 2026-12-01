@@ -1,6 +1,8 @@
 /** Llamada del tablero renovado (HU-038): un solo resumen con todos los bloques. */
 
+import { enCache } from './cache';
 import { pedir } from './client';
+import { enConsulta, escribirSeleccion, id, leerSeleccion, type Seleccion } from '../components/filtros/seleccion';
 
 /** Los valores en pesos llegan como texto decimal ("4812000000.00"). */
 type Pesos = string;
@@ -106,8 +108,54 @@ export type Resumen = {
   para_hoy: ParaHoy;
 };
 
-export function obtenerResumen(signal?: AbortSignal): Promise<Resumen> {
-  return pedir<Resumen>('/dashboard/resumen', { signal });
+// --- filtros del tablero (HU-047 D6) ----------------------------------------------------------
+
+export type FiltrosTablero = {
+  aseguradora: Seleccion;
+  ramo: Seleccion;
+  vendedor: Seleccion;
+};
+
+export const CLAVES_FILTRO_TABLERO = ['aseguradora', 'ramo', 'vendedor'] as const;
+
+/** Lee los filtros desde `?aseguradora=…&ramo_excluir=…` (convención común de HU-047). */
+export function leerFiltrosTablero(params: URLSearchParams): FiltrosTablero {
+  return {
+    aseguradora: leerSeleccion(params, 'aseguradora', id),
+    ramo: leerSeleccion(params, 'ramo', id),
+    vendedor: leerSeleccion(params, 'vendedor', id),
+  };
+}
+
+export function escribirFiltrosTablero(f: FiltrosTablero): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const clave of CLAVES_FILTRO_TABLERO) escribirSeleccion(params, clave, f[clave]);
+  return params;
+}
+
+export function obtenerResumen(signal?: AbortSignal, filtros?: FiltrosTablero): Promise<Resumen> {
+  const query = filtros
+    ? {
+        ...enConsulta('aseguradora', filtros.aseguradora),
+        ...enConsulta('ramo', filtros.ramo),
+        ...enConsulta('vendedor', filtros.vendedor),
+      }
+    : undefined;
+  return pedir<Resumen>('/dashboard/resumen', { query, signal });
+}
+
+export type OpcionApi = { id: number; nombre: string };
+
+/** Opciones de los filtros (`GET /api/dashboard/opciones`); vendedores vacía con cartera propia. */
+export type OpcionesTablero = {
+  aseguradoras: OpcionApi[];
+  ramos: OpcionApi[];
+  vendedores: OpcionApi[];
+};
+
+/** Se piden una vez y se reutilizan (catálogos pequeños, `api/cache.ts`). */
+export function obtenerOpciones(): Promise<OpcionesTablero> {
+  return enCache('tablero-opciones', () => pedir<OpcionesTablero>('/dashboard/opciones'));
 }
 
 /** Enlaces de «Para hoy» (HU-038 D7): los listados filtrados que ya existen. */

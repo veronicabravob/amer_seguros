@@ -13,6 +13,7 @@ import DashboardPage from './DashboardPage';
 vi.mock('../api/tablero', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/tablero')>()),
   obtenerResumen: vi.fn(),
+  obtenerOpciones: vi.fn(),
 }));
 
 const MESES = ['Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov'];
@@ -121,10 +122,10 @@ function Ruta() {
   return <div data-testid="ruta">{pathname + search}</div>;
 }
 
-function montar(rol = 'Administrador') {
+function montar(rol = 'Administrador', ruta = '/dashboard') {
   return render(
     <ConSesion usuario={usuarioDePrueba(rol)}>
-      <MemoryRouter initialEntries={['/dashboard']}>
+      <MemoryRouter initialEntries={[ruta]}>
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="*" element={<Ruta />} />
@@ -137,6 +138,15 @@ function montar(rol = 'Administrador') {
 beforeEach(() => {
   vi.mocked(api.obtenerResumen).mockReset();
   vi.mocked(api.obtenerResumen).mockResolvedValue(resumen());
+  vi.mocked(api.obtenerOpciones).mockReset();
+  vi.mocked(api.obtenerOpciones).mockResolvedValue({
+    aseguradoras: [
+      { id: 1, nombre: 'Allianz' },
+      { id: 2, nombre: 'Bolívar' },
+    ],
+    ramos: [{ id: 7, nombre: 'Autos · Livianos' }],
+    vendedores: [{ id: 3, nombre: 'Agencia Norte' }],
+  });
 });
 
 describe('HU-038 · indicadores', () => {
@@ -347,5 +357,50 @@ describe('HU-038 · tablero sin datos', () => {
     expect(screen.getByTestId('cartera-vacia')).toHaveTextContent('No hay saldo por cobrar');
     expect(screen.getByTestId('composicion-vacia')).toHaveTextContent('Sin pólizas vigentes');
     expect(screen.getByTestId('para-hoy-vacio')).toHaveTextContent('No tienes pendientes por ahora');
+  });
+});
+
+describe('HU-047 · filtros del tablero', () => {
+  it('filtra por varias aseguradoras con la convención común y las lleva a la URL', async () => {
+    montar();
+    await screen.findByTestId('kpi-vigentes-valor');
+    expect(screen.getByTestId('tablero-filtro-aseguradora')).toHaveTextContent('Todas las aseguradoras');
+    expect(screen.queryByTestId('filtros-limpiar')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('tablero-filtro-aseguradora'));
+    await userEvent.click(await screen.findByRole('option', { name: /Allianz/ }));
+    await userEvent.click(screen.getByRole('option', { name: /Bolívar/ }));
+    await userEvent.click(screen.getByTestId('tablero-filtro-aseguradora-excluir'));
+    await userEvent.click(screen.getByTestId('tablero-filtro-aseguradora-aplicar'));
+
+    expect(screen.getByTestId('tablero-filtro-aseguradora')).toHaveTextContent('Todas menos 2');
+    expect(api.obtenerResumen).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ aseguradora: { valores: [1, 2], excluir: true } }),
+    );
+    expect(screen.getByTestId('filtros-activos')).toHaveTextContent('1 filtro activo');
+    expect(api.obtenerOpciones).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByTestId('filtros-limpiar'));
+    expect(screen.getByTestId('tablero-filtro-aseguradora')).toHaveTextContent('Todas las aseguradoras');
+  });
+
+  it('lee los filtros de la URL al recargar', async () => {
+    montar('Administrador', '/dashboard?ramo=7&vendedor=3');
+    expect(await screen.findByTestId('tablero-filtro-ramo')).toHaveTextContent('Autos · Livianos');
+    expect(await screen.findByTestId('tablero-filtro-vendedor')).toHaveTextContent('Agencia Norte');
+    expect(api.obtenerResumen).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ramo: { valores: [7], excluir: false }, vendedor: { valores: [3], excluir: false } }),
+    );
+  });
+
+  it('con cartera propia no ofrece el filtro de vendedor', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue({ ...resumen(), alcance: 'propia' });
+    vi.mocked(api.obtenerOpciones).mockResolvedValue({ aseguradoras: [], ramos: [], vendedores: [] });
+    montar('Asesor comercial');
+    await screen.findByTestId('kpi-vigentes-valor');
+    expect(screen.getByTestId('tablero-filtro-ramo')).toBeInTheDocument();
+    expect(screen.queryByTestId('tablero-filtro-vendedor')).not.toBeInTheDocument();
   });
 });

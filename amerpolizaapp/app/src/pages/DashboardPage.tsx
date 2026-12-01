@@ -1,9 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { alturaBarra, fmt, millones, pesos, variacionClase, variacionTexto } from '../data/helpers';
 import { usePuede } from '../components/auth/permisos';
+import FiltroMultiple from '../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../components/filtros/LimpiarFiltros';
+import { claveDe, comoOpciones, contarActivos, todos } from '../components/filtros/seleccion';
 import {
   cierreAnterior,
+  escribirFiltrosTablero,
+  leerFiltrosTablero,
+  obtenerOpciones,
+  type FiltrosTablero,
   fechaLarga,
   marcasEje,
   nombreDeMes,
@@ -565,7 +572,18 @@ function Composicion({ datos }: { datos: Composicion }) {
 
 export default function DashboardPage() {
   const puede = usePuede();
-  const { datos, error, recargar } = useConsulta((signal) => obtenerResumen(signal), []);
+  // HU-047: filtros en la URL con la convención común; todos los bloques salen de la cartera filtrada.
+  const [params, setParams] = useSearchParams();
+  const filtros = leerFiltrosTablero(params);
+  const clave = [filtros.aseguradora, filtros.ramo, filtros.vendedor].map(claveDe).join(';');
+  const { datos, error, recargar } = useConsulta((signal) => obtenerResumen(signal, filtros), [clave]);
+  const opciones = useConsulta(() => obtenerOpciones(), []);
+  const vendedores = opciones.datos?.vendedores ?? [];
+  const activos = contarActivos(filtros.aseguradora, filtros.ramo, filtros.vendedor);
+
+  function cambiar(cambio: Partial<FiltrosTablero>) {
+    setParams(escribirFiltrosTablero({ ...filtros, ...cambio }), { replace: true });
+  }
 
   return (
     <div className="tb">
@@ -588,6 +606,46 @@ export default function DashboardPage() {
             Crear póliza
           </Link>
         )}
+      </div>
+
+      <div className="toolbar" data-testid="tablero-filtros">
+        <div className="selctl">
+          <FiltroMultiple
+            etiqueta="Aseguradora"
+            todos="Todas las aseguradoras"
+            plural="aseguradoras"
+            opciones={comoOpciones(opciones.datos?.aseguradoras ?? [])}
+            cargando={opciones.cargando}
+            valor={filtros.aseguradora}
+            onChange={(s) => cambiar({ aseguradora: s })}
+            testId="tablero-filtro-aseguradora"
+          />
+          <FiltroMultiple
+            etiqueta="Ramo"
+            todos="Todos los ramos"
+            plural="ramos"
+            opciones={comoOpciones(opciones.datos?.ramos ?? [])}
+            cargando={opciones.cargando}
+            valor={filtros.ramo}
+            onChange={(s) => cambiar({ ramo: s })}
+            testId="tablero-filtro-ramo"
+          />
+          {(vendedores.length > 0 || filtros.vendedor.valores.length > 0) && datos?.alcance !== 'propia' && (
+            <FiltroMultiple
+              etiqueta="Vendedor"
+              todos="Todos los vendedores"
+              plural="vendedores"
+              opciones={comoOpciones(vendedores)}
+              valor={filtros.vendedor}
+              onChange={(s) => cambiar({ vendedor: s })}
+              testId="tablero-filtro-vendedor"
+            />
+          )}
+        </div>
+        <LimpiarFiltros
+          activos={activos}
+          onLimpiar={() => cambiar({ aseguradora: todos(), ramo: todos(), vendedor: todos() })}
+        />
       </div>
 
       {error !== null ? (
