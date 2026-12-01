@@ -12,7 +12,7 @@
 
 ## 3. Cierre
 
-- [ ] 3.1 E2E de HU-044 y HU-045 actualizados (un test por escenario nuevo)
+- [x] 3.1 E2E de HU-044 y HU-045 actualizados (un test por escenario nuevo)
 - [x] 3.2 HU-044 y HU-045 actualizadas con las respuestas y las nuevas preguntas abiertas
-- [ ] 3.3 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
-- [ ] 3.4 Archivar el cambio y fusionar las specs
+- [x] 3.3 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
+- [x] 3.4 Archivar el cambio y fusionar las specs
