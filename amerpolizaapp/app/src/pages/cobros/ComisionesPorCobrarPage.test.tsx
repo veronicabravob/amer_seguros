@@ -12,6 +12,7 @@ import CobrosTabs from './CobrosTabs';
 import ComisionesAseguradoraPage from './ComisionesAseguradoraPage';
 import ComisionesPorCobrarPage from './ComisionesPorCobrarPage';
 import PagoComisionPage from './PagoComisionPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/comisionesPorCobrar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/comisionesPorCobrar')>()),
@@ -180,8 +181,10 @@ describe('HU-036 · Comisiones por cobrar', () => {
 
     const pagos = await screen.findAllByTestId('pago-comision-fila');
     expect(within(pagos[1]).getByTestId('pago-comision-estado')).toHaveTextContent('Anulado');
-    await usuario.selectOptions(screen.getByTestId('pagos-comision-filtro-aseguradora'), '3');
-    await waitFor(() => expect(vi.mocked(api.listarPagosComision).mock.lastCall?.slice(0, 2)).toEqual([3, 1]));
+    await elegirEnFiltro(usuario, 'pagos-comision-filtro-aseguradora', ['Seguros del Valle']);
+    await waitFor(() =>
+      expect(vi.mocked(api.listarPagosComision).mock.lastCall?.slice(0, 2)).toEqual([{ valores: [3], excluir: false }, 1]),
+    );
     await usuario.click(screen.getByRole('button', { name: 'Página siguiente' }));
     await waitFor(() => expect(vi.mocked(api.listarPagosComision).mock.lastCall?.[1]).toBe(2));
     await usuario.click(screen.getByRole('button', { name: '1' }));

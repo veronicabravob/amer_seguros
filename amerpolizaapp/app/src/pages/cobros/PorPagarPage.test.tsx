@@ -12,6 +12,7 @@ import CobrosTabs from './CobrosTabs';
 import GiroPage from './GiroPage';
 import PorPagarAseguradoraPage from './PorPagarAseguradoraPage';
 import PorPagarPage from './PorPagarPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/giros', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/giros')>()),
@@ -184,8 +185,10 @@ describe('HU-035 · Por pagar a aseguradoras', () => {
 
     const giros = await screen.findAllByTestId('giro-fila');
     expect(within(giros[1]).getByTestId('giro-estado')).toHaveTextContent('Anulado');
-    await usuario.selectOptions(screen.getByTestId('giros-filtro-aseguradora'), '3');
-    await waitFor(() => expect(vi.mocked(api.listarGiros).mock.lastCall?.slice(0, 2)).toEqual([3, 1]));
+    await elegirEnFiltro(usuario, 'giros-filtro-aseguradora', ['Seguros del Valle']);
+    await waitFor(() =>
+      expect(vi.mocked(api.listarGiros).mock.lastCall?.slice(0, 2)).toEqual([{ valores: [3], excluir: false }, 1]),
+    );
     await usuario.click(screen.getByRole('button', { name: 'Página siguiente' }));
     await waitFor(() => expect(vi.mocked(api.listarGiros).mock.lastCall?.[1]).toBe(2));
     await usuario.click(screen.getByRole('button', { name: '1' }));

@@ -43,6 +43,14 @@ from .schemas import (
 
 router = Router(tags=["cobros"])
 
+
+class AseguradorasIn(Schema):
+    """HU-047: filtro de aseguradoras de giros y pagos de comisión (convención común)."""
+
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+
+
 ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 422: ErrorOut}
 ERRORES_DETALLE = {**ERRORES_LECTURA, 404: ErrorOut}
 ERRORES_ESCRITURA = {**ERRORES_DETALLE, 409: ErrorOut}
@@ -231,10 +239,17 @@ def registrar_giro(request, data: GiroIn):
 )
 @requiere_permiso("giros.registrar")
 def listar_giros(
-    request, aseguradora: int | None = None, pagina: int = 1, tam: int = giros.TAM_PAGINA
+    request, filtros: Query[AseguradorasIn], pagina: int = 1, tam: int = giros.TAM_PAGINA
 ):
-    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
-    return giros.listar(request.auth, aseguradora, pagina, tam)
+    """Del más reciente al más antiguo, filtrables por aseguradora (HU-047: varias o
+    `aseguradora_excluir`). 25 por página (máx. 100)."""
+    return giros.listar(
+        request.auth,
+        filtros.aseguradora,
+        pagina,
+        tam,
+        aseguradora_excluir=filtros.aseguradora_excluir,
+    )
 
 
 @router.get(
@@ -306,10 +321,17 @@ def registrar_pago_comision(request, data: PagoComisionIn):
 )
 @requiere_permiso("comisiones.cobrar")
 def listar_pagos_comision(
-    request, aseguradora: int | None = None, pagina: int = 1, tam: int = comisiones.TAM_PAGINA
+    request, filtros: Query[AseguradorasIn], pagina: int = 1, tam: int = comisiones.TAM_PAGINA
 ):
-    """Del más reciente al más antiguo, filtrables por aseguradora. 25 por página (máx. 100)."""
-    return comisiones.listar(request.auth, aseguradora, pagina, tam)
+    """Del más reciente al más antiguo, filtrables por aseguradora (HU-047: varias o
+    `aseguradora_excluir`). 25 por página (máx. 100)."""
+    return comisiones.listar(
+        request.auth,
+        filtros.aseguradora,
+        pagina,
+        tam,
+        aseguradora_excluir=filtros.aseguradora_excluir,
+    )
 
 
 @router.get(

@@ -420,6 +420,9 @@ def test_hu035_listado_y_comprobante(cobrador, admin, aseguradora, mensual, crea
     assert pagina["resultados"][0]["medio_texto"] == "Cheque"
     assert giros.listar(cobrador, otra.pk)["total"] == 0
     assert giros.listar(cobrador, None, pagina=9, tam=0)["pagina"] == 1
+    # HU-047: varias aseguradoras o todas menos una.
+    assert giros.listar(cobrador, [aseguradora.pk, otra.pk])["total"] == 1
+    assert giros.listar(cobrador, None, aseguradora_excluir=[aseguradora.pk])["total"] == 0
 
     comprobante = giros.detalle_giro(cobrador, giro.pk)
     assert comprobante["registrado_por"] == "Julián Castro"

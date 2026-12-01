@@ -1,6 +1,7 @@
 /** HU-035 — por pagar a aseguradoras y giros (`/api/cobros/por-pagar…`, `/api/cobros/giros…`). */
 
 import { pedir } from './client';
+import { enConsulta, type Seleccion } from '../components/filtros/seleccion';
 import { montoDeEntrada } from './expediente';
 import type { Opcion } from './cobros';
 
@@ -148,8 +149,9 @@ export function registrarGiro(entrada: EntradaGiro): Promise<Giro> {
   return pedir<Giro>('/cobros/giros', { metodo: 'POST', cuerpo: { ...entrada, fecha: entrada.fecha || null } });
 }
 
-export function listarGiros(aseguradora: number | null, pagina: number, signal?: AbortSignal): Promise<PaginaGiros> {
-  return pedir<PaginaGiros>('/cobros/giros', { query: { aseguradora: aseguradora ?? undefined, pagina }, signal });
+/** HU-047: una o varias aseguradoras, o todas menos (`aseguradora_excluir`). */
+export function listarGiros(aseguradora: Seleccion, pagina: number, signal?: AbortSignal): Promise<PaginaGiros> {
+  return pedir<PaginaGiros>('/cobros/giros', { query: { ...enConsulta('aseguradora', aseguradora), pagina }, signal });
 }
 
 export function obtenerGiro(id: number, signal?: AbortSignal): Promise<Giro> {
