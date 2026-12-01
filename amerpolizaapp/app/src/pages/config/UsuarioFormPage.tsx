@@ -16,6 +16,7 @@ import {
 } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
 import Switch from '../../components/ui/Switch';
+import { LIMITES } from '../../data/limites';
 
 type Campo = keyof UsuarioFormulario;
 
@@ -122,6 +123,7 @@ export default function UsuarioFormPage() {
         placeholder={placeholder}
         value={valores[campo]}
         onChange={(e) => cambiar(campo, e.target.value)}
+        maxLength={(LIMITES.usuario as Record<string, number>)[campo] ?? LIMITES.usuario.password}
         aria-invalid={errores[campo] ? true : undefined}
         autoComplete={opciones.tipo === 'password' ? 'new-password' : 'off'}
         data-testid={`campo-${campo}`}

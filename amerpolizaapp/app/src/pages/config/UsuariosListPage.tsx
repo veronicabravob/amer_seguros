@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { listarUsuarios, PERFILES, type Perfil } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
 import StatusBadge from '../../components/ui/StatusBadge';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 /** HU-019 — listado de cuentas con buscador y filtro por perfil (los filtra el API). */
 export default function UsuariosListPage() {
@@ -47,6 +48,7 @@ export default function UsuariosListPage() {
           <input
             placeholder="Buscar usuario…"
             aria-label="Buscar usuario por nombre, correo o usuario"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="usuario-buscador"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

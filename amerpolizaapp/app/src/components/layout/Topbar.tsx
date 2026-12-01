@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { useSesion } from '../../context/useSesion';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 const AGENCIA_POR_DEFECTO = 'AMER Seguros';
 
@@ -23,6 +24,7 @@ export default function Topbar() {
         <input
           placeholder="Buscar póliza, cliente, documento…"
           aria-label="Buscar póliza, cliente o documento"
+          maxLength={LIMITE_BUSQUEDA}
           data-testid="busqueda-global"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

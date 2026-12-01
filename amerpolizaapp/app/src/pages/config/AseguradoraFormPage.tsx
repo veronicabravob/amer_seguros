@@ -13,6 +13,7 @@ import {
 } from '../../api/aseguradoras';
 import { useConsulta } from '../../api/useConsulta';
 import Switch from '../../components/ui/Switch';
+import { LIMITES } from '../../data/limites';
 
 type Campo = keyof AseguradoraEntrada;
 
@@ -127,6 +128,7 @@ export default function AseguradoraFormPage() {
         placeholder={placeholder}
         value={valores[campo]}
         onChange={(e) => cambiar(campo, e.target.value)}
+        maxLength={(LIMITES.aseguradora as Record<string, number>)[campo]}
         aria-invalid={errores[campo] ? true : undefined}
         data-testid={`campo-${campo}`}
         inputMode={PORCENTAJES.includes(campo) ? 'decimal' : undefined}

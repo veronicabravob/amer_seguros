@@ -14,6 +14,7 @@ import { useConsulta } from '../../api/useConsulta';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
 import { fmt } from '../../data/helpers';
+import { LIMITES } from '../../data/limites';
 
 /** Una fila editable de la tabla de comisiones. `clave` sólo identifica la fila en React. */
 type FilaComision = { clave: number; aseguradora_id: string; pct: string; gastos_defecto: string };
@@ -346,6 +347,7 @@ export default function RamoFormPage() {
                     setSubramo(e.target.value);
                     quitarError('subramo');
                   }}
+                  maxLength={LIMITES.ramo.subramo}
                   aria-invalid={errores.subramo ? true : undefined}
                   data-testid="campo-subramo"
                 />
