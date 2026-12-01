@@ -20,13 +20,21 @@ const url = (n = 0) => String(vi.mocked(fetch).mock.calls[n][0]);
 
 describe('listarPolizas', () => {
   it('envía los filtros y omite los vacíos y el chip "todas"', async () => {
-    await listarPolizas({ q: ' 994-0024 ', estado: 'por_vencer', aseguradora: 3, ramo: 4, pagina: 2 });
-    await listarPolizas({ q: '  ', estado: 'todas', aseguradora: null, ramo: null });
+    await listarPolizas({
+      q: ' 994-0024 ',
+      estado: 'por_vencer',
+      aseguradora: { valores: [3], excluir: false },
+      ramo: { valores: [4], excluir: false },
+      pagina: 2,
+    });
+    await listarPolizas({ q: '  ', estado: 'todas', aseguradora: { valores: [], excluir: false } });
     await listarPolizas();
+    await listarPolizas({ estado: ['vigente', 'nueva'], ramo: { valores: [4, 5], excluir: true } });
 
     expect(url(0)).toBe('/api/polizas?q=994-0024&estado=por_vencer&aseguradora=3&ramo=4&pagina=2');
     expect(url(1)).toBe('/api/polizas');
     expect(url(2)).toBe('/api/polizas');
+    expect(url(3)).toBe('/api/polizas?estado=vigente&estado=nueva&ramo_excluir=4&ramo_excluir=5');
   });
 });
 

@@ -1,6 +1,16 @@
 /** Llamadas de pólizas (HU-012) y utilidades de presentación. */
 
 import { pedir } from './client';
+import {
+  claveDe,
+  enConsulta,
+  escribirSeleccion,
+  id,
+  leerSeleccion,
+  todos,
+  unoDe,
+  type Seleccion,
+} from '../components/filtros/seleccion';
 import type { DocumentoPoliza } from './documentos';
 
 /** Chip de estado del listado (`?estado=`). `todas` no viaja al API. */
@@ -62,9 +72,10 @@ export type PaginaPolizas = {
 
 export type FiltrosPolizas = {
   q?: string;
-  estado?: ChipPoliza;
-  aseguradora?: number | null;
-  ramo?: number | null;
+  /** HU-047: uno o varios chips (vacío, sin definir o `todas`: sin filtro de estado). */
+  estado?: ChipPoliza | EstadoFiltro[];
+  aseguradora?: Seleccion;
+  ramo?: Seleccion;
   /** HU-032: sólo las pólizas con documentos pendientes. */
   documentos?: FiltroDocumentos | null;
   pagina?: number;
@@ -80,9 +91,9 @@ export function listarPolizas(
   return pedir<PaginaPolizas>('/polizas', {
     query: {
       q: q ? q : undefined,
-      estado: filtros.estado && filtros.estado !== 'todas' ? filtros.estado : undefined,
-      aseguradora: filtros.aseguradora ?? undefined,
-      ramo: filtros.ramo ?? undefined,
+      estado: filtros.estado === 'todas' ? undefined : filtros.estado,
+      ...enConsulta('aseguradora', filtros.aseguradora ?? todos()),
+      ...enConsulta('ramo', filtros.ramo ?? todos()),
       documentos: filtros.documentos ?? undefined,
       pagina: filtros.pagina,
     },
@@ -95,45 +106,47 @@ export function listarPolizas(
 export type Vista = 'tabla' | 'tarjetas';
 
 export type EstadoListado = {
-  estado: ChipPoliza;
-  aseguradora: number | null;
-  ramo: number | null;
+  /** HU-047: chips encendidos; vacío es «Todas». */
+  estado: EstadoFiltro[];
+  aseguradora: Seleccion;
+  ramo: Seleccion;
   documentos: FiltroDocumentos | null;
   vista: Vista;
   pagina: number;
 };
 
-const CHIPS: ChipPoliza[] = ['todas', 'vigente', 'por_vencer', 'vencida', 'nueva'];
+const ESTADOS: EstadoFiltro[] = ['vigente', 'por_vencer', 'vencida', 'nueva'];
 
-function entero(valor: string | null): number | null {
-  if (valor === null || !/^\d+$/.test(valor)) return null;
-  const n = Number(valor);
-  return n > 0 ? n : null;
-}
-
-/** Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&documentos=&vista=&pagina=`. */
+/**
+ * Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&documentos=&vista=&pagina=`, con
+ * la convención común de HU-047 (`?estado=vigente&estado=vencida`, `?ramo_excluir=3`).
+ */
 export function leerListado(params: URLSearchParams): EstadoListado {
-  const estado = params.get('estado') as ChipPoliza | null;
   return {
-    estado: estado !== null && CHIPS.includes(estado) ? estado : 'todas',
-    aseguradora: entero(params.get('aseguradora')),
-    ramo: entero(params.get('ramo')),
+    estado: leerSeleccion(params, 'estado', unoDe(ESTADOS)).valores,
+    aseguradora: leerSeleccion(params, 'aseguradora', id),
+    ramo: leerSeleccion(params, 'ramo', id),
     documentos: params.get('documentos') === 'pendientes' ? 'pendientes' : null,
     vista: params.get('vista') === 'tarjetas' ? 'tarjetas' : 'tabla',
-    pagina: entero(params.get('pagina')) ?? 1,
+    pagina: id(params.get('pagina') ?? '') ?? 1,
   };
 }
 
 /** Los filtros como parámetros de la URL, omitiendo los valores por defecto. */
 export function escribirListado(estado: EstadoListado): URLSearchParams {
   const params = new URLSearchParams();
-  if (estado.estado !== 'todas') params.set('estado', estado.estado);
-  if (estado.aseguradora !== null) params.set('aseguradora', String(estado.aseguradora));
-  if (estado.ramo !== null) params.set('ramo', String(estado.ramo));
+  for (const e of estado.estado) params.append('estado', e);
+  escribirSeleccion(params, 'aseguradora', estado.aseguradora);
+  escribirSeleccion(params, 'ramo', estado.ramo);
   if (estado.documentos !== null) params.set('documentos', estado.documentos);
   if (estado.vista !== 'tabla') params.set('vista', estado.vista);
   if (estado.pagina > 1) params.set('pagina', String(estado.pagina));
   return params;
+}
+
+/** Clave estable de los filtros que van al API, para las dependencias de la consulta. */
+export function claveListado(e: EstadoListado): string {
+  return [e.estado.join('|'), claveDe(e.aseguradora), claveDe(e.ramo), e.documentos ?? '', e.pagina].join(';');
 }
 
 // --- presentación ----------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import { SearchContext } from '../../context/useGlobalSearch';
 import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PolizasListPage from './PolizasListPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
@@ -161,7 +162,7 @@ describe('HU-012 · listado de pólizas', () => {
 
     await usuario.click(screen.getByTestId('chip-por_vencer'));
 
-    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: 'por_vencer', pagina: 1 }));
+    await waitFor(() => expect(ultimaLlamada()).toMatchObject({ estado: ['por_vencer'], pagina: 1 }));
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/polizas?estado=por_vencer');
     expect(screen.getByTestId('chip-por_vencer')).toHaveClass('on');
   });
@@ -171,11 +172,15 @@ describe('HU-012 · listado de pólizas', () => {
     montar('Asesor comercial', '/polizas?estado=vigente');
     await screen.findAllByTestId('poliza-fila');
 
-    await usuario.selectOptions(screen.getByTestId('poliza-filtro-aseguradora'), '3');
-    await usuario.selectOptions(screen.getByTestId('poliza-filtro-ramo'), '4');
+    await elegirEnFiltro(usuario, 'poliza-filtro-aseguradora', ['Berkley']);
+    await elegirEnFiltro(usuario, 'poliza-filtro-ramo', ['Cumplimiento']);
 
     await waitFor(() =>
-      expect(ultimaLlamada()).toMatchObject({ estado: 'vigente', aseguradora: 3, ramo: 4 }),
+      expect(ultimaLlamada()).toMatchObject({
+        estado: ['vigente'],
+        aseguradora: { valores: [3], excluir: false },
+        ramo: { valores: [4], excluir: false },
+      }),
     );
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('estado=vigente&aseguradora=3&ramo=4');
   });
@@ -256,7 +261,7 @@ describe('HU-012 · listado de pólizas', () => {
     await usuario.click(screen.getByTestId('btn-limpiar-filtros'));
 
     await waitFor(() =>
-      expect(ultimaLlamada()).toMatchObject({ estado: 'todas', aseguradora: null, ramo: null }),
+      expect(ultimaLlamada()).toMatchObject({ estado: [], aseguradora: { valores: [], excluir: false }, ramo: { valores: [], excluir: false } }),
     );
     expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
     expect(screen.getByTestId('ubicacion')).toHaveTextContent(/^\/polizas$/);
@@ -322,8 +327,15 @@ describe('api/polizas · utilidades', () => {
     const leido = api.leerListado(
       new URLSearchParams('estado=x&aseguradora=-1&ramo=4&documentos=otros&vista=otra&pagina=0'),
     );
-    expect(leido).toEqual({ estado: 'todas', aseguradora: null, ramo: 4, documentos: null, vista: 'tabla', pagina: 1 });
-    expect(api.escribirListado({ ...leido, estado: 'nueva', vista: 'tarjetas', pagina: 3 }).toString()).toBe(
+    expect(leido).toEqual({
+      estado: [],
+      aseguradora: { valores: [], excluir: false },
+      ramo: { valores: [4], excluir: false },
+      documentos: null,
+      vista: 'tabla',
+      pagina: 1,
+    });
+    expect(api.escribirListado({ ...leido, estado: ['nueva'], vista: 'tarjetas', pagina: 3 }).toString()).toBe(
       'estado=nueva&ramo=4&vista=tarjetas&pagina=3',
     );
     // HU-032: el filtro de documentos pendientes también viaja en la URL.
@@ -546,5 +558,34 @@ describe('HU-032 · documentos pendientes en el listado', () => {
 
     const tarjeta = await screen.findByTestId('poliza-tarjeta');
     expect(within(tarjeta).getByTestId('poliza-tag-documentos')).toBeInTheDocument();
+  });
+});
+
+describe('HU-047 · filtros múltiples del listado de pólizas', () => {
+  it('varios chips, varios ramos y excluir aseguradoras, en la URL y con «Limpiar filtros»', async () => {
+    const usuario = userEvent.setup();
+    montar('Asesor comercial', '/polizas?ramo=2&ramo=4');
+    await screen.findAllByTestId('poliza-fila');
+    expect(screen.getByTestId('poliza-filtro-ramo')).toHaveTextContent('2 ramos');
+    expect(ultimaLlamada()).toMatchObject({ ramo: { valores: [2, 4], excluir: false } });
+
+    await usuario.click(screen.getByTestId('chip-vigente'));
+    await usuario.click(screen.getByTestId('chip-por_vencer'));
+    await elegirEnFiltro(usuario, 'poliza-filtro-aseguradora', ['Allianz'], { excluir: true });
+
+    await waitFor(() =>
+      expect(ultimaLlamada()).toMatchObject({
+        estado: ['vigente', 'por_vencer'],
+        aseguradora: { valores: [1], excluir: true },
+      }),
+    );
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent(
+      'estado=vigente&estado=por_vencer&aseguradora_excluir=1&ramo=2&ramo=4',
+    );
+    expect(screen.getByTestId('poliza-filtro-aseguradora')).toHaveTextContent('Todas menos Allianz Seguros');
+    expect(screen.getByTestId('filtros-activos')).toHaveTextContent('3 filtros activos');
+
+    await usuario.click(screen.getByTestId('filtros-limpiar'));
+    await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent(/^\/polizas$/));
   });
 });

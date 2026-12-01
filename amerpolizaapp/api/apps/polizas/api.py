@@ -15,6 +15,7 @@ from apps.clientes.schemas import EventoOut
 from apps.comisiones import services as comisiones
 from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core import lotes
+from apps.core.filtros import Ids, Valores
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
@@ -42,10 +43,15 @@ ERRORES_LECTURA = {401: ErrorOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut}
 
 
 class FiltrosIn(Schema):
+    """HU-047: `?estado=vigente&estado=por_vencer`, `?ramo=1&ramo=2`, `?aseguradora_excluir=3`
+    (ver `apps.core.filtros`). Un solo valor funciona como antes."""
+
     q: str | None = None
-    estado: EstadoFiltro | None = None
-    aseguradora: int | None = None
-    ramo: int | None = None
+    estado: Valores(EstadoFiltro) = []
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+    ramo: Ids = []
+    ramo_excluir: Ids = []
     documentos: DocumentoFiltro | None = None
 
 

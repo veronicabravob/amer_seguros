@@ -19,6 +19,7 @@ from apps.catalogos.models import Aseguradora, Ramo
 from apps.clientes.models import documento_para_buscar
 from apps.clientes.services import marcar_cliente_por_poliza_vigente
 from apps.core.busqueda import normalizar
+from apps.core.filtros import aplicar, filtrar_por_condiciones, total_de
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
@@ -161,20 +162,22 @@ def buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
 
 @dataclass
 class Filtros:
+    """HU-047: estado, aseguradora y ramo admiten un valor o una lista; `_excluir` excluye."""
+
     q: str | None = None
-    estado: str | None = None
-    aseguradora: int | None = None
-    ramo: int | None = None
+    estado: list[str] | str | None = None
+    aseguradora: list[int] | int | None = None
+    aseguradora_excluir: list[int] | int | None = None
+    ramo: list[int] | int | None = None
+    ramo_excluir: list[int] | int | None = None
     # HU-032 D6: "pendientes" deja sólo las pólizas a las que les falta un documento obligatorio.
     documentos: str | None = None
 
 
 def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
     polizas = buscar_texto(polizas_visibles(usuario), filtros.q)
-    if filtros.aseguradora:
-        polizas = polizas.filter(aseguradora_id=filtros.aseguradora)
-    if filtros.ramo:
-        polizas = polizas.filter(ramo_id=filtros.ramo)
+    polizas = aplicar(polizas, "aseguradora_id", filtros.aseguradora, filtros.aseguradora_excluir)
+    polizas = aplicar(polizas, "ramo_id", filtros.ramo, filtros.ramo_excluir)
     if filtros.documentos == "pendientes":
         polizas = polizas.filter(documentos.condicion_pendientes())
     return polizas
@@ -219,11 +222,11 @@ def listar_polizas(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PA
     visibles = polizas_visibles(usuario)
     sin_estado = _filtrar_sin_estado(usuario, filtros)
     conteos = contar_por_estado(sin_estado, dia)
-    if filtros.estado:
-        filtradas = sin_estado.filter(_condicion_estado(filtros.estado, dia))
-        total = conteos[filtros.estado]
-    else:
-        filtradas, total = sin_estado, conteos["todas"]
+    # HU-047: varios chips a la vez son la unión de sus condiciones.
+    filtradas = filtrar_por_condiciones(
+        sin_estado, filtros.estado, lambda e: _condicion_estado(e, dia)
+    )
+    total = total_de(conteos, filtros.estado, filtradas, "todas")
     paginas = max(1, math.ceil(total / tam))
     pagina = max(1, min(pagina, paginas))
     inicio = (pagina - 1) * tam
@@ -246,9 +249,10 @@ def listar_polizas(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PA
 
 def polizas_filtradas(usuario, filtros: Filtros) -> QuerySet:
     """Todas las pólizas del filtro (todas las páginas), en el orden del listado (HU-025 CA-1)."""
-    polizas = _filtrar_sin_estado(usuario, filtros)
-    if filtros.estado:
-        polizas = polizas.filter(_condicion_estado(filtros.estado, hoy()))
+    dia = hoy()
+    polizas = filtrar_por_condiciones(
+        _filtrar_sin_estado(usuario, filtros), filtros.estado, lambda e: _condicion_estado(e, dia)
+    )
     return polizas.order_by("-fecha_expedicion", "-id")
 
 
