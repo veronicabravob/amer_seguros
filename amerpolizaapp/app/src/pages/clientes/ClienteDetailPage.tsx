@@ -10,6 +10,7 @@ import {
   cambiarPreferencias,
   claseDeEstado,
   clasesDeTipo,
+  edadEn,
   haceCuanto,
   iniciales,
   obtenerCliente,
@@ -26,6 +27,7 @@ import {
   urlDescargaCliente,
   type ArchivoCliente,
 } from '../../api/archivosCliente';
+import { fechaIso } from '../../api/expediente';
 import { useConsulta } from '../../api/useConsulta';
 import ArchivosAdjuntos, { type FuenteAdjuntos } from '../../components/archivos/ArchivosAdjuntos';
 import { fechaCorta } from '../../data/fechas';
@@ -236,6 +238,8 @@ export default function ClienteDetailPage() {
           )}
         </div>
       </div>
+
+      {cliente.tipo !== 'Persona' && <Representante cliente={cliente} />}
 
       <div className="card" style={{ marginTop: 18 }} data-testid="bloque-polizas">
         <div className="sc-hd">Pólizas del cliente</div>
@@ -455,9 +459,39 @@ function ConfirmarEstado({
   );
 }
 
-function InfoItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+/** HU-043: representante legal de la empresa o el consorcio. */
+function Representante({ cliente }: { cliente: ClienteFicha }) {
+  const nacimiento = cliente.representante_fecha_nacimiento;
+  const edad = nacimiento ? edadEn(nacimiento) : null;
+  const documento = cliente.representante_documento
+    ? `${cliente.representante_tipo_documento} ${cliente.representante_documento}`
+    : '';
+  const hayDatos = Boolean(cliente.representante_nombre || documento || nacimiento);
   return (
-    <div className="info-item">
+    <div className="card" style={{ marginTop: 18 }} data-testid="bloque-representante">
+      <div className="sc-hd">Representante legal</div>
+      {hayDatos ? (
+        <div className="info-grid">
+          <InfoItem label="Nombre" value={cliente.representante_nombre} testId="ficha-representante-nombre" />
+          <InfoItem label="Documento" value={documento} mono testId="ficha-representante-documento" />
+          <InfoItem
+            label="Fecha de nacimiento"
+            value={nacimiento ? `${fechaIso(nacimiento)}${edad !== null ? ` · ${edad} años` : ''}` : ''}
+            testId="ficha-representante-nacimiento"
+          />
+        </div>
+      ) : (
+        <div className="empty" data-testid="representante-vacio">
+          Sin representante legal registrado
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InfoItem({ label, value, mono, testId }: { label: string; value: string; mono?: boolean; testId?: string }) {
+  return (
+    <div className="info-item" data-testid={testId}>
       <div className="info-l">{label}</div>
       <div className={`info-v${mono ? ' mono' : ''}`}>{value || '—'}</div>
     </div>

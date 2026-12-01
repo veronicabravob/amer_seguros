@@ -69,6 +69,8 @@ A_OBSERVACIONES = (
     ("direccion", "Dirección"),
     ("ciudad", "Ciudad"),
     ("fecha_nacimiento", "Fecha de nacimiento"),
+    ("representante_nombre", "Representante legal"),
+    ("representante_documento", "Documento del representante legal"),
 )
 ORDEN_ESTADO = {
     Cliente.Estado.CLIENTE: 0,
@@ -178,6 +180,8 @@ def _completar(resultado: Resultado, conservar: Cliente, absorbido: Cliente) -> 
             continue
         if not conservar.es_persona and f.name in Cliente.CAMPOS_PERSONA:
             continue
+        if conservar.es_persona and f.name in Cliente.CAMPOS_REPRESENTANTE:
+            continue  # HU-043 D3: una persona no tiene representante legal
         actual, otro = getattr(conservar, f.attname), getattr(absorbido, f.attname)
         if actual in ("", None) and otro not in ("", None):
             setattr(conservar, f.attname, otro)
