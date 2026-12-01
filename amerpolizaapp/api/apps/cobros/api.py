@@ -12,6 +12,7 @@ from datetime import date
 
 from ninja import Query, Router, Schema, Status
 
+from apps.core.filtros import Ids, Valores
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -49,9 +50,11 @@ ERRORES_ESCRITURA = {**ERRORES_DETALLE, 409: ErrorOut}
 
 class PorCobrarIn(Schema):
     q: str | None = None
-    estado: EstadoPorCobrar | None = None
-    aseguradora: int | None = None
-    vendedor: int | None = None
+    estado: Valores(EstadoPorCobrar) = []
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+    vendedor: Ids = []
+    vendedor_excluir: Ids = []
     desde: date | None = None
     hasta: date | None = None
     pagina: int = 1
@@ -69,8 +72,10 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
     `q` busca por número de póliza, tomador o asegurado (nombre o documento) y aseguradora;
     `estado` (vencida, parcial, pendiente), `aseguradora`, `vendedor` y `desde`/`hasta`
-    (vencimiento) se combinan. 25 por página (máx. 100). `conteos` por estado con los demás
-    filtros; `totales` (saldo y vencido) del filtro completo.
+    (vencimiento) se combinan. HU-047: estado, aseguradora y vendedor admiten varios valores
+    (`?estado=vencida&estado=parcial`) y `_excluir` (`?aseguradora_excluir=3`).
+    25 por página (máx. 100). `conteos` por estado con los demás filtros; `totales` (saldo y
+    vencido) del filtro completo.
     """
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")

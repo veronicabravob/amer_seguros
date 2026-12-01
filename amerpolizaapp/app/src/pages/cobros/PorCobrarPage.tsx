@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { paginasVisibles } from '../../api/clientes';
 import {
+  clavePorCobrar,
   escribirPorCobrar,
   leerPorCobrar,
   listarPorCobrar,
@@ -21,6 +22,9 @@ import {
 import { claseDeEstadoCuota } from '../../api/expediente';
 import { fechaDeDia } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import { alternarChip, comoOpciones, contarActivos, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
@@ -57,7 +61,7 @@ export default function PorCobrarPage() {
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) => listarPorCobrar(filtros, signal),
-    [filtros.q, filtros.estado, filtros.aseguradora, filtros.vendedor, filtros.desde, filtros.hasta, filtros.pagina],
+    [clavePorCobrar(filtros)],
   );
 
   const filas = datos?.resultados ?? [];
@@ -65,13 +69,12 @@ export default function PorCobrarPage() {
   const total = datos?.total ?? 0;
   const paginaActual = datos?.pagina ?? 1;
   const paginas = datos?.paginas ?? 1;
-  const hayFiltros =
-    filtros.q !== '' ||
-    filtros.estado !== 'todas' ||
-    filtros.aseguradora !== null ||
-    filtros.vendedor !== null ||
-    filtros.desde !== '' ||
-    filtros.hasta !== '';
+  // HU-047: cuántos filtros hay activos (cada chip de estado, la aseguradora, el vendedor y las fechas).
+  const activos =
+    contarActivos(filtros.aseguradora, filtros.vendedor) +
+    (filtros.estado.length > 0 ? 1 : 0) +
+    (filtros.desde !== '' || filtros.hasta !== '' ? 1 : 0);
+  const hayFiltros = filtros.q !== '' || activos > 0;
 
   function abrir(c: CuotaPorCobrar) {
     navigate(`/polizas/${c.poliza_id}?tab=cobros`);
@@ -113,36 +116,32 @@ export default function PorCobrarPage() {
           />
         </div>
         <Chips
+          label="Estado de la cuota"
+          todos="todas"
           chips={CHIPS.map((c) => ({ key: c.key, label: c.label, count: conteos[c.key], testId: `chip-cobro-${c.key}` }))}
           active={filtros.estado}
-          onChange={(k) => cambiar({ estado: k as ChipPorCobrar })}
+          onChange={(k) => cambiar({ estado: alternarChip(filtros.estado, k, 'todas') })}
         />
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar por aseguradora"
-            data-testid="por-cobrar-filtro-aseguradora"
-            value={filtros.aseguradora ?? ''}
-            onChange={(e) => cambiar({ aseguradora: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Todas las aseguradoras</option>
-            {(datos?.aseguradoras ?? []).map((a) => (
-              <option key={a.id} value={a.id}>{a.nombre}</option>
-            ))}
-          </select>
-          <select
-            className="sel"
-            aria-label="Filtrar por vendedor"
-            data-testid="por-cobrar-filtro-vendedor"
-            value={filtros.vendedor ?? ''}
-            onChange={(e) => cambiar({ vendedor: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Todos los vendedores</option>
-            {(datos?.vendedores ?? []).map((v) => (
-              <option key={v.id} value={v.id}>{v.nombre}</option>
-            ))}
-          </select>
+          <FiltroMultiple
+            etiqueta="Aseguradora"
+            todos="Todas las aseguradoras"
+            plural="aseguradoras"
+            opciones={comoOpciones(datos?.aseguradoras ?? [])}
+            valor={filtros.aseguradora}
+            onChange={(s) => cambiar({ aseguradora: s })}
+            testId="por-cobrar-filtro-aseguradora"
+          />
+          <FiltroMultiple
+            etiqueta="Vendedor"
+            todos="Todos los vendedores"
+            plural="vendedores"
+            opciones={comoOpciones(datos?.vendedores ?? [])}
+            valor={filtros.vendedor}
+            onChange={(s) => cambiar({ vendedor: s })}
+            testId="por-cobrar-filtro-vendedor"
+          />
           <input
             className="sel-fecha"
             type="date"
@@ -162,6 +161,10 @@ export default function PorCobrarPage() {
             onChange={(e) => cambiar({ hasta: e.target.value })}
           />
         </div>
+        <LimpiarFiltros
+          activos={activos}
+          onLimpiar={() => cambiar({ estado: [], aseguradora: todos(), vendedor: todos(), desde: '', hasta: '' })}
+        />
       </div>
 
       {error !== null ? (

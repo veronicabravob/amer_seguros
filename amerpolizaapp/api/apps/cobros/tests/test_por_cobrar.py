@@ -129,3 +129,50 @@ def test_hu033_endpoint_y_permisos(cartera, cobrador, cliente_de, crear_usuario)
     assert cliente_de(recepcion).get("/api/cobros/por-cobrar").status_code == 403
     invalido = cliente_de(cobrador).get("/api/cobros/por-cobrar?estado=rara")
     assert invalido.status_code == 422
+
+
+# --- HU-047: filtros múltiples ---------------------------------------------------------------
+
+
+def test_hu047_varios_estados_a_la_vez(cartera, cobrador):
+    datos = listar(cobrador, estado=["vencida", "pendiente"])
+    assert datos["total"] == 12
+    assert {f["estado"] for f in datos["resultados"]} == {"Vencida", "Pendiente"}
+    assert listar(cobrador, estado=["vencida", "parcial"])["total"] == 2
+
+
+def test_hu047_varias_aseguradoras_y_excluir_vendedor(cartera, cobrador):
+    ambas = [cartera["uno"].pk, cartera["dos"].pk]
+    assert listar(cobrador, aseguradora=ambas)["total"] == 12
+    assert listar(cobrador, aseguradora_excluir=[cartera["uno"].pk])["total"] == 1
+    sin_ana = listar(cobrador, vendedor_excluir=cartera["ana"].pk)
+    assert {f["vendedor"] for f in sin_ana["resultados"]} == {"Beto Vendedor"}
+    # Los totales siguen al filtro completo.
+    assert sin_ana["totales"]["saldo"] == D("1200000")
+
+
+def test_hu047_endpoint_con_la_convencion_comun(cartera, cobrador, cliente_de):
+    cliente = cliente_de(cobrador)
+    uno, dos = cartera["uno"].pk, cartera["dos"].pk
+    r = cliente.get(f"/api/cobros/por-cobrar?aseguradora={uno}&aseguradora={dos}&estado=vencida")
+    assert r.status_code == 200 and r.json()["total"] == 2
+    r = cliente.get(f"/api/cobros/por-cobrar?estado=vencida,pendiente&aseguradora_excluir={uno}")
+    assert r.json()["total"] == 1
+    # Un solo valor, como antes.
+    assert cliente.get(f"/api/cobros/por-cobrar?aseguradora={dos}").json()["total"] == 1
+    assert cliente.get("/api/cobros/por-cobrar?vendedor=x").status_code == 422
+
+
+def test_hu047_varios_valores_no_agregan_consultas(cartera, cobrador):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def consultas(**filtros) -> int:
+        with CaptureQueriesContext(connection) as contexto:
+            listar(cobrador, **filtros)
+        return len(contexto.captured_queries)
+
+    uno, dos = cartera["uno"].pk, cartera["dos"].pk
+    assert consultas(aseguradora=[uno, dos], vendedor_excluir=[1]) == consultas(aseguradora=uno)
+    # Con dos estados el total se cuenta aparte (los chips podrían solaparse): una más.
+    assert consultas(estado=["vencida", "parcial"]) == consultas(estado="vencida") + 1

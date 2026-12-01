@@ -1,9 +1,20 @@
 /** HU-033 — módulo Cobros: listado Por cobrar (`GET /api/cobros/por-cobrar`). */
 
 import { pedir } from './client';
+import {
+  claveDe,
+  enConsulta,
+  escribirSeleccion,
+  id,
+  leerSeleccion,
+  unoDe,
+  type Seleccion,
+} from '../components/filtros/seleccion';
 import type { EstadoCuota } from './expediente';
 
 export type ChipPorCobrar = 'todas' | 'vencida' | 'parcial' | 'pendiente';
+/** Un estado de cuota de los chips (sin «Todas»). */
+export type EstadoChipCobro = Exclude<ChipPorCobrar, 'todas'>;
 
 export type CuotaPorCobrar = {
   id: number;
@@ -42,39 +53,36 @@ export type PaginaPorCobrar = {
   vendedores: Opcion[];
 };
 
-/** Filtros del listado; también viven en la URL para volver con los mismos (como HU-012). */
+/**
+ * Filtros del listado; también viven en la URL para volver con los mismos (como HU-012). HU-047:
+ * varios estados (chips), varias aseguradoras y vendedores, o «todos menos» (`_excluir`).
+ */
 export type EstadoPorCobrar = {
   q: string;
-  estado: ChipPorCobrar;
-  aseguradora: number | null;
-  vendedor: number | null;
+  /** Vacío: «Todas». */
+  estado: EstadoChipCobro[];
+  aseguradora: Seleccion;
+  vendedor: Seleccion;
   desde: string;
   hasta: string;
   pagina: number;
 };
 
-const CHIPS: ChipPorCobrar[] = ['todas', 'vencida', 'parcial', 'pendiente'];
+const ESTADOS: EstadoChipCobro[] = ['vencida', 'parcial', 'pendiente'];
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-
-function entero(valor: string | null): number | null {
-  if (valor === null || !/^\d+$/.test(valor)) return null;
-  const n = Number(valor);
-  return n > 0 ? n : null;
-}
 
 const fecha = (valor: string | null) => (valor !== null && FECHA.test(valor) ? valor : '');
 
-/** Lee los filtros desde `?q=&estado=&aseguradora=&vendedor=&desde=&hasta=&pagina=`. */
+/** Lee los filtros desde `?q=&estado=&aseguradora=&vendedor=&desde=&hasta=&pagina=` (HU-047). */
 export function leerPorCobrar(params: URLSearchParams): EstadoPorCobrar {
-  const estado = params.get('estado') as ChipPorCobrar | null;
   return {
     q: params.get('q') ?? '',
-    estado: estado !== null && CHIPS.includes(estado) ? estado : 'todas',
-    aseguradora: entero(params.get('aseguradora')),
-    vendedor: entero(params.get('vendedor')),
+    estado: leerSeleccion(params, 'estado', unoDe(ESTADOS)).valores,
+    aseguradora: leerSeleccion(params, 'aseguradora', id),
+    vendedor: leerSeleccion(params, 'vendedor', id),
     desde: fecha(params.get('desde')),
     hasta: fecha(params.get('hasta')),
-    pagina: entero(params.get('pagina')) ?? 1,
+    pagina: id(params.get('pagina') ?? '') ?? 1,
   };
 }
 
@@ -82,13 +90,18 @@ export function leerPorCobrar(params: URLSearchParams): EstadoPorCobrar {
 export function escribirPorCobrar(e: EstadoPorCobrar): URLSearchParams {
   const params = new URLSearchParams();
   if (e.q.trim() !== '') params.set('q', e.q);
-  if (e.estado !== 'todas') params.set('estado', e.estado);
-  if (e.aseguradora !== null) params.set('aseguradora', String(e.aseguradora));
-  if (e.vendedor !== null) params.set('vendedor', String(e.vendedor));
+  for (const estado of e.estado) params.append('estado', estado);
+  escribirSeleccion(params, 'aseguradora', e.aseguradora);
+  escribirSeleccion(params, 'vendedor', e.vendedor);
   if (e.desde !== '') params.set('desde', e.desde);
   if (e.hasta !== '') params.set('hasta', e.hasta);
   if (e.pagina > 1) params.set('pagina', String(e.pagina));
   return params;
+}
+
+/** Clave estable de los filtros, para las dependencias de la consulta. */
+export function clavePorCobrar(e: EstadoPorCobrar): string {
+  return [e.q, e.estado.join('|'), claveDe(e.aseguradora), claveDe(e.vendedor), e.desde, e.hasta, e.pagina].join(';');
 }
 
 export function listarPorCobrar(e: EstadoPorCobrar, signal?: AbortSignal): Promise<PaginaPorCobrar> {
@@ -96,9 +109,9 @@ export function listarPorCobrar(e: EstadoPorCobrar, signal?: AbortSignal): Promi
   return pedir<PaginaPorCobrar>('/cobros/por-cobrar', {
     query: {
       q: q !== '' ? q : undefined,
-      estado: e.estado !== 'todas' ? e.estado : undefined,
-      aseguradora: e.aseguradora ?? undefined,
-      vendedor: e.vendedor ?? undefined,
+      estado: e.estado,
+      ...enConsulta('aseguradora', e.aseguradora),
+      ...enConsulta('vendedor', e.vendedor),
       desde: e.desde || undefined,
       hasta: e.hasta || undefined,
       pagina: e.pagina,

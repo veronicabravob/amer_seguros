@@ -15,6 +15,7 @@ from django.db.models import Count, F, OuterRef, QuerySet, Subquery, Sum
 from apps.catalogos.models import Aseguradora
 from apps.comisiones.models import Vendedor
 from apps.core.busqueda import normalizar
+from apps.core.filtros import aplicar, filtrar_por_condiciones, total_de
 from apps.polizas import cuotas
 from apps.polizas import services as polizas
 from apps.polizas.models import Cuota, Poliza
@@ -28,10 +29,14 @@ SALDO = F("valor") - F("valor_pagado")
 
 @dataclass
 class Filtros:
+    """HU-047: estado, aseguradora y vendedor admiten un valor o una lista; `_excluir` excluye."""
+
     q: str | None = None
-    estado: str | None = None
-    aseguradora: int | None = None
-    vendedor: int | None = None
+    estado: list[str] | str | None = None
+    aseguradora: list[int] | int | None = None
+    aseguradora_excluir: list[int] | int | None = None
+    vendedor: list[int] | int | None = None
+    vendedor_excluir: list[int] | int | None = None
     desde: date | None = None
     hasta: date | None = None
 
@@ -47,10 +52,10 @@ def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
     if filtros.q and normalizar(filtros.q):
         coinciden = polizas.buscar_texto(polizas.polizas_visibles(usuario), filtros.q)
         consulta = consulta.filter(poliza__in=coinciden)
-    if filtros.aseguradora:
-        consulta = consulta.filter(poliza__aseguradora_id=filtros.aseguradora)
-    if filtros.vendedor:
-        consulta = consulta.filter(poliza__vendedor_id=filtros.vendedor)
+    consulta = aplicar(
+        consulta, "poliza__aseguradora_id", filtros.aseguradora, filtros.aseguradora_excluir
+    )
+    consulta = aplicar(consulta, "poliza__vendedor_id", filtros.vendedor, filtros.vendedor_excluir)
     if filtros.desde:
         consulta = consulta.filter(fecha_vencimiento__gte=filtros.desde)
     if filtros.hasta:
@@ -126,11 +131,10 @@ def listar(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) ->
     tam = max(1, min(tam, TAM_MAXIMO))
     sin_estado = _filtrar_sin_estado(usuario, filtros)
     cuenta = conteos(sin_estado, dia)
-    if filtros.estado:
-        filtradas = sin_estado.filter(cuotas.condicion_estado(filtros.estado, dia))
-        total = cuenta[filtros.estado]
-    else:
-        filtradas, total = sin_estado, cuenta["todas"]
+    filtradas = filtrar_por_condiciones(
+        sin_estado, filtros.estado, lambda e: cuotas.condicion_estado(e, dia)
+    )
+    total = total_de(cuenta, filtros.estado, filtradas, "todas")
     paginas = max(1, math.ceil(total / tam))
     pagina = max(1, min(pagina, paginas))
     inicio = (pagina - 1) * tam

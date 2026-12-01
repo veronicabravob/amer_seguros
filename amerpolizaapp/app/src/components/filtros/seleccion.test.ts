@@ -103,6 +103,8 @@ describe('búsqueda y normalización', () => {
     expect(normalizarSeleccion({ valores: [1, 2, 3], excluir: false }, RAMOS)).toEqual(todos());
     expect(normalizarSeleccion({ valores: [1, 2, 3], excluir: true }, RAMOS).valores).toHaveLength(3);
     expect(normalizarSeleccion({ valores: [], excluir: true }, RAMOS)).toEqual(todos());
+    // Con una sola opción, elegirla es explícito.
+    expect(normalizarSeleccion({ valores: [1], excluir: false }, RAMOS.slice(0, 1)).valores).toEqual([1]);
   });
 
   it('cuenta los filtros activos', () => {

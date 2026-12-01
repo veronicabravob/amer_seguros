@@ -165,14 +165,15 @@ export function resumen<T extends string | number>(
 
 /**
  * Normaliza lo elegido: incluir todas las opciones es lo mismo que «Todos» (no restringe y no
- * ensucia la URL). Excluirlas todas sí se respeta (deja la lista vacía).
+ * ensucia la URL). Excluirlas todas sí se respeta (deja la lista vacía). Con una sola opción,
+ * elegirla es una decisión explícita y se respeta.
  */
 export function normalizarSeleccion<T extends string | number>(
   s: Seleccion<T>,
   opciones: Opcion<T>[],
 ): Seleccion<T> {
   if (s.valores.length === 0) return todos();
-  if (!s.excluir && opciones.length > 0 && opciones.every((o) => s.valores.includes(o.valor))) {
+  if (!s.excluir && opciones.length > 1 && opciones.every((o) => s.valores.includes(o.valor))) {
     return todos();
   }
   return s;
