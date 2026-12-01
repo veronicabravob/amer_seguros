@@ -234,7 +234,7 @@ class ArchivoCliente(ModeloAuditable):
     archivo = models.FileField("archivo", upload_to=ruta_archivo_cliente, max_length=255)
     nombre = models.CharField("nombre original", max_length=255)
     tamano = models.PositiveIntegerField("tamaño en bytes")
-    tipo_contenido = models.CharField("tipo de contenido", max_length=60)
+    tipo_contenido = models.CharField("tipo de contenido", max_length=100)
     sha256 = models.CharField("huella SHA-256", max_length=64)
     eliminado = models.BooleanField("eliminado", default=False, db_index=True)
     eliminado_en = models.DateTimeField("eliminado en", null=True, blank=True)

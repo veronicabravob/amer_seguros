@@ -7,7 +7,7 @@ Define cómo se adjuntan, descargan y eliminan lógicamente los soportes del exp
 
 ### Requirement: Carga de archivo válido
 
-Quien puede editar la póliza DEBE (MUST) poder cargar un PDF, JPG o PNG de hasta 70 MB. El archivo
+Quien puede editar la póliza DEBE (MUST) poder cargar un PDF, JPG, PNG, DOCX o XLSX de hasta 70 MB. El archivo
 DEBE aparecer en la pestaña "Archivos" con su nombre, tamaño, quién lo subió y cuándo, aumentar el
 contador de la pestaña y dejar un evento en la actividad. Los archivos DEBEN guardarse fuera del
 repositorio de código.
@@ -19,13 +19,13 @@ repositorio de código.
 
 ### Requirement: Tipo no permitido
 
-El sistema DEBE (MUST) rechazar los archivos que no sean PDF, JPG o PNG, por extensión o por
+El sistema DEBE (MUST) rechazar los archivos que no sean PDF, JPG, PNG, DOCX o XLSX, por extensión o por
 contenido, indicando los formatos válidos.
 
 #### Scenario: Archivo con extensión no admitida
 
 - **WHEN** el asesor intenta cargar un archivo `.exe`
-- **THEN** el sistema lo rechaza indicando que los formatos válidos son PDF, JPG o PNG y no se agrega nada
+- **THEN** el sistema lo rechaza indicando que los formatos válidos son PDF, JPG, PNG, DOCX o XLSX y no se agrega nada
 
 ### Requirement: Tamaño máximo
 

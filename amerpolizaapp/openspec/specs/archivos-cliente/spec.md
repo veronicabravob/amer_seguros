@@ -8,7 +8,7 @@ Define cómo se adjuntan, descargan y eliminan lógicamente los documentos de la
 ### Requirement: Carga de archivo del cliente
 
 Quien puede editar clientes (`clientes.editar`) DEBE (MUST) poder cargar en la ficha del cliente
-un PDF, JPG o PNG de hasta 70 MB. El archivo DEBE aparecer en la sección "Archivos del cliente"
+un PDF, JPG, PNG, DOCX o XLSX de hasta 70 MB. El archivo DEBE aparecer en la sección "Archivos del cliente"
 con su nombre, tamaño, quién lo subió y cuándo, aumentar el contador de la sección y dejar un
 evento en la actividad del cliente. Los archivos DEBEN guardarse fuera del repositorio de código.
 
@@ -19,13 +19,13 @@ evento en la actividad del cliente. Los archivos DEBEN guardarse fuera del repos
 
 ### Requirement: Tipo no permitido en archivos del cliente
 
-El sistema DEBE (MUST) rechazar los archivos del cliente que no sean PDF, JPG o PNG, por extensión
+El sistema DEBE (MUST) rechazar los archivos del cliente que no sean PDF, JPG, PNG, DOCX o XLSX, por extensión
 o por contenido, indicando los formatos válidos.
 
 #### Scenario: Archivo con extensión no admitida en la ficha
 
 - **WHEN** el asesor intenta cargar un archivo `.exe` en la ficha del cliente
-- **THEN** el sistema lo rechaza indicando que los formatos válidos son PDF, JPG o PNG y no se agrega nada
+- **THEN** el sistema lo rechaza indicando que los formatos válidos son PDF, JPG, PNG, DOCX o XLSX y no se agrega nada
 
 ### Requirement: Tamaño máximo de archivos del cliente
 

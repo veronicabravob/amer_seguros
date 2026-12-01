@@ -71,7 +71,7 @@ test.describe('Requirement · Tipo no permitido', () => {
 
     await page.getByTestId('archivo-carga').setInputFiles(EXE);
 
-    await expect(page.getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG o PNG');
+    await expect(page.getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG, PNG, DOCX o XLSX');
     await expect(page.getByTestId('archivos-vacio')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('hu-028-ca2-tipo.png'), fullPage: true });
 

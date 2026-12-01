@@ -40,8 +40,17 @@ FORMATOS = {
     ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
     ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
     ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    # Office Open XML es un .zip: la firma sólo confirma el contenedor, no que sea Word o Excel.
+    ".docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"PK\x03\x04",
+    ),
+    ".xlsx": (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        b"PK\x03\x04",
+    ),
 }
-FORMATOS_TEXTO = "PDF, JPG o PNG"
+FORMATOS_TEXTO = "PDF, JPG, PNG, DOCX o XLSX"
 
 MENSAJE_TIPO = f"Formato no permitido. Los formatos válidos son {FORMATOS_TEXTO}"
 MENSAJE_CONTENIDO = "El contenido del archivo no corresponde a un {formato} válido"

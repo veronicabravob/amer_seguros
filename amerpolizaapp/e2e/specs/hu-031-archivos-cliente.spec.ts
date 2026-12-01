@@ -108,7 +108,7 @@ test.describe('Requirement · Tipo no permitido en archivos del cliente', () => 
 
     await seccion(page).getByTestId('archivo-carga').setInputFiles(EXE);
 
-    await expect(seccion(page).getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG o PNG');
+    await expect(seccion(page).getByTestId('archivo-error')).toContainText('Los formatos válidos son PDF, JPG, PNG, DOCX o XLSX');
     await expect(seccion(page).getByTestId('archivos-vacio')).toBeVisible();
     await seccion(page).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('hu-031-ca2-tipo.png'), fullPage: true });

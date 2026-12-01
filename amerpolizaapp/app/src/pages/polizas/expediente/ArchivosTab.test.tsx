@@ -63,7 +63,7 @@ describe('HU-028 · archivos', () => {
     montar();
     await screen.findByTestId('archivos-vacio');
     await usuario.upload(screen.getByTestId('archivo-carga'), new File(['MZ'], 'programa.exe'));
-    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG o PNG');
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG, PNG, DOCX o XLSX');
     expect(api.subirArchivo).not.toHaveBeenCalled();
   });
 
@@ -129,7 +129,7 @@ describe('ayudas de archivos', () => {
     expect(api.validarArchivo({ name: 'a.PDF', size: 10 })).toBeNull();
     expect(api.validarArchivo({ name: 'a.png', size: 0 })).toBe('El archivo está vacío');
     expect(api.validarArchivo({ name: 'a.jpg', size: api.TAMANO_MAXIMO_ARCHIVO + 1 })).toContain('70 MB');
-    expect(api.validarArchivo({ name: 'a.exe', size: 10 })).toContain('PDF, JPG o PNG');
+    expect(api.validarArchivo({ name: 'a.exe', size: 10 })).toContain('PDF, JPG, PNG, DOCX o XLSX');
   });
 });
 

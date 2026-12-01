@@ -115,7 +115,7 @@ describe('HU-031 · archivos del cliente', () => {
     montar();
     await screen.findByTestId('archivos-vacio');
     await usuario.upload(screen.getByTestId('archivo-carga'), new File(['MZ'], 'programa.exe'));
-    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG o PNG');
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG, PNG, DOCX o XLSX');
     expect(archivosApi.subirArchivoCliente).not.toHaveBeenCalled();
   });
 

@@ -276,7 +276,7 @@ def cargar_archivo(
     archivo: UploadedFile | None = File(None),
     tipo_documento: str | None = Form(None),
 ):
-    """PDF, JPG o PNG de hasta 70 MB, validado por contenido → 201; si no, 422 en `archivo`.
+    """PDF, JPG, PNG, DOCX o XLSX de hasta 70 MB, validado por contenido → 201; si no, 422.
 
     `tipo_documento` (opcional): `cedula`, `rut`, `camara_comercio`, `autorizacion_datos` u
     `otro`; otro valor → 422 en `tipo_documento`.

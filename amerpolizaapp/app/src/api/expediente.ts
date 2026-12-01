@@ -105,9 +105,12 @@ export type ArchivoPoliza = {
 /** RN-1: 70 MB. El backend vuelve a validar (formato por contenido incluido). */
 export const TAMANO_MAXIMO_ARCHIVO = 70 * 1024 * 1024;
 export const FORMATOS_ARCHIVO = {
-  extensiones: ['.pdf', '.jpg', '.jpeg', '.png'],
-  accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
-  texto: 'PDF, JPG o PNG',
+  extensiones: ['.pdf', '.jpg', '.jpeg', '.png', '.docx', '.xlsx'],
+  accept:
+    '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,application/pdf,image/jpeg,image/png,' +
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document,' +
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  texto: 'PDF, JPG, PNG, DOCX o XLSX',
 } as const;
 
 /** 2048 → "2 KB"; 1572864 → "1,5 MB". */

@@ -19,6 +19,9 @@ pytestmark = pytest.mark.usefixtures("hoy_fijo")
 PDF = b"%PDF-1.4\n% ficticio de prueba\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+ZIP = b"PK\x03\x04" + b"\x00" * 32  # contenedor de Word y Excel (Office Open XML)
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def subido(nombre="poliza-firmada.pdf", contenido=PDF, tipo="application/pdf"):
@@ -74,6 +77,8 @@ def test_hu028_ca1_deja_el_evento_en_la_actividad(poliza, usuario_admin):
         ("foto.png", PNG, "image/png"),
         ("cedula.JPG", JPG, "image/jpeg"),
         ("cedula.jpeg", JPG, "image/jpeg"),
+        ("contrato.DOCX", ZIP, DOCX),
+        ("presupuesto.xlsx", ZIP, XLSX),
     ],
 )
 def test_hu028_rn1_imagenes_validas(poliza, usuario_admin, nombre, contenido, tipo):
@@ -104,6 +109,9 @@ def test_hu028_nombre_largo_se_recorta_conservando_la_extension():
         (subido("nota.txt", b"hola"), archivos.MENSAJE_TIPO),
         (subido("disfrazado.pdf", b"MZ\x90\x00 no es un pdf"), "no corresponde a un PDF válido"),
         (subido("imagen.jpeg", PNG), "no corresponde a un JPG válido"),
+        (subido("falso.docx", PDF), "no corresponde a un DOCX válido"),
+        (subido("falso.xlsx", PNG), "no corresponde a un XLSX válido"),
+        (subido("antiguo.doc", ZIP), archivos.MENSAJE_TIPO),
         (subido("vacio.pdf", b""), archivos.MENSAJE_VACIO),
         (None, archivos.MENSAJE_SIN_ARCHIVO),
     ],
@@ -116,8 +124,14 @@ def test_hu028_ca2_formato_no_permitido(poliza, usuario_admin, archivo, mensaje)
     assert not ArchivoPoliza.objects.exists()
 
 
+def test_hu028_el_tipo_de_contenido_cabe_en_la_columna():
+    """SQLite no aplica `max_length`; PostgreSQL sí: el MIME más largo debe caber."""
+    campo = ArchivoPoliza._meta.get_field("tipo_contenido")
+    assert all(len(tipo) <= campo.max_length for tipo, _ in archivos.FORMATOS.values())
+
+
 def test_hu028_ca2_el_mensaje_indica_los_formatos_validos():
-    assert "PDF, JPG o PNG" in archivos.MENSAJE_TIPO
+    assert "PDF, JPG, PNG, DOCX o XLSX" in archivos.MENSAJE_TIPO
 
 
 def test_hu028_ca3_tamano_maximo(poliza, usuario_admin):
