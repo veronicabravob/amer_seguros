@@ -13,7 +13,7 @@
 
 ## 3. E2E y cierre
 
-- [ ] 3.1 `e2e/specs/hu-041-comercial-vendedor.spec.ts`: un `test()` por escenario visible (los del comando, con pytest) y ajuste de `hu-019-usuarios.spec.ts`
-- [ ] 3.2 `docs/hu/HU-041-comercial-vendedor.md`
-- [ ] 3.3 Gate (ruff, makemigrations, pytest, tsc, oxlint, vitest, e2e de la HU y afectadas, openspec validate)
-- [ ] 3.4 Archivar el cambio y fusionar las specs
+- [x] 3.1 `e2e/specs/hu-041-comercial-vendedor.spec.ts`: un `test()` por escenario visible (los del comando, con pytest) y ajuste de `hu-019-usuarios.spec.ts`
+- [x] 3.2 `docs/hu/HU-041-comercial-vendedor.md`
+- [x] 3.3 Gate (ruff, makemigrations, pytest, tsc, oxlint, vitest, e2e de la HU y afectadas, openspec validate)
+- [x] 3.4 Archivar el cambio y fusionar las specs
