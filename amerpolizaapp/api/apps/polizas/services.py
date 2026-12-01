@@ -32,7 +32,8 @@ TAM_PAGINA = 25  # RN-4
 TAM_MAXIMO = 100
 
 # Claves del chip de estado (`?estado=`) y de `conteos`.
-ESTADOS_FILTRO = ("vigente", "por_vencer", "vencida", "nueva")
+# HU-045: "cancelada" deja sólo las pólizas con estado Cancelada.
+ESTADOS_FILTRO = ("vigente", "por_vencer", "vencida", "nueva", "cancelada")
 
 
 def hoy() -> date:
@@ -110,7 +111,9 @@ def fila(poliza: Poliza, dia: date, pendientes: list[str] | None = None) -> dict
 
 
 def _condicion_estado(estado: str, dia: date) -> Q:
-    """El chip como condición SQL (RN-1 y D3). Sólo las pólizas con `estado = Vigente`."""
+    """El chip como condición SQL (RN-1 y D3). Los de vigencia, sólo con `estado = Vigente`."""
+    if estado == "cancelada":
+        return Q(estado=Poliza.Estado.CANCELADA)
     vigentes = Q(estado=Poliza.Estado.VIGENTE)
     limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
     if estado == "vencida":
@@ -394,7 +397,63 @@ def detalle(usuario, poliza_id: int) -> dict:
             "exigidos": [documentos.como_dict(t) for t in documentos.exigidos(poliza.ramo)],
             "pendientes": base["documentos_pendientes"],
         },
+        "observaciones": poliza.observaciones,
+        # HU-045: ¿se puede cancelar? (y por qué no), si este usuario puede, y la cancelación.
+        "cancelar": _disponibilidad_cancelacion(poliza),
+        "puede_cancelar": puede(usuario, "polizas.cancelar"),
+        "cancelacion": _datos_cancelacion(poliza, ve_comision),
+        # HU-045 D8: ¿se puede reactivar? (mismo permiso que cancelar).
+        "reactivar": _disponibilidad_reactivar(poliza),
     }
+
+
+def _disponibilidad_cancelacion(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .cancelacion import disponibilidad
+
+    return asdict(disponibilidad(poliza, hoy()))
+
+
+def _datos_cancelacion(poliza: Poliza, ve_comision: bool) -> dict | None:
+    from .cancelacion import datos_de
+
+    return datos_de(poliza, ve_comision)
+
+
+def _disponibilidad_reactivar(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .cancelacion import disponibilidad_reactivar
+
+    return asdict(disponibilidad_reactivar(poliza))
+
+
+# --- HU-044 D4: observaciones ---------------------------------------------------------------
+
+
+@transaction.atomic
+def editar_observaciones(usuario, poliza_id: int, observaciones: str, request=None) -> Poliza:
+    """Cambia las observaciones de la póliza (quien puede editarla) y deja la edición en la
+    bitácora con el texto anterior y el nuevo. Sin cambio real no escribe nada."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    exigir_edicion(usuario, poliza, request)
+    antes = poliza.observaciones
+    poliza.observaciones = (observaciones or "").strip()
+    if poliza.observaciones == antes:
+        return poliza
+    # Sólo este campo: una póliza importada con datos que hoy no pasarían `full_clean` (p. ej.
+    # prima en cero) también admite notas. El largo lo limita el esquema de entrada.
+    poliza.actualizado_por = usuario
+    poliza.save(update_fields=["observaciones", "actualizado_por", "actualizado_en"])
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        poliza,
+        resumen="Editó las observaciones",
+        datos={"cambios": {"observaciones": {"antes": antes, "despues": poliza.observaciones}}},
+    )
+    return poliza
 
 
 def documentos_requeridos(

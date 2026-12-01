@@ -46,6 +46,9 @@ vi.mock('../../api/clientes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/clientes')>()),
   listarClientes: vi.fn(),
   obtenerCliente: vi.fn(),
+  crearCliente: vi.fn(),
+  posiblesDuplicados: vi.fn(),
+  validarDocumento: vi.fn(),
 }));
 
 const ASEGURADORAS = [
@@ -446,6 +449,24 @@ describe('HU-014 · asistente de emisión', () => {
     expect(screen.getByTestId('resumen-vendedor')).toHaveTextContent('Carlos Rincón');
     expect(screen.queryByTestId('resumen-comision')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['Asesor comercial', 'Tu cuenta no está enlazada a un vendedor. Pide al Administrador que la enlace en Configuración › Usuarios.'],
+    ['Administrador', 'No hay vendedores activos. Créalos en Configuración › Vendedores.'],
+  ])('HU-041 · sin vendedor que asignar, el %s ve un mensaje claro', async (perfil, mensaje) => {
+    vi.mocked(emision.listarVendedoresAsignables).mockResolvedValue([]);
+    const usuario = userEvent.setup();
+    montar('/polizas/nueva', perfil);
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(await screen.findByTestId('vendedor-sin-enlace')).toHaveTextContent(mensaje);
+    expect(screen.queryByTestId('campo-vendedor_id')).not.toBeInTheDocument();
+  });
 });
 
 describe('api/emision', () => {
@@ -787,5 +808,221 @@ describe('HU-032 · documentos obligatorios en el paso 4', () => {
     expect(JSON.parse(formulario.get('datos') as string)).toMatchObject({ numero: 'AUT-9' });
     expect((formulario.get('documento_poliza') as File).name).toBe('caratula.pdf');
     expect(formulario.has('documento_cedula')).toBe(false);
+  });
+});
+
+describe('HU-044 · contrato, número único, cliente nuevo y observaciones', () => {
+  const pdf = (nombre: string) => new File(['%PDF-1.4'], nombre, { type: 'application/pdf' });
+
+  beforeEach(() => {
+    vi.mocked(clientes.crearCliente).mockReset();
+    vi.mocked(clientes.posiblesDuplicados).mockReset().mockResolvedValue([]);
+    vi.mocked(clientes.validarDocumento)
+      .mockReset()
+      .mockImplementation(async (_tipo, documento) => ({ disponible: true, documento, mensaje: '' }));
+  });
+
+  async function hastaElPasoCuatro(usuario: ReturnType<typeof userEvent.setup>, observacion = '') {
+    montar();
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    if (observacion) await usuario.type(screen.getByTestId('campo-observaciones'), observacion);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+  }
+
+  it('D2 · un número de la misma aseguradora avisa, enlaza a la póliza y no deja avanzar', async () => {
+    vi.mocked(emision.validarNumero).mockResolvedValue({
+      disponible: false,
+      mensaje: 'Ya existe la póliza Nº AUT-1 (HDI Seguros, Cliente Ficticio)',
+      poliza: { id: 31, numero: 'AUT-1', aseguradora: 'HDI Seguros', cliente: 'Cliente Ficticio' },
+      misma_aseguradora: true,
+    });
+    const usuario = userEvent.setup();
+    montar();
+    await pasoUno(usuario);
+
+    const aviso = await screen.findByTestId('numero-existente');
+    expect(aviso).toHaveTextContent('Ya existe la póliza Nº AUT-1 (HDI Seguros, Cliente Ficticio)');
+    const enlace = screen.getByTestId('link-poliza-existente');
+    expect(enlace).toHaveAttribute('href', '/polizas/31?tab=archivos');
+    expect(enlace).toHaveTextContent('Ir a la póliza para subir los anexos');
+    expect(aviso).toHaveAttribute('data-bloquea', 'si');
+    // Se vuelve a consultar con la aseguradora elegida.
+    expect(emision.validarNumero).toHaveBeenCalledWith('AUT-1', 1, expect.anything());
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 1 de 4');
+
+    // Al cambiar el número por uno libre, el aviso desaparece.
+    vi.mocked(emision.validarNumero).mockResolvedValue({ disponible: true, mensaje: '', poliza: null });
+    await usuario.type(screen.getByTestId('campo-numero'), '-B');
+    await waitFor(() => expect(screen.queryByTestId('numero-existente')).not.toBeInTheDocument());
+  });
+
+  it('D2 · en otra aseguradora sólo advierte y deja avanzar', async () => {
+    vi.mocked(emision.validarNumero).mockResolvedValue({
+      disponible: true,
+      mensaje: 'Ya existe la póliza Nº AUT-1 (HDI Seguros, Cliente Ficticio) en otra aseguradora',
+      poliza: { id: 31, numero: 'AUT-1', aseguradora: 'HDI Seguros', cliente: 'Cliente Ficticio' },
+      misma_aseguradora: false,
+    });
+    const usuario = userEvent.setup();
+    montar();
+    await pasoUno(usuario);
+
+    const aviso = await screen.findByTestId('numero-existente');
+    expect(aviso).toHaveTextContent('en otra aseguradora');
+    expect(aviso).toHaveAttribute('data-bloquea', 'no');
+    expect(screen.getByTestId('link-poliza-existente')).toHaveAttribute('href', '/polizas/31?tab=archivos');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+  });
+
+  it('D3 · crea el cliente desde el asistente y lo deja como tomador', async () => {
+    vi.mocked(clientes.listarClientes).mockResolvedValue({ resultados: [] } as unknown as clientes.PaginaClientes);
+    vi.mocked(clientes.crearCliente).mockResolvedValue({ id: 77, nombre: 'Ana Ficticia Ruiz' } as clientes.ClienteApi);
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.type(screen.getByTestId('campo-cliente_id'), 'Ana Ficticia');
+    await usuario.click(screen.getByTestId('btn-crear-cliente-rapido'));
+
+    expect(screen.getByTestId('rapido-nombres')).toHaveValue('Ana Ficticia');
+    await usuario.click(screen.getByTestId('btn-guardar-cliente-rapido'));
+    expect(screen.getByTestId('rapido-error-documento')).toHaveTextContent('Este campo es obligatorio');
+    expect(clientes.crearCliente).not.toHaveBeenCalled();
+
+    await usuario.clear(screen.getByTestId('rapido-nombres'));
+    await usuario.type(screen.getByTestId('rapido-nombres'), 'Ana');
+    await usuario.type(screen.getByTestId('rapido-apellidos'), 'Ficticia Ruiz');
+    await usuario.type(screen.getByTestId('rapido-documento'), '1012345678');
+    await usuario.type(screen.getByTestId('rapido-telefono'), '3001234567');
+    await usuario.type(screen.getByTestId('rapido-ciudad'), 'Tunja');
+    await usuario.click(screen.getByTestId('btn-guardar-cliente-rapido'));
+
+    await waitFor(() => expect(screen.queryByTestId('cliente-rapido')).not.toBeInTheDocument());
+    expect(screen.getByTestId('campo-cliente_id')).toHaveValue('Ana Ficticia Ruiz');
+    expect(screen.queryByTestId('btn-crear-cliente-rapido')).not.toBeInTheDocument();
+    const [tipo, valores] = vi.mocked(clientes.crearCliente).mock.calls[0];
+    expect(tipo).toBe('Persona');
+    expect(valores).toMatchObject({
+      nombres: 'Ana',
+      apellidos: 'Ficticia Ruiz',
+      documento: '1012345678',
+      telefono: '3001234567',
+      ciudad: 'Tunja',
+    });
+  });
+
+  it('D3 · el diálogo avisa de un posible duplicado y permite usarlo', async () => {
+    vi.mocked(clientes.posiblesDuplicados).mockResolvedValue([
+      {
+        id: 12,
+        nombre: 'Ana Ficticia Ruiz',
+        tipo: 'Persona',
+        tipo_documento: 'C.C.',
+        documento: '',
+        telefono: '3001234567',
+        correo: '',
+        estado: 'Prospecto',
+        motivos: ['Mismo nombre', 'Mismo teléfono'],
+      },
+    ]);
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(screen.getByTestId('btn-crear-cliente-rapido'));
+    await usuario.type(screen.getByTestId('rapido-nombres'), 'Ana');
+    await usuario.type(screen.getByTestId('rapido-apellidos'), 'Ficticia Ruiz');
+    await usuario.tab();
+
+    expect(await screen.findByTestId('cliente-posibles-duplicados')).toHaveTextContent(
+      'Este cliente podría estar ya registrado',
+    );
+    expect(screen.getByTestId('cliente-duplicado')).toHaveTextContent('Mismo nombre, Mismo teléfono');
+    await usuario.click(screen.getByTestId('btn-usar-duplicado'));
+
+    expect(screen.queryByTestId('cliente-rapido')).not.toBeInTheDocument();
+    expect(screen.getByTestId('campo-cliente_id')).toHaveValue('Ana Ficticia Ruiz');
+    expect(clientes.crearCliente).not.toHaveBeenCalled();
+  });
+
+  it('D3 · un error del API se muestra en su campo y la empresa pide razón social', async () => {
+    vi.mocked(clientes.crearCliente).mockRejectedValue(
+      new ApiError(409, {
+        codigo: 'documento_duplicado',
+        mensaje: 'Ya existe un cliente con este documento',
+        campo: 'documento',
+      }),
+    );
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.type(screen.getByTestId('campo-cliente_id'), '900123');
+    await usuario.click(screen.getByTestId('btn-crear-cliente-rapido'));
+    expect(screen.getByTestId('rapido-documento')).toHaveValue('900123');
+    await usuario.click(screen.getByTestId('rapido-tipo-Empresa'));
+    expect(screen.getByTestId('rapido-tipo_documento')).toHaveValue('NIT');
+    expect(screen.queryByTestId('rapido-nombres')).not.toBeInTheDocument();
+    await usuario.type(screen.getByTestId('rapido-razon_social'), 'Ficticia Obras SAS');
+    await usuario.type(screen.getByTestId('rapido-telefono'), '6087654321');
+    await usuario.click(screen.getByTestId('btn-guardar-cliente-rapido'));
+
+    expect(await screen.findByTestId('rapido-error-documento')).toHaveTextContent(
+      'Ya existe un cliente con este documento',
+    );
+    expect(screen.getByTestId('cliente-rapido')).toBeInTheDocument();
+  });
+
+  it('D3 · sin clientes.crear no se ofrece crear el cliente', async () => {
+    montar('/polizas/nueva', 'Cobros');
+    await screen.findByTestId('campo-cliente_id');
+    expect(screen.queryByTestId('btn-crear-cliente-rapido')).not.toBeInTheDocument();
+  });
+
+  it('D4 · las observaciones se escriben en el paso 2, se ven en el resumen y viajan con la póliza', async () => {
+    vi.mocked(emision.emitirPoliza).mockResolvedValue({ id: 9 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario, 'Entregar original en sede');
+
+    expect(screen.getByTestId('resumen-observaciones')).toHaveTextContent('Entregar original en sede');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    const [formulario] = vi.mocked(emision.emitirPoliza).mock.calls[0];
+    expect(formulario.observaciones).toBe('Entregar original en sede');
+    expect(emision.cuerpoDeEmision({ ...formulario, observaciones: '  x  ' }).observaciones).toBe('x');
+  });
+
+  it('D1 · el contrato es un documento adicional opcional que viaja con la póliza', async () => {
+    vi.mocked(emision.emitirPoliza).mockResolvedValue({ id: 9 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    expect(screen.getByTestId('resumen-observaciones')).toHaveTextContent('—');
+    expect(await screen.findByTestId('documentos-adicionales')).toHaveTextContent('Contrato');
+    expect(screen.queryByTestId('documentos-obligatorios')).not.toBeInTheDocument();
+    await usuario.upload(screen.getByTestId('documento-contrato-archivo'), pdf('contrato.pdf'));
+    expect(screen.getByTestId('documento-contrato-nombre')).toHaveTextContent('contrato.pdf');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    const [, archivos] = vi.mocked(emision.emitirPoliza).mock.calls[0];
+    expect(Object.keys(archivos ?? {})).toEqual(['contrato']);
+  });
+
+  it('D1 · si la línea exige el contrato, se pide como obligatorio y no como adicional', async () => {
+    vi.mocked(documentos.documentosRequeridos).mockResolvedValue([
+      { tipo: 'contrato', etiqueta: 'Contrato', origen: 'cargar' },
+    ]);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    expect(await screen.findByTestId('documentos-obligatorios')).toHaveTextContent('Contrato');
+    expect(screen.queryByTestId('documentos-adicionales')).not.toBeInTheDocument();
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+    expect(screen.getByTestId('error-documento_contrato')).toHaveTextContent('Carga contrato: es obligatorio');
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
   });
 });

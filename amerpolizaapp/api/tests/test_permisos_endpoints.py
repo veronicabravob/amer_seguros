@@ -83,6 +83,12 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("POST", "/polizas/acciones-masivas"): "polizas.ver",
     ("GET", "/polizas/{poliza_id}"): "polizas.ver",
     ("GET", "/polizas/{poliza_id}/actividad"): "polizas.ver",
+    # HU-044 D4: las observaciones las edita quien edita la póliza (el Asesor, sólo las suyas).
+    ("PATCH", "/polizas/{poliza_id}/observaciones"): "polizas.editar",
+    # HU-045 D3: cancelar, sólo el Administrador.
+    ("POST", "/polizas/{poliza_id}/cancelar"): "polizas.cancelar",
+    ("GET", "/polizas/{poliza_id}/cancelacion/propuesta"): "polizas.cancelar",
+    ("POST", "/polizas/{poliza_id}/reactivar"): "polizas.cancelar",
     # Tablero (HU-038): el alcance de la cartera y de cada bloque lo decide `tablero.services`.
     ("GET", "/dashboard/resumen"): "dashboard.ver",
     # HU-047: opciones de los filtros del tablero, de la cartera visible.

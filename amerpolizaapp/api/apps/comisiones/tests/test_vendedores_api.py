@@ -139,3 +139,17 @@ def test_hu017_d7_solo_el_administrador(rol, cliente_de, crear_usuario, crear_ve
 
 def test_hu017_sin_sesion_401(cliente_api):
     assert cliente_api.get(URL).status_code == 401
+
+
+def test_hu041_filtro_sin_cuenta(cliente_admin, crear_vendedor, crear_usuario):
+    cuenta = crear_usuario(
+        correo="enlazada@amerseguros.com", nombre="Cuenta Enlazada", rol=Usuario.Rol.ASESOR
+    )
+    crear_vendedor("Con Cuenta", usuario=cuenta)
+    crear_vendedor("Sin Cuenta")
+
+    sin = cliente_admin.get(URL, {"sin_cuenta": "true"}).json()["resultados"]
+    con = cliente_admin.get(URL, {"sin_cuenta": "false"}).json()["resultados"]
+
+    assert [v["nombre"] for v in sin] == ["Sin Cuenta"]
+    assert [(v["nombre"], v["usuario"]) for v in con] == [("Con Cuenta", "Cuenta Enlazada")]

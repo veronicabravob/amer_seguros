@@ -68,3 +68,27 @@ def test_hu047_endpoint_de_clientes_con_listas_y_exclusion(cliente_asesor, crear
     assert numeros(r.content) == {"Andina SAS", "Boyacá SAS"}
     cuerpo = {"formato": "csv", "filtros": {"ciudad_excluir": ["tunja"]}}
     assert numeros(cliente_asesor.post("/api/exportar/clientes", cuerpo).content) == {"Boyacá SAS"}
+
+
+def test_hu047_hu042_filtros_multiples_y_rango_de_fechas_a_la_vez(
+    usuario_asesor, hoy_fijo, crear_poliza, crear_aseguradora
+):
+    from datetime import timedelta
+
+    otra = crear_aseguradora(nombre="Otra Aseguradora", nit="860.004.875-6")
+    dentro = crear_poliza(inicio=-5, fin=200, fecha_expedicion=hoy_fijo - timedelta(days=5))
+    crear_poliza(
+        inicio=-60, fin=200, fecha_expedicion=hoy_fijo - timedelta(days=60)
+    )  # fuera del rango
+    crear_poliza(
+        inicio=-5, fin=200, fecha_expedicion=hoy_fijo - timedelta(days=5), aseguradora=otra
+    )
+
+    filtros = {
+        "estado": ["vigente", "por_vencer"],
+        "aseguradora_excluir": [otra.pk],
+        "desde": hoy_fijo - timedelta(days=10),
+        "hasta": hoy_fijo,
+    }
+    archivo = services.exportar(usuario_asesor, "polizas", "csv", filtros=filtros)
+    assert numeros(archivo.contenido) == {dentro.numero}

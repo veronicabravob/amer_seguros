@@ -7,12 +7,13 @@
   vendedores, clientes por documento, pólizas por número) que usan los pasos siguientes.
 """
 
+import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import DataError, IntegrityError, models, transaction
 from django.utils import timezone
 
 from apps.core.services import guardar
@@ -21,6 +22,7 @@ from .lector import Fila
 from .models import RegistroImportado
 
 ERROR = "error"
+MENSAJE_FUERA_DE_RANGO = "Algún dato es demasiado largo o está fuera de rango: no se importa"
 ADVERTENCIA = "advertencia"
 INFO = "info"
 
@@ -204,6 +206,13 @@ def persistir(
         ctx.anotar(entidad, fila, Aviso("", "", f"No se pudo guardar: {error}", ERROR))
         contador.errores += 1
         return False
+    except DataError:
+        # HU-048: un dato que no cabe en su columna (PostgreSQL) no aborta la corrida.
+        ctx.anotar(entidad, fila, Aviso("", "", MENSAJE_FUERA_DE_RANGO, ERROR))
+        contador.errores += 1
+        if not nuevo:
+            obj.refresh_from_db()
+        return False
     if nuevo:
         contador.creados += 1
     else:
@@ -222,15 +231,35 @@ def fijar_creado_en(obj: models.Model, momento: datetime | None) -> None:
         obj.creado_en = momento
 
 
+def _largo(campo: str) -> int:
+    return RegistroImportado._meta.get_field(campo).max_length
+
+
+def clave_de_origen(identificador) -> str:
+    """El identificador tal cual o, si no cabe en la columna (120), su comienzo más una huella.
+
+    HU-048: el `IDENTIFICADOR` sale de una celda cruda del Excel. Recortarlo sin más podría
+    juntar dos filas distintas con el mismo comienzo; con la huella (SHA-1 del texto completo)
+    sigue siendo único y estable entre corridas. Lo usan todas las lecturas y escrituras.
+    """
+    texto = str(identificador or "")
+    largo = _largo("identificador")
+    if len(texto) <= largo:
+        return texto
+    huella = hashlib.sha1(texto.encode("utf-8")).hexdigest()[:16]  # noqa: S324 - no es seguridad
+    return f"{texto[: largo - len(huella) - 1]}~{huella}"
+
+
 def registrar_origen(
     fuente: str, identificador: str, fila: Fila, obj: models.Model, datos: dict
 ) -> None:
     """Deja (o actualiza, sólo si cambió) la procedencia de la fila (`RegistroImportado`)."""
+    identificador = clave_de_origen(identificador)
     valores = {
         "entidad": obj._meta.label,
         "objeto_id": obj.pk,
-        "archivo": fila.archivo,
-        "hoja": fila.hoja,
+        "archivo": (fila.archivo or "")[: _largo("archivo")],
+        "hoja": (fila.hoja or "")[: _largo("hoja")],
         "fila": fila.numero,
         "datos": _serializable(datos),
     }
@@ -263,7 +292,9 @@ def _serializable(datos: dict) -> dict:
 
 def objeto_de_origen(fuente: str, identificador: str, modelo):
     """El registro al que fue a parar una fila en una corrida anterior, si sigue existiendo."""
-    registro = RegistroImportado.objects.filter(fuente=fuente, identificador=identificador).first()
+    registro = RegistroImportado.objects.filter(
+        fuente=fuente, identificador=clave_de_origen(identificador)
+    ).first()
     if registro is None:
         return None
     return modelo.objects.filter(pk=registro.objeto_id).first()

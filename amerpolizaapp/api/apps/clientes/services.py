@@ -10,6 +10,7 @@ módulo, no al revés).
 
 import math
 from dataclasses import dataclass
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -90,13 +91,26 @@ def clientes_seleccionables() -> QuerySet:
 
 
 def _buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
-    """CA-3: nombre, correo o documento; en el documento se ignoran puntos y guion."""
+    """CA-3: nombre, correo o documento; en el documento se ignoran puntos y guion.
+
+    HU-043 D4: también el documento del representante legal (no su nombre).
+    """
     if not normalizar(q):
         return queryset
-    por_texto = buscar(queryset, q, "nombre_normalizado", "correo", "documento_normalizado")
+    por_texto = buscar(
+        queryset,
+        q,
+        "nombre_normalizado",
+        "correo",
+        "documento_normalizado",
+        "representante_documento_normalizado",
+    )
     digitos = documento_para_buscar(q)
     if digitos:
-        por_texto = por_texto | queryset.filter(documento_normalizado__contains=digitos)
+        por_texto = por_texto | queryset.filter(
+            Q(documento_normalizado__contains=digitos)
+            | Q(representante_documento_normalizado__contains=digitos)
+        )
     return por_texto
 
 
@@ -237,11 +251,17 @@ CAMPOS_EDITABLES = (
     "tiene_hijos",
     "vehiculo_propio",
     "observaciones",
+    *Cliente.CAMPOS_REPRESENTANTE,
     "autoriza_datos",
     *Cliente.PREFERENCIAS,
 )
 
-_ANULABLES = ("ingreso_mensual", "patrimonio", "fecha_nacimiento")
+_ANULABLES = (
+    "ingreso_mensual",
+    "patrimonio",
+    "fecha_nacimiento",
+    "representante_fecha_nacimiento",
+)
 
 _VACIOS_PERSONA = {
     "nombres": "",
@@ -251,6 +271,22 @@ _VACIOS_PERSONA = {
     "estado_civil": "",
     "tiene_hijos": False,
 }
+
+# HU-043 D3: una persona natural nunca guarda representante legal.
+_VACIOS_REPRESENTANTE = {
+    "representante_nombre": "",
+    "representante_tipo_documento": "",
+    "representante_documento": "",
+    "representante_fecha_nacimiento": None,
+}
+
+# HU-043 D2: el representante es una persona natural (sin NIT) y mayor de edad.
+TIPOS_DOCUMENTO_REPRESENTANTE = ("C.C.", "C.E.", "Pasaporte")
+EDAD_MINIMA_REPRESENTANTE = 18
+MENSAJE_REPRESENTANTE_TIPO = "El representante legal se identifica con C.C., C.E. o pasaporte"
+MENSAJE_REPRESENTANTE_NOMBRE = "Escribe el nombre del representante legal"
+MENSAJE_FECHA_FUTURA = "La fecha de nacimiento no puede ser futura"
+MENSAJE_MENOR_DE_EDAD = "El representante legal debe ser mayor de edad"
 
 
 def _tipo_documento_por_defecto(tipo: str) -> str:
@@ -401,6 +437,15 @@ def _aplicar_datos(usuario, cliente: Cliente, datos: dict) -> None:
         # Empresa y consorcio: sin campos de persona natural (design D1).
         for campo, vacio in _VACIOS_PERSONA.items():
             setattr(cliente, campo, vacio)
+    else:
+        # HU-043 D3: persona natural sin representante legal.
+        for campo, vacio in _VACIOS_REPRESENTANTE.items():
+            setattr(cliente, campo, vacio)
+    # HU-043 D1: el tipo de documento del representante sólo acompaña a un número.
+    if not cliente.representante_documento:
+        cliente.representante_tipo_documento = ""
+    elif not cliente.representante_tipo_documento:
+        cliente.representante_tipo_documento = "C.C."
     # CA-5: la marca guarda cuándo y quién la registró; al quitarla se limpian.
     if cliente.autoriza_datos and not autorizaba:
         cliente.autoriza_datos_en = timezone.now()
@@ -410,10 +455,52 @@ def _aplicar_datos(usuario, cliente: Cliente, datos: dict) -> None:
         cliente.autoriza_datos_por = None
 
 
+def cumple_anios(nacimiento: date, edad: int, dia: date) -> bool:
+    """¿Quien nació en `nacimiento` tiene `edad` años cumplidos en `dia`? (29-feb → 1-mar)."""
+    return (dia.year - nacimiento.year, dia.month, dia.day) >= (
+        edad,
+        nacimiento.month,
+        nacimiento.day,
+    )
+
+
+def errores_representante(cliente: Cliente, *, exigir_nombre: bool) -> dict[str, list[str]]:
+    """Validaciones del representante legal (HU-043 D2). Normaliza su documento."""
+    errores: dict[str, list[str]] = {}
+    if cliente.es_persona:
+        return errores
+    if cliente.representante_documento:
+        tipo = cliente.representante_tipo_documento
+        if tipo not in TIPOS_DOCUMENTO_REPRESENTANTE:
+            errores["representante_tipo_documento"] = [MENSAJE_REPRESENTANTE_TIPO]
+        else:
+            try:
+                cliente.representante_documento = normalizar_documento(
+                    tipo, cliente.representante_documento
+                )
+            except ValidationError as error:
+                errores["representante_documento"] = error.messages
+    nacimiento = cliente.representante_fecha_nacimiento
+    if nacimiento is not None:
+        hoy = timezone.localdate()
+        if nacimiento > hoy:
+            errores["representante_fecha_nacimiento"] = [MENSAJE_FECHA_FUTURA]
+        elif not cumple_anios(nacimiento, EDAD_MINIMA_REPRESENTANTE, hoy):
+            errores["representante_fecha_nacimiento"] = [MENSAJE_MENOR_DE_EDAD]
+    if (
+        exigir_nombre
+        and not cliente.representante_nombre.strip()
+        and (cliente.representante_documento or nacimiento is not None)
+    ):
+        errores["representante_nombre"] = [MENSAJE_REPRESENTANTE_NOMBRE]
+    return errores
+
+
 def validar_documento_y_minimos(cliente: Cliente, *, exigir_minimos: bool) -> None:
     """Tipo de documento según el tipo, formato y unicidad del documento, y mínimos (D2, D3).
 
-    Normaliza `cliente.documento`. Lanza `ValidationError` (422) por formato o faltantes y
+    También el representante legal (HU-043). Normaliza `cliente.documento`. Lanza
+    `ValidationError` (422) por formato o faltantes y
     `ReglaDeNegocio` (409 `documento_duplicado`) por documento repetido.
     """
     errores: dict[str, list[str]] = {}
@@ -429,6 +516,7 @@ def validar_documento_y_minimos(cliente: Cliente, *, exigir_minimos: bool) -> No
         for campo in minimos:
             if campo not in errores and not str(getattr(cliente, campo) or "").strip():
                 errores[campo] = [MENSAJE_OBLIGATORIO]
+    errores.update(errores_representante(cliente, exigir_nombre=exigir_minimos))
     if errores:
         raise ValidationError(errores)
     if cliente.documento and not documento_disponible(

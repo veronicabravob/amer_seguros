@@ -20,6 +20,7 @@ from ninja import Router, Schema, Status
 
 from apps.catalogos.models import RamoPrincipal
 from apps.catalogos.schemas import RamoPrincipalIn, RamoPrincipalOut
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -68,7 +69,7 @@ def _router_de(catalogo: Catalogo) -> Router:
 
         def listar(
             request,
-            q: str | None = None,
+            q: Busqueda = None,
             activo: bool | None = None,
             accion: MotivoPoliza.Accion | None = None,
         ):
@@ -77,7 +78,7 @@ def _router_de(catalogo: Catalogo) -> Router:
 
     else:
 
-        def listar(request, q: str | None = None, activo: bool | None = None):
+        def listar(request, q: Busqueda = None, activo: bool | None = None):
             return list(services.listar(modelo, q, activo))
 
     router.get(

@@ -30,11 +30,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, transaction
 from django.db.models import DecimalField, F, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import MAXIMO_CUOTAS_POLIZA
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.polizas import cuotas
@@ -43,7 +45,7 @@ from apps.polizas.models import AplicacionPago, Cuota, PagoCobro, Poliza, numero
 from apps.polizas.vigencia import meses_de_vigencia, sumar_meses
 
 from . import valores as v
-from .contexto import registrar_origen
+from .contexto import clave_de_origen, registrar_origen
 from .lector import Fila, leer_libro
 from .models import RegistroImportado
 
@@ -72,7 +74,7 @@ C_INICIO = ("fecha inicio vigencia poliza",)
 C_OBSERVACIONES = ("observaciones pago",)
 REQUERIDAS = (C_NUMERO, C_NUMERO_PAGO, C_SALDO)
 
-NUMERO_PAGO = re.compile(r"^\s*(\d*)\s*/\s*(\d*)\s*$")
+NUMERO_PAGO = re.compile(r"^\s*(\d{0,9})\s*/\s*(\d{0,9})\s*$")
 # D3: orden en que se busca una periodicidad que dé el número de cuotas del origen.
 PERIODICIDADES = (P.UNICA, P.ANUAL, P.SEMESTRAL, P.TRIMESTRAL, P.BIMESTRAL, P.MENSUAL)
 
@@ -259,7 +261,9 @@ class PagoOrigen:
 
 
 def _numero_de_pago(texto: str) -> tuple[int, int] | None:
-    """`"3/10"` → (3, 10); vacío, `/0` o incoherente → None."""
+    """`"3/10"` → (3, 10); vacío, `/0`, incoherente o con más de nueve dígitos → None.
+
+    El máximo de cuotas (`MAXIMO_CUOTAS_POLIZA`) lo revisa quien llama, con su propio error."""
     coincide = NUMERO_PAGO.match(texto)
     if not coincide or not coincide.group(1) or not coincide.group(2):
         return None
@@ -282,6 +286,10 @@ def _pagos_de_origen(poliza: Poliza, filas: list[Fila], r: Resumen) -> list[Pago
                 return None
             r.avisar(AVISO, poliza, f"Número de pago «{texto}»: se toma como cuota única", fila)
             numero = (1, 1)
+        if numero[1] > MAXIMO_CUOTAS_POLIZA:
+            r.avisar(ERROR, poliza, f"Número de pago «{texto}»: el número de cuotas supera el "
+                     f"máximo ({MAXIMO_CUOTAS_POLIZA})", fila)  # fmt: skip
+            return None
         try:
             saldo = v.dinero(fila.get(*C_SALDO))
             valor = v.dinero(fila.get(*C_PRIMA_PAGO))
@@ -580,6 +588,34 @@ def cartera_por_cobrar() -> Cartera:
     )
 
 
+# HU-048: lo que puede lanzar una póliza con datos fuera de rango (una validación del modelo, un
+# `DataError` de PostgreSQL, un decimal o un entero desbordado).
+ERRORES_DE_DATOS = (ValidationError, DatabaseError, ArithmeticError, ValueError)
+
+
+def _aislada(paso, poliza: Poliza, *args) -> None:
+    """Corre `paso` (atómico: un *savepoint* dentro de la importación) para una póliza.
+
+    Si sus datos no se pueden guardar, el *savepoint* se revierte, la póliza queda reportada como
+    error y la importación sigue con las demás (antes una celda mala revertía toda la corrida,
+    también en la simulación con PostgreSQL). El detalle técnico no va al reporte: puede traer
+    valores del origen.
+    """
+    r: Resumen = args[-1]
+    contadores = r.contadores.copy()
+    try:
+        paso(poliza, *args)
+    except ERRORES_DE_DATOS as error:
+        r.contadores = contadores  # lo que contó la póliza se revirtió con ella
+        motivo = (
+            "; ".join(error.messages)
+            if isinstance(error, ValidationError)
+            else "algún valor está fuera de rango"
+        )
+        r.avisar(ERROR, poliza, f"No se pudo ajustar su cartera: {motivo}")
+        r.contadores["pólizas con error (sin cambios)"] += 1
+
+
 def importar(origen: Path, usuario, *, aplicar: bool = False) -> Resumen:
     """Simulación por omisión: todo corre en una transacción que se revierte sin `aplicar`."""
     filas = leer(origen)
@@ -613,10 +649,10 @@ def importar(origen: Path, usuario, *, aplicar: bool = False) -> Resumen:
             grupos[candidatas[0].pk].append(fila)
         r.contadores["pólizas en el listado"] = len(grupos)
         for poliza in Poliza.objects.filter(pk__in=grupos).order_by("pk"):
-            ajustar_listada(poliza, grupos[poliza.pk], usuario, r)
+            _aislada(ajustar_listada, poliza, grupos[poliza.pk], usuario, r)
         for poliza in Poliza.objects.filter(pk__in=importadas - en_listado).order_by("pk"):
-            marcar_pagada(poliza, usuario, r)
-        vigentes = [_identificador(f) for f in filas]
+            _aislada(marcar_pagada, poliza, usuario, r)
+        vigentes = [clave_de_origen(_identificador(f)) for f in filas]
         viejos = RegistroImportado.objects.filter(fuente=FUENTE).exclude(identificador__in=vigentes)
         r.contadores["procedencias de filas que ya no están"] = viejos.delete()[0]
         r.despues = cartera_por_cobrar()

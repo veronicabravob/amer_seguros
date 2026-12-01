@@ -33,6 +33,7 @@ import {
   useSeleccion,
   type AccionDeLote,
 } from '../../components/seleccion/useSeleccion';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 /**
  * Acciones por lote de la barra (HU-024 D6). "Segmentar" y el correo libre no tienen HU: se
@@ -158,6 +159,7 @@ export default function ClientesListPage() {
           <input
             placeholder="Buscar nombre, documento, email…"
             aria-label="Buscar cliente por nombre, documento o correo"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="cliente-buscador"
             value={search}
             onChange={(e) => filtrar({ q: e.target.value })}
@@ -419,6 +421,7 @@ export default function ClientesListPage() {
             ...enConsulta('tipo', tipo),
             ...enConsulta('ciudad', ciudad),
           }}
+          conRango
           onCerrar={() => setExportando(null)}
         />
       )}

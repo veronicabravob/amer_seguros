@@ -6,7 +6,7 @@ from ninja import Field, Schema
 
 
 class CatalogoIn(Schema):
-    nombre: str = Field(..., examples=["Incendio y/o rayo"])
+    nombre: str = Field(..., max_length=120, examples=["Incendio y/o rayo"])
 
 
 class CatalogoOut(Schema):
@@ -29,7 +29,7 @@ class MotivoOut(CatalogoOut):
 
 
 class EstadoSiniestroIn(CatalogoIn):
-    color: str = Field(..., examples=["#1466D6"], description="Hexadecimal #RRGGBB")
+    color: str = Field(..., max_length=7, examples=["#1466D6"], description="Hexadecimal #RRGGBB")
 
 
 class EstadoSiniestroOut(CatalogoOut):

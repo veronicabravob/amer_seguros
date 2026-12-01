@@ -121,7 +121,7 @@ test.describe('Requirement · Formatos de archivo', () => {
     const crudo = await readFile(await descarga.path());
     expect([...crudo.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const [encabezado] = await leerCsv(descarga);
-    expect(encabezado).toEqual(['Cliente', 'Tipo', 'Tipo de documento', 'Documento', 'Teléfono', 'Correo', 'Ciudad', 'Pólizas', 'Estado']);
+    expect(encabezado).toEqual(['Cliente', 'Tipo', 'Tipo de documento', 'Documento', 'Teléfono', 'Correo', 'Ciudad', 'Pólizas', 'Estado', 'Fecha de alta']);
   });
 });
 

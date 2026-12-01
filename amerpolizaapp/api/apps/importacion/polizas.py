@@ -41,6 +41,7 @@ from .ramos import llave_ramo
 from .vendedores import elegir_vendedor
 
 ENTIDAD = "polizas"
+LARGO_NUMERO = Poliza._meta.get_field("numero").max_length
 TOLERANCIA = Decimal("1")  # un peso: diferencias de redondeo del origen
 
 C_ID = ("identificador",)
@@ -234,6 +235,9 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
         return Mapeo(
             {}, [Aviso(fila.columna(*C_NUMERO), "", "Falta el número de póliza", ERROR)], False
         )
+    if len(numero) > LARGO_NUMERO:
+        motivo = f"El número de póliza supera los {LARGO_NUMERO} caracteres"
+        return Mapeo({}, [Aviso(fila.columna(*C_NUMERO), numero, motivo, ERROR)], False)
     try:
         inicio = v.fecha(fila.get(*C_INICIO))
         fin = v.fecha(fila.get(*C_FIN))
@@ -445,6 +449,18 @@ def importar(ctx: Contexto, filas: list[Fila], hoy: date) -> None:
             numero = pendiente.numero_origen
             if posicion > 1:
                 numero = f"{numero} ({posicion})"
+                if len(numero) > LARGO_NUMERO:
+                    # HU-048: el sufijo no cabe en la columna (40): se reporta, no se recorta
+                    # (un número recortado podría confundirse con el de otra póliza).
+                    ctx.error(
+                        ENTIDAD,
+                        pendiente.fila,
+                        pendiente.fila.columna(*C_NUMERO),
+                        pendiente.numero_origen,
+                        f"Número repetido: con el sufijo « ({posicion})» supera los "
+                        f"{LARGO_NUMERO} caracteres. No se importa: revísala a mano",
+                    )
+                    continue
                 ctx.resumen_extra["polizas"]["número repetido: importada con sufijo"] += 1
             poliza = _importar_una(ctx, pendiente, numero, vistos)
             if poliza is not None and poliza.es_renovacion:

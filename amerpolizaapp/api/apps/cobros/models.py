@@ -20,6 +20,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.db.models import Q
 
+from apps.core.limites import validar_anio_razonable
 from apps.core.models import ModeloAuditable
 
 # Las opciones de medio son las de `PagoCobro.Medio` (HU-033 D6); se repiten aquí para no atar la
@@ -87,7 +88,7 @@ class ReciboCaja(ModeloAuditable):
     )
     consecutivo = models.PositiveIntegerField("consecutivo")
     numero = models.CharField("número", max_length=20, unique=True)
-    fecha = models.DateField("fecha de emisión", db_index=True)
+    fecha = models.DateField("fecha de emisión", db_index=True, validators=[validar_anio_razonable])
     cliente = models.ForeignKey(
         "clientes.Cliente",
         verbose_name="cliente",
@@ -168,7 +169,7 @@ class GiroAseguradora(ModeloAuditable):
         on_delete=models.PROTECT,
         related_name="giros",
     )
-    fecha = models.DateField("fecha del giro", db_index=True)
+    fecha = models.DateField("fecha del giro", db_index=True, validators=[validar_anio_razonable])
     medio = models.CharField("medio", max_length=20, choices=Medio.choices)
     referencia = models.CharField("referencia", max_length=120)
     observacion = models.CharField("observación", max_length=300, blank=True)
@@ -255,7 +256,7 @@ class PagoComisionAseguradora(ModeloAuditable):
         on_delete=models.PROTECT,
         related_name="pagos_comision",
     )
-    fecha = models.DateField("fecha del pago", db_index=True)
+    fecha = models.DateField("fecha del pago", db_index=True, validators=[validar_anio_razonable])
     medio = models.CharField("medio", max_length=20, choices=GiroAseguradora.Medio.choices)
     referencia = models.CharField("referencia", max_length=120)
     observacion = models.CharField("observación", max_length=300, blank=True)

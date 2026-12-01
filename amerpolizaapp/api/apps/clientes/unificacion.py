@@ -42,7 +42,7 @@ from .duplicados import (
     solo_digitos,
     un_error_de_digitacion,
 )
-from .models import Cliente, documento_para_buscar
+from .models import Cliente, documento_para_buscar, recortar_observaciones
 
 ENTIDAD = "clientes.Cliente"
 # Campos que no se completan desde un absorbido: identidad, auditoría y derivados.
@@ -69,6 +69,8 @@ A_OBSERVACIONES = (
     ("direccion", "Dirección"),
     ("ciudad", "Ciudad"),
     ("fecha_nacimiento", "Fecha de nacimiento"),
+    ("representante_nombre", "Representante legal"),
+    ("representante_documento", "Documento del representante legal"),
 )
 ORDEN_ESTADO = {
     Cliente.Estado.CLIENTE: 0,
@@ -178,6 +180,8 @@ def _completar(resultado: Resultado, conservar: Cliente, absorbido: Cliente) -> 
             continue
         if not conservar.es_persona and f.name in Cliente.CAMPOS_PERSONA:
             continue
+        if conservar.es_persona and f.name in Cliente.CAMPOS_REPRESENTANTE:
+            continue  # HU-043 D3: una persona no tiene representante legal
         actual, otro = getattr(conservar, f.attname), getattr(absorbido, f.attname)
         if actual in ("", None) and otro not in ("", None):
             setattr(conservar, f.attname, otro)
@@ -263,8 +267,10 @@ def unificar(
             _completar(resultado, conservar, absorbido)
             _anotar_lo_distinto(resultado, conservar, absorbido, nuevo_documento)
         if resultado.observaciones:
-            conservar.observaciones = "\n".join(
-                p for p in (conservar.observaciones, *resultado.observaciones) if p
+            # HU-048: sin pasar de 2000 (si no, toda edición posterior del cliente da 422); el
+            # texto completo de cada absorbido queda en la bitácora (`antes`).
+            conservar.observaciones = recortar_observaciones(
+                "\n".join(p for p in (conservar.observaciones, *resultado.observaciones) if p)
             )
         nombre_limpio = {
             c: limpiar_nombre(getattr(conservar, c))

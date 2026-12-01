@@ -76,12 +76,14 @@ class Aseguradora(ModeloAuditable):
 class TipoDocumentoPoliza(models.TextChoices):
     """Tipos de documento de los archivos de la póliza (HU-032 D1).
 
-    Lista fija: los tres primeros son los que un ramo principal puede exigir (`EXIGIBLES`).
+    Lista fija: todos salvo Otro son los que un ramo principal puede exigir (`EXIGIBLES`).
+    HU-044 D1: el Contrato es exigible, pero ninguna línea lo exige por omisión.
     """
 
     POLIZA = "poliza", "Póliza"
     TARJETA_PROPIEDAD = "tarjeta_propiedad", "Tarjeta de propiedad"
     CEDULA = "cedula", "Cédula"
+    CONTRATO = "contrato", "Contrato"
     OTRO = "otro", "Otro"
 
 
@@ -89,9 +91,10 @@ DOCUMENTOS_EXIGIBLES = (
     TipoDocumentoPoliza.POLIZA,
     TipoDocumentoPoliza.TARJETA_PROPIEDAD,
     TipoDocumentoPoliza.CEDULA,
+    TipoDocumentoPoliza.CONTRATO,
 )
 MENSAJE_DOCUMENTO_DESCONOCIDO = (
-    "Elige documentos de la lista: Póliza, Tarjeta de propiedad o Cédula"
+    "Elige documentos de la lista: Póliza, Tarjeta de propiedad, Cédula o Contrato"
 )
 
 

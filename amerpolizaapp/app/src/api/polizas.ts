@@ -13,8 +13,8 @@ import {
 } from '../components/filtros/seleccion';
 import type { DocumentoPoliza } from './documentos';
 
-/** Chip de estado del listado (`?estado=`). `todas` no viaja al API. */
-export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'nueva';
+/** Chip de estado del listado (`?estado=`). `todas` no viaja al API. HU-045: `cancelada`. */
+export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'nueva' | 'cancelada';
 export type ChipPoliza = 'todas' | EstadoFiltro;
 
 /** Estado de vigencia calculado por el backend, o el ciclo de vida si no está Vigente. */
@@ -115,7 +115,7 @@ export type EstadoListado = {
   pagina: number;
 };
 
-const ESTADOS: EstadoFiltro[] = ['vigente', 'por_vencer', 'vencida', 'nueva'];
+const ESTADOS: EstadoFiltro[] = ['vigente', 'por_vencer', 'vencida', 'nueva', 'cancelada'];
 
 /**
  * Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&documentos=&vista=&pagina=`, con
@@ -280,7 +280,109 @@ export type PolizaDetalle = PolizaFila & {
   renovaciones: { id: number; numero: string }[];
   /** HU-032 D6: los que exige su línea y los que le faltan. */
   documentos: { exigidos: DocumentoPoliza[]; pendientes: DocumentoPoliza[] };
+  /** HU-044 D4: notas libres de la póliza. */
+  observaciones: string;
+  /** HU-045: ¿se puede cancelar? y, si no, por qué. */
+  cancelar: { disponible: boolean; motivo: string };
+  /** HU-045: ¿tiene este usuario `polizas.cancelar`? */
+  puede_cancelar: boolean;
+  /** HU-045: la cancelación, si está cancelada (`importada`: vino del sistema anterior, sin datos). */
+  cancelacion: Cancelacion | null;
+  /** HU-045 D8: ¿se puede reactivar? (sólo las canceladas). */
+  reactivar: { disponible: boolean; motivo: string };
 };
+
+export type Cancelacion = {
+  fecha: string | null;
+  motivo: string | null;
+  observacion: string;
+  usuario: string | null;
+  registrada_en: string | null;
+  importada: boolean;
+  /** HU-045 D7: devolución de prima a prorrata (sugerida y registrada) y ajuste de comisión. */
+  dias_vigencia: number | null;
+  dias_no_causados: number | null;
+  devolucion_sugerida: string | null;
+  valor_devolucion: string | null;
+  /** Sólo con `comisiones.ver`. */
+  ajuste_comision: string | null;
+};
+
+/** HU-045: lo que pide el diálogo «Cancelar póliza». Valores vacíos = los sugeridos. */
+export type EntradaCancelacion = {
+  fecha: string;
+  motivo_id: number | null;
+  observacion: string;
+  valor_devolucion?: string | null;
+  ajuste_comision?: string | null;
+};
+
+/** HU-045 D7: `GET /api/polizas/{id}/cancelacion/propuesta?fecha=`. */
+export type PropuestaCancelacion = {
+  dias_vigencia: number;
+  dias_causados: number;
+  dias_no_causados: number;
+  prima_neta_no_causada: string;
+  iva_no_causado: string;
+  total_devolver: string;
+  /** Sólo con `comisiones.ver`. */
+  ajuste_comision: string | null;
+};
+
+export function propuestaCancelacion(id: number, fecha: string, signal?: AbortSignal): Promise<PropuestaCancelacion> {
+  return pedir<PropuestaCancelacion>(`/polizas/${id}/cancelacion/propuesta`, { query: { fecha }, signal });
+}
+
+/** HU-045 D8: `POST /api/polizas/{id}/reactivar` (mismo permiso que cancelar). */
+export type EntradaReactivacion = { fecha: string; observacion: string };
+
+export function reactivarPoliza(id: number, entrada: EntradaReactivacion): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/reactivar`, { metodo: 'POST', cuerpo: entrada });
+}
+
+/** HU-045: `POST /api/polizas/{id}/cancelar` (sólo con `polizas.cancelar`). */
+export function cancelarPoliza(id: number, entrada: EntradaCancelacion): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/cancelar`, { metodo: 'POST', cuerpo: entrada });
+}
+
+/** HU-045 D2: largo máximo de la observación (el backend lo valida igual). */
+export const MAX_OBSERVACION_CANCELACION = 1000;
+
+
+/** Fecha mínima permitida: el inicio de la vigencia o hoy, si la póliza aún no empieza. */
+export function fechaMinimaDeCancelacion(inicio: string, hoy: string): string {
+  return inicio < hoy ? inicio : hoy;
+}
+
+export function validarCancelacion(entrada: EntradaCancelacion, inicio: string, hoy: string): Record<string, string> {
+  const errores: Record<string, string> = {};
+  if (entrada.fecha === '') errores.fecha = 'Indica la fecha de cancelación';
+  else if (entrada.fecha > hoy) errores.fecha = 'La fecha de cancelación no puede ser futura';
+  else if (entrada.fecha < fechaMinimaDeCancelacion(inicio, hoy)) {
+    errores.fecha = inicio > hoy
+      ? 'La póliza aún no inicia: la fecha de cancelación debe ser hoy'
+      : `La fecha de cancelación no puede ser anterior al inicio de la vigencia (${fechaDeDia(inicio)})`;
+  }
+  if (entrada.motivo_id === null) errores.motivo_id = 'Elige el motivo de la cancelación';
+  if (entrada.observacion.trim() === '') errores.observacion = 'Escribe la observación del motivo de la cancelación';
+  return errores;
+}
+
+/** HU-045: motivos activos marcados «Cancelación» (HU-006). */
+export function motivosDeCancelacion(signal?: AbortSignal): Promise<{ id: number; nombre: string }[]> {
+  return pedir<{ id: number; nombre: string }[]>('/parametros/motivos', {
+    query: { accion: 'cancelacion', activo: true },
+    signal,
+  });
+}
+
+/** HU-044 D4: `PATCH /api/polizas/{id}/observaciones` (quien puede editar la póliza). */
+export function editarObservaciones(id: number, observaciones: string): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/observaciones`, {
+    metodo: 'PATCH',
+    cuerpo: { observaciones },
+  });
+}
 
 export type EventoPoliza = {
   id: number;

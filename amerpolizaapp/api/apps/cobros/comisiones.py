@@ -28,6 +28,7 @@ from apps.comisiones import causacion
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.filtros import aplicar
+from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
@@ -275,6 +276,8 @@ def _validar_cabecera(datos: dict) -> dict:
     errores = {}
     if fecha > hoy:
         errores["fecha"] = MENSAJE_FECHA
+    elif not fecha_razonable(fecha):
+        errores["fecha"] = MENSAJE_ANIO
     medio = datos.get("medio") or ""
     if medio not in GiroAseguradora.Medio.values:
         errores["medio"] = MENSAJE_MEDIO

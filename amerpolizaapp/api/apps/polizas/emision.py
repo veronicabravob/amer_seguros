@@ -24,12 +24,7 @@ from apps.core.excepciones import ReglaDeNegocio
 
 from . import cuotas, services
 from . import documentos as docs
-from .models import (
-    MENSAJE_NUMERO_DUPLICADO,
-    BorradorPoliza,
-    Poliza,
-    numero_para_buscar,
-)
+from .models import BorradorPoliza, Poliza, numero_para_buscar
 
 MENSAJE_OBLIGATORIO = "Este campo es obligatorio"
 MENSAJE_CLIENTE = "El cliente debe existir y estar activo"
@@ -74,22 +69,90 @@ def campos_faltantes(datos: dict) -> dict:
     return errores
 
 
-# --- número único (RN-1, CA-5) --------------------------------------------------------------
+# --- número único por aseguradora (RN-1, CA-5; HU-044 D2) --------------------------------
+
+MENSAJE_NUMERO_EXISTENTE = "Ya existe la póliza Nº {numero} ({aseguradora}, {cliente})"
+AVISO_OTRA_ASEGURADORA = (
+    "Ya existe la póliza Nº {numero} ({aseguradora}, {cliente}) en otra aseguradora: verifica que "
+    "no sea la misma; puedes continuar"
+)
+AVISO_SIN_ASEGURADORA = (
+    "Ya existe la póliza Nº {numero} ({aseguradora}, {cliente}): si es de la misma aseguradora, "
+    "no podrás crearla"
+)
 
 
-def numero_disponible(numero: str, aseguradora_id: int) -> bool:
-    return not Poliza.objects.filter(
-        aseguradora_id=aseguradora_id, numero_normalizado=numero_para_buscar(numero)
-    ).exists()
+def polizas_con_numero(numero: str):
+    """Las pólizas con ese número en cualquier aseguradora (número normalizado: sin mayúsculas,
+    acentos ni espacios repetidos), la más antigua primero."""
+    return (
+        Poliza.objects.select_related("aseguradora", "cliente")
+        .filter(numero_normalizado=numero_para_buscar(numero))
+        .order_by("id")
+    )
 
 
-def validar_numero(numero: str, aseguradora_id: int | None) -> dict:
-    """`GET /api/polizas/validar-numero`: aviso antes de guardar (D2)."""
-    if _vacio(numero) or aseguradora_id is None:
-        return {"disponible": False, "mensaje": MENSAJE_OBLIGATORIO}
-    if numero_disponible(numero, aseguradora_id):
-        return {"disponible": True, "mensaje": ""}
-    return {"disponible": False, "mensaje": MENSAJE_NUMERO_DUPLICADO}
+def poliza_con_numero(numero: str, aseguradora_id: int | None = None) -> Poliza | None:
+    """HU-044 D2 (respuesta de AMER): la póliza con ese número **en la misma aseguradora** (la
+    que bloquea) o, sin aseguradora, la primera que tenga el número."""
+    polizas = polizas_con_numero(numero)
+    if aseguradora_id is not None:
+        polizas = polizas.filter(aseguradora_id=aseguradora_id)
+    return polizas.first()
+
+
+def _formato(plantilla: str, poliza: Poliza) -> str:
+    return plantilla.format(
+        numero=poliza.numero, aseguradora=poliza.aseguradora.nombre, cliente=poliza.cliente.nombre
+    )
+
+
+def mensaje_numero_existente(poliza: Poliza) -> str:
+    return _formato(MENSAJE_NUMERO_EXISTENTE, poliza)
+
+
+def _ref(poliza: Poliza) -> dict:
+    return {
+        "id": poliza.pk,
+        "numero": poliza.numero,
+        "aseguradora": poliza.aseguradora.nombre,
+        "cliente": poliza.cliente.nombre,
+    }
+
+
+def validar_numero(numero: str, aseguradora_id: int | None = None) -> dict:
+    """`GET /api/polizas/validar-numero`: aviso mientras se escribe el número (HU-044 D2).
+
+    - Mismo número en la misma aseguradora → `disponible = False` (bloquea), `misma_aseguradora`.
+    - En otra aseguradora → `disponible = True` con advertencia y la póliza existente.
+    - Sin aseguradora todavía → `disponible = True` con aviso; se valida otra vez al elegirla.
+    """
+    if _vacio(numero):
+        return {
+            "disponible": False,
+            "mensaje": MENSAJE_OBLIGATORIO,
+            "poliza": None,
+            "misma_aseguradora": False,
+        }
+    if aseguradora_id is not None:
+        misma = poliza_con_numero(numero, aseguradora_id)
+        if misma is not None:
+            return {
+                "disponible": False,
+                "mensaje": mensaje_numero_existente(misma),
+                "poliza": _ref(misma),
+                "misma_aseguradora": True,
+            }
+    otra = polizas_con_numero(numero).first()
+    if otra is None:
+        return {"disponible": True, "mensaje": "", "poliza": None, "misma_aseguradora": False}
+    plantilla = AVISO_OTRA_ASEGURADORA if aseguradora_id is not None else AVISO_SIN_ASEGURADORA
+    return {
+        "disponible": True,
+        "mensaje": _formato(plantilla, otra),
+        "poliza": _ref(otra),
+        "misma_aseguradora": False,
+    }
 
 
 # --- vendedor (HU-017 D1) -------------------------------------------------------------------
@@ -174,8 +237,10 @@ def crear_poliza(
         raise ValidationError(faltantes)
     cliente, aseguradora, ramo, vendedor = _referencias(datos, usuario)
     asesor = cuenta_duena(vendedor, usuario)
-    if not numero_disponible(datos["numero"], aseguradora.pk):
-        raise ReglaDeNegocio("numero_duplicado", MENSAJE_NUMERO_DUPLICADO, "numero")
+    # HU-044 D2: sólo bloquea el mismo número en la misma aseguradora; en otra, se permite.
+    existente = poliza_con_numero(datos["numero"], aseguradora.pk)
+    if existente is not None:
+        raise ReglaDeNegocio("numero_duplicado", mensaje_numero_existente(existente), "numero")
 
     try:
         calculo = services.calcular_liquidacion(
@@ -227,6 +292,8 @@ def crear_poliza(
         estado=Poliza.Estado.VIGENTE,
         es_renovacion=origen is not None,
         poliza_origen=origen,
+        # HU-044 D4: notas libres; la renovación no las hereda (no vienen en su propuesta).
+        observaciones=datos.get("observaciones") or "",
         **calculo.campos_poliza(),
     )
     # HU-018 D1: la comisión del vendedor se congela con la póliza.

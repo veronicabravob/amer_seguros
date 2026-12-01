@@ -14,7 +14,10 @@ import {
 } from '../../api/polizas';
 import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
+import CancelarPolizaDialogo from './CancelarPolizaDialogo';
 import ComisionVendedorCard from './ComisionVendedorCard';
+import ObservacionesPoliza from './ObservacionesPoliza';
+import ReactivarPolizaDialogo from './ReactivarPolizaDialogo';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import AnexosTab from './expediente/AnexosTab';
@@ -58,6 +61,10 @@ export default function PolizaDetailPage() {
     return pedida === 'cobros' && !puede('cobros.ver') ? 'resumen' : pedida;
   });
 
+  // HU-045: diálogo «Cancelar póliza».
+  const [cancelando, setCancelando] = useState(false);
+  // HU-045 D8: diálogo «Reactivar póliza».
+  const [reactivando, setReactivando] = useState(false);
   const { datos: d, error, cargando, recargar } = useConsulta(
     (signal) => obtenerPoliza(polizaId, signal),
     [polizaId],
@@ -171,6 +178,25 @@ export default function PolizaDetailPage() {
               Renovar
             </button>
           )}
+          {/* HU-045: sólo con `polizas.cancelar` y en una póliza en vigor. */}
+          {d.puede_cancelar && d.cancelar?.disponible && (
+            <button className="btn" type="button" data-testid="btn-cancelar-poliza" onClick={() => setCancelando(true)}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M5.6 5.6l12.8 12.8" />
+              </svg>
+              Cancelar póliza
+            </button>
+          )}
+          {/* HU-045 D8: mismo permiso que cancelar, sólo en una cancelada. */}
+          {d.puede_cancelar && d.reactivar?.disponible && (
+            <button className="btn" type="button" data-testid="btn-reactivar-poliza" onClick={() => setReactivando(true)}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
+              </svg>
+              Reactivar póliza
+            </button>
+          )}
           <button className="btn btn-pri" type="button" data-testid="btn-descargar-poliza">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M12 12v9M8 17l4 4 4-4M20 16.7A5 5 0 0 0 18 7h-1.3A8 8 0 1 0 4 15" />
@@ -179,6 +205,39 @@ export default function PolizaDetailPage() {
           </button>
         </div>
       </div>
+
+      {/* HU-045: la póliza cancelada dice cuándo, por qué y quién. */}
+      {d.cancelacion && (
+        <div className="aviso-wn" role="status" data-testid="poliza-cancelada">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M5.6 5.6l12.8 12.8" />
+          </svg>
+          {d.cancelacion.importada ? (
+            <span data-testid="poliza-cancelada-detalle">
+              <b>Póliza cancelada</b> en el sistema anterior (sin fecha ni motivo registrados).
+            </span>
+          ) : (
+            <span data-testid="poliza-cancelada-detalle">
+              <b>Póliza cancelada</b>
+              {d.cancelacion.fecha ? <> el <span data-testid="poliza-cancelada-fecha">{fechaDeDia(d.cancelacion.fecha)}</span></> : null}
+              {d.cancelacion.motivo ? <> · Motivo: <span data-testid="poliza-cancelada-motivo">{d.cancelacion.motivo}</span></> : null}
+              {d.cancelacion.usuario ? <> · Por <span data-testid="poliza-cancelada-usuario">{d.cancelacion.usuario}</span></> : null}
+              {d.cancelacion.valor_devolucion !== null && (
+                <> · Devolución: <span data-testid="poliza-cancelada-devolucion">{pesos(d.cancelacion.valor_devolucion)}</span></>
+              )}
+              {d.cancelacion.ajuste_comision !== null && d.cancelacion.ajuste_comision !== undefined && (
+                <> · Ajuste de comisión: <span data-testid="poliza-cancelada-ajuste">{pesos(d.cancelacion.ajuste_comision)}</span></>
+              )}
+              {d.cancelacion.observacion && (
+                <span style={{ display: 'block', fontWeight: 500, marginTop: 2 }} data-testid="poliza-cancelada-observacion">
+                  {d.cancelacion.observacion}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+      )}
 
       {d.puede_editar && !d.renovar.disponible && (
         <p className="hint" id="poliza-no-renovable" data-testid="poliza-no-renovable" style={{ margin: '-6px 0 12px' }}>
@@ -215,6 +274,7 @@ export default function PolizaDetailPage() {
 
       {tab === 'resumen' && (
         <div className="det-grid">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card">
             <div className="sc-hd">Detalles de la póliza</div>
             <div className="info-grid">
@@ -243,6 +303,15 @@ export default function PolizaDetailPage() {
                 <EnlacePoliza key={r.id} campo="renovada-por" label="Renovada por" poliza={r} />
               ))}
             </div>
+          </div>
+          {/* HU-044 D4: notas libres, editables por quien puede editar la póliza. */}
+          <ObservacionesPoliza
+            key={d.observaciones}
+            polizaId={d.id}
+            observaciones={d.observaciones ?? ''}
+            puedeEditar={d.puede_editar}
+            alCambiar={recargar}
+          />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card side-card" data-testid="poliza-valores">
@@ -389,6 +458,32 @@ export default function PolizaDetailPage() {
 
       {tab === 'siniestros' && (
         <SiniestrosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
+      )}
+
+      {cancelando && (
+        <CancelarPolizaDialogo
+          polizaId={d.id}
+          numero={d.numero}
+          fechaInicio={d.fecha_inicio}
+          onCerrar={() => setCancelando(false)}
+          onCancelada={() => {
+            setCancelando(false);
+            recargar();
+          }}
+        />
+      )}
+
+      {reactivando && (
+        <ReactivarPolizaDialogo
+          polizaId={d.id}
+          numero={d.numero}
+          fechaCancelacion={d.cancelacion?.fecha ?? null}
+          onCerrar={() => setReactivando(false)}
+          onReactivada={() => {
+            setReactivando(false);
+            recargar();
+          }}
+        />
       )}
     </>
   );

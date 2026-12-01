@@ -15,6 +15,7 @@ from django.core.validators import EmailValidator
 from apps.catalogos.nit import digito_verificacion
 from apps.clientes.models import documento_para_buscar
 from apps.core.busqueda import normalizar
+from apps.core.limites import MAXIMO_DINERO
 
 CERO = Decimal("0")
 CIEN = Decimal("100")
@@ -46,7 +47,10 @@ def _decimal(valor) -> Decimal | None:
     if isinstance(valor, bool):
         raise ValorInvalido("No es un número")
     if isinstance(valor, int | float | Decimal):
-        return Decimal(str(valor))
+        numero = Decimal(str(valor))
+        if not numero.is_finite():  # NaN o infinito: compararlos lanza InvalidOperation
+            raise ValorInvalido("No es un número")
+        return numero
     limpio = str(valor).strip().replace("$", "").replace(" ", "")
     if re.fullmatch(r"-?\d+(\.\d+)?", limpio):
         return Decimal(limpio)
@@ -58,17 +62,31 @@ def _decimal(valor) -> Decimal | None:
     raise ValorInvalido("No es un número")
 
 
+MENSAJE_DINERO_MAXIMO = "El valor supera el máximo permitido (14 dígitos)"
+
+
 def dinero(valor) -> Decimal | None:
-    """Monto en pesos con dos decimales, tal cual el origen (sin recalcular). Vacío → None."""
+    """Monto en pesos con dos decimales, tal cual el origen (sin recalcular). Vacío → None.
+
+    HU-048: cabe en `DecimalField(max_digits=14, decimal_places=2)`; un valor mayor, infinito o
+    no numérico lanza `ValorInvalido` (antes llegaba a la base y PostgreSQL lo rechazaba).
+    """
     try:
         numero = _decimal(valor)
-    except InvalidOperation as error:
-        raise ValorInvalido("No es un número") from error
-    if numero is None:
-        return None
-    if numero < 0:
-        raise ValorInvalido("El valor no puede ser negativo")
-    return numero.quantize(CENTAVO, rounding=ROUND_HALF_UP)
+        if numero is None:
+            return None
+        if not numero.is_finite():
+            raise ValorInvalido("No es un número")
+        if numero < 0:
+            raise ValorInvalido("El valor no puede ser negativo")
+        redondeado = numero.quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    except ValorInvalido:
+        raise
+    except (InvalidOperation, ValueError, OverflowError) as error:
+        raise ValorInvalido(MENSAJE_DINERO_MAXIMO) from error
+    if redondeado > MAXIMO_DINERO:
+        raise ValorInvalido(MENSAJE_DINERO_MAXIMO)
+    return redondeado
 
 
 def porcentaje(valor) -> Decimal | None:

@@ -12,6 +12,7 @@ from django.db import models
 from django.utils import timezone
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import ajustar_normalizados
 
 # HU-019 D1: identificador visible, en minúsculas, de 3 a 40 caracteres.
 PATRON_NOMBRE_USUARIO = r"^[a-z0-9._-]{3,40}$"
@@ -21,8 +22,12 @@ MENSAJE_NOMBRE_USUARIO = (
 
 
 def normalizar_correo(correo: str) -> str:
-    """Un correo siempre se compara en minúsculas y sin espacios sobrantes."""
-    return (correo or "").strip().lower()
+    """Un correo siempre se compara en minúsculas y sin espacios sobrantes.
+
+    HU-048: sin pasar de 254 (las columnas `correo_normalizado`): `lower()` puede alargar el
+    texto (`İ` → `i̇`).
+    """
+    return (correo or "").strip().lower()[:254]
 
 
 def normalizar_nombre_usuario(valor: str) -> str:
@@ -153,6 +158,7 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
         self.nombre = " ".join((self.nombre or "").split())
         self.telefono = (self.telefono or "").strip()
         self.nombre_normalizado = normalizar(self.nombre)
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         self._normalizar_campos()

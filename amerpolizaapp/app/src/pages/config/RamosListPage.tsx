@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fechaCorta, listarRamos } from '../../api/ramos';
 import { useConsulta } from '../../api/useConsulta';
 import { agFlag } from '../../data/helpers';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 const POR_PAGINA = 10;
 
@@ -78,6 +79,7 @@ export default function RamosListPage() {
           <input
             placeholder="Buscar ramo o aseguradora…"
             aria-label="Buscar por ramo o aseguradora"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="ramo-buscador"
             value={search}
             onChange={(e) => {

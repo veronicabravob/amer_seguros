@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { listarAseguradoras } from '../../api/aseguradoras';
 import { useConsulta } from '../../api/useConsulta';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 const POR_PAGINA = 10;
 
@@ -82,6 +83,7 @@ export default function AseguradorasListPage() {
           <input
             placeholder="Buscar nombre o NIT…"
             aria-label="Buscar aseguradora por nombre o NIT"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="aseguradora-buscador"
             value={search}
             onChange={(e) => {

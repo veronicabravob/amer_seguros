@@ -16,11 +16,12 @@ endpoints nunca arman respuestas de error a mano.
 """
 
 import logging
+from decimal import InvalidOperation
 
 from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS, ObjectDoesNotExist
 from django.core.exceptions import ValidationError as ErrorDeModelo
-from django.db import IntegrityError
+from django.db import DataError, IntegrityError
 from django.http import Http404
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, ValidationError
@@ -150,6 +151,25 @@ def conflicto(request, exc: IntegrityError):
     return _error(request, 409, "conflicto", "La operación entra en conflicto con datos existentes")
 
 
+MENSAJE_FUERA_DE_RANGO = (
+    "Algún dato es demasiado largo o está fuera del rango permitido. Revisa los datos enviados"
+)
+
+
+def fuera_de_rango(request, exc: Exception):
+    """HU-048: un dato que no cabe en su columna o un número desbordado: 422 `entrada_invalida`.
+
+    `DataError` (PostgreSQL: texto más largo que la columna, número con demasiados dígitos,
+    entero fuera de rango), `OverflowError` y `decimal.InvalidOperation`. Al log va sólo el
+    tipo de error y la ruta: el texto del motor puede incluir el valor enviado (datos
+    personales) y nombres de tablas.
+    """
+    logger.warning(
+        "Dato fuera de rango en %s %s: %s", request.method, request.path, type(exc).__name__
+    )
+    return _error(request, 422, "entrada_invalida", MENSAJE_FUERA_DE_RANGO)
+
+
 def error_interno(request, exc: Exception):
     """Cualquier otra excepción: 500 `error_interno` con el formato único.
 
@@ -171,6 +191,9 @@ MANEJADORES = [
     (ObjectDoesNotExist, no_encontrado),
     (ErrorDeModelo, validacion_de_modelo),
     (IntegrityError, conflicto),
+    (DataError, fuera_de_rango),
+    (OverflowError, fuera_de_rango),
+    (InvalidOperation, fuera_de_rango),
 ]
 
 

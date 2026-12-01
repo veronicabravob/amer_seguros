@@ -21,7 +21,9 @@ from collections.abc import Callable, Iterable
 from typing import Annotated, Any
 
 from django.db.models import Q, QuerySet
-from pydantic import AfterValidator, BeforeValidator, PositiveInt
+from pydantic import AfterValidator, BeforeValidator, Field, PositiveInt
+
+from apps.core.limites import LIMITE_BUSQUEDA
 
 MAX_VALORES = 100
 SUFIJO_EXCLUIR = "_excluir"
@@ -53,9 +55,12 @@ def _sin_repetir(valores: list) -> list:
 #: Lista de ids (``?aseguradora=1&aseguradora=2`` o ``?aseguradora=1,2``).
 Ids = Annotated[list[PositiveInt], BeforeValidator(_partir), AfterValidator(_sin_repetir)]
 
-#: Lista de textos libres sin partir por comas (``?ciudad=Bogotá, D.C.&ciudad=Tunja``).
+#: Lista de textos libres sin partir por comas (``?ciudad=Bogotá, D.C.&ciudad=Tunja``). Cada
+#: valor, como la búsqueda, hasta ``LIMITE_BUSQUEDA`` caracteres (HU-048).
 Textos = Annotated[
-    list[str], BeforeValidator(lambda v: _partir(v, comas=False)), AfterValidator(_sin_repetir)
+    list[Annotated[str, Field(max_length=LIMITE_BUSQUEDA)]],
+    BeforeValidator(lambda v: _partir(v, comas=False)),
+    AfterValidator(_sin_repetir),
 ]
 
 

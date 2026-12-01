@@ -27,6 +27,11 @@ const ADMIN: api.UsuarioApi = {
   activo: true,
   iniciales: 'AB',
   creado_en: '2026-11-10T10:00:00Z',
+  vendedor_id: null,
+  vendedor: null,
+  vendedor_activo: null,
+  sin_vendedor: false,
+  vendedor_creado: false,
 };
 const ASESOR: api.UsuarioApi = {
   ...ADMIN,
@@ -42,9 +47,9 @@ const ASESOR: api.UsuarioApi = {
   iniciales: 'CP',
 };
 
-function montar() {
+function montar(estado: unknown = null) {
   return render(
-    <MemoryRouter initialEntries={['/configuracion/usuarios']}>
+    <MemoryRouter initialEntries={[{ pathname: '/configuracion/usuarios', state: estado }]}>
       <Routes>
         <Route path="/configuracion/usuarios" element={<UsuariosListPage />} />
         <Route path="/configuracion/usuarios/nuevo" element={<div>formulario</div>} />
@@ -121,6 +126,34 @@ describe('UsuariosListPage', () => {
     await userEvent.click(within(filas[1]).getByTestId('usuario-editar'));
 
     expect(await screen.findByText('formulario')).toBeInTheDocument();
+  });
+
+  it('HU-041 CA-5 · señala al comercial sin vendedor con acceso a completarlo', async () => {
+    vi.mocked(api.listarUsuarios).mockResolvedValue([
+      ADMIN,
+      { ...ASESOR, sin_vendedor: true },
+      { ...ASESOR, id: 3, nombre: 'Inés Ficticia', sin_vendedor: true, vendedor_id: 8, vendedor_activo: false },
+    ]);
+    montar();
+
+    const filas = await screen.findAllByTestId('usuario-fila');
+    expect(within(filas[0]).queryByTestId('usuario-sin-vendedor')).not.toBeInTheDocument();
+    expect(within(filas[1]).getByTestId('usuario-sin-vendedor')).toHaveTextContent('Sin vendedor');
+    expect(within(filas[2]).getByTestId('usuario-sin-vendedor')).toHaveTextContent('Vendedor inactivo');
+
+    await userEvent.click(within(filas[1]).getByTestId('usuario-sin-vendedor'));
+    expect(await screen.findByText('formulario')).toBeInTheDocument();
+  });
+
+  it('HU-041 · al volver de crear el vendedor avisa completar su comisión', async () => {
+    montar({ vendedorCreado: { id: 7, nombre: 'Mateo Ficticio' } });
+
+    const aviso = await screen.findByTestId('aviso-vendedor-creado');
+    expect(aviso).toHaveTextContent('Se creó el vendedor Mateo Ficticio; completa su comisión');
+    expect(screen.getByTestId('aviso-vendedor-enlace')).toHaveAttribute(
+      'href',
+      '/configuracion/vendedores/nuevo?id=7',
+    );
   });
 
   it('si el API falla muestra el error y permite reintentar', async () => {

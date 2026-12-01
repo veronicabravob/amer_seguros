@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { erroresPorCampo } from '../../api/aseguradoras';
 import { listarSedes } from '../../api/sedes';
 import {
@@ -8,14 +8,19 @@ import {
   editarUsuario,
   formularioDe,
   obtenerUsuario,
+  PERFIL_COMERCIAL,
   PERFILES,
+  pideDocumentoVendedor,
+  TIPOS_DOCUMENTO_VENDEDOR,
   USUARIO_VACIO,
   validarUsuario,
   type Perfil,
+  type UsuarioApi,
   type UsuarioFormulario,
 } from '../../api/usuarios';
 import { useConsulta } from '../../api/useConsulta';
 import Switch from '../../components/ui/Switch';
+import { LIMITES } from '../../data/limites';
 
 type Campo = keyof UsuarioFormulario;
 
@@ -24,6 +29,10 @@ type Campo = keyof UsuarioFormulario;
  *
  * El Administrador define la contraseña (design D2); en la edición es opcional. Activar y
  * desactivar una cuenta existente es una acción aparte (CA-5, CA-6).
+ *
+ * HU-041: el Asesor comercial queda con su vendedor. Sin vendedor enlazado, el formulario pide
+ * su documento y el API crea el vendedor con los datos de la cuenta (o enlaza el que ya tenga
+ * ese documento); con vendedor, lo muestra con enlace a su ficha y deja cambiarlo.
  */
 export default function UsuarioFormPage() {
   const navigate = useNavigate();
@@ -38,6 +47,8 @@ export default function UsuarioFormPage() {
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // HU-041: con un vendedor ya enlazado, el documento sólo se pide al pulsar «Cambiar vendedor».
+  const [cambiandoVendedor, setCambiandoVendedor] = useState(false);
 
   const sedes = useConsulta((signal) => listarSedes('', signal), []);
   const carga = useConsulta((signal) => obtenerUsuario(id ?? 0, signal), [id], {
@@ -49,6 +60,10 @@ export default function UsuarioFormPage() {
     setValores(formularioDe(carga.datos));
     setActiva(carga.datos.activo);
   }, [carga.datos]);
+
+  const enlazado = editando && carga.datos !== null && carga.datos.vendedor_id !== null ? carga.datos : null;
+  const pideDocumento = pideDocumentoVendedor(valores, enlazado !== null) || cambiandoVendedor;
+  const verVendedor = valores.rol === PERFIL_COMERCIAL || enlazado !== null;
 
   const cambiar = (campo: Campo, valor: string) => {
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -63,16 +78,25 @@ export default function UsuarioFormPage() {
 
   const guardar = async () => {
     setErrorGeneral(null);
-    const previos = validarUsuario(valores, { creando: !editando });
+    const previos = validarUsuario(valores, {
+      creando: !editando,
+      conVendedor: enlazado !== null && !cambiandoVendedor,
+    });
     if (Object.keys(previos).length > 0) {
       setErrores(previos);
       return;
     }
     setEnviando(true);
     try {
-      if (id !== null) await editarUsuario(id, valores);
-      else await crearUsuario(valores, activa);
-      back();
+      const cuerpo = pideDocumento ? valores : { ...valores, vendedor_documento: '' };
+      const guardada: UsuarioApi =
+        id !== null ? await editarUsuario(id, cuerpo) : await crearUsuario(cuerpo, activa);
+      // HU-041: si se creó el vendedor, el listado avisa completar su comisión.
+      navigate('/configuracion/usuarios', {
+        state: guardada.vendedor_creado
+          ? { vendedorCreado: { id: guardada.vendedor_id, nombre: guardada.vendedor } }
+          : null,
+      });
     } catch (fallo) {
       const porCampo = erroresPorCampo(fallo);
       setErrores(porCampo);
@@ -122,6 +146,7 @@ export default function UsuarioFormPage() {
         placeholder={placeholder}
         value={valores[campo]}
         onChange={(e) => cambiar(campo, e.target.value)}
+        maxLength={(LIMITES.usuario as Record<string, number>)[campo] ?? LIMITES.usuario.password}
         aria-invalid={errores[campo] ? true : undefined}
         autoComplete={opciones.tipo === 'password' ? 'new-password' : 'off'}
         data-testid={`campo-${campo}`}
@@ -281,6 +306,81 @@ export default function UsuarioFormPage() {
             )}
           </div>
         </div>
+
+        {verVendedor && (
+          <div className="card fsec" id="vendedor" data-testid="usuario-seccion-vendedor">
+            <div className="fsec-h">
+              <div className="fsec-ic">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M19 8v6M22 11h-6" />
+                </svg>
+              </div>
+              <div>
+                <div className="fsec-t">Vendedor</div>
+                <div className="fsec-d">El comercial emite pólizas a nombre de su vendedor</div>
+              </div>
+            </div>
+            <div className="fsec-b">
+              {enlazado !== null && (
+                <div className="trow" style={{ borderBottom: 'none' }}>
+                  <span className="trow-l">
+                    Vendedor enlazado:{' '}
+                    <Link
+                      to={`/configuracion/vendedores/nuevo?id=${enlazado.vendedor_id}`}
+                      data-testid="usuario-vendedor-enlazado"
+                    >
+                      {enlazado.vendedor}
+                    </Link>
+                    {enlazado.vendedor_activo === false && <> · <span className="badge st-off">Inactivo</span></>}
+                  </span>
+                  {!cambiandoVendedor && (
+                    <button
+                      className="btn btn-sm"
+                      type="button"
+                      onClick={() => setCambiandoVendedor(true)}
+                      data-testid="btn-cambiar-vendedor"
+                    >
+                      Cambiar vendedor
+                    </button>
+                  )}
+                </div>
+              )}
+              {pideDocumento && (
+                <>
+                  <div className="fgrid">
+                    <div className="field">
+                      <label className="lbl" htmlFor="usr-vendedor_tipo_documento">
+                        Tipo de documento <span className="req">*</span>
+                      </label>
+                      <select
+                        id="usr-vendedor_tipo_documento"
+                        className={`inp${errores.vendedor_tipo_documento ? ' err' : ''}`}
+                        value={valores.vendedor_tipo_documento}
+                        onChange={(e) => cambiar('vendedor_tipo_documento', e.target.value)}
+                        data-testid="campo-vendedor_tipo_documento"
+                      >
+                        {TIPOS_DOCUMENTO_VENDEDOR.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      {error('vendedor_tipo_documento')}
+                    </div>
+                    {input('vendedor_documento', 'Número de documento', 'Cédula del comercial', { req: true })}
+                  </div>
+                  <p className="hint" data-testid="usuario-vendedor-ayuda">
+                    Se crea su vendedor con el nombre, correo, celular y sede de la cuenta, o se enlaza el
+                    vendedor que ya tenga este documento. Su comisión queda en 0 %: complétala en
+                    Configuración › Vendedores.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="card fsec">
           <div className="fsec-h">

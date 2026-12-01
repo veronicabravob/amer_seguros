@@ -29,15 +29,21 @@ otro caso. El avance DEBE ser el porcentaje de días transcurridos entre inicio 
 
 ### Requirement: Filtro por estado
 
-Los chips Todas, Vigentes, Por vencer, Vencidas y Nuevas DEBEN (MUST) mostrar su contador y
-filtrar el listado. El encabezado DEBE indicar cuántas pólizas se muestran de cuántas hay, y el
-conteo DEBE corresponder al total filtrado, no a la página.
+Los chips Todas, Vigentes, Por vencer, Vencidas, Nuevas y Canceladas DEBEN (MUST) mostrar su
+contador y filtrar el listado. «Canceladas» deja sólo las pólizas con estado Cancelada. El
+encabezado DEBE indicar cuántas pólizas se muestran de cuántas hay, y el conteo DEBE corresponder al
+total filtrado, no a la página.
 
 #### Scenario: Chip "Por vencer"
 
 - **WHEN** el asesor selecciona el chip "Por vencer"
 - **THEN** la tabla muestra sólo pólizas cuyo vencimiento ocurre dentro de los próximos 30 días
 - **AND** el encabezado indica cuántas de cuántas se muestran
+
+#### Scenario: Chip "Canceladas"
+
+- **WHEN** el asesor selecciona el chip "Canceladas"
+- **THEN** la tabla muestra sólo pólizas canceladas, cada una con el estado «Cancelada», y el chip muestra cuántas hay
 
 ### Requirement: Filtro por aseguradora y ramo
 
@@ -227,3 +233,20 @@ con enlaces, para consultar la cadena de vigencias (HU-016 RN-2).
 
 - **WHEN** el usuario abre una póliza renovada y luego su renovación
 - **THEN** la primera muestra "Renovada por" con el número de la segunda y la segunda "Renovación de" con el número de la primera
+
+### Requirement: Observaciones de la póliza
+
+El detalle de la póliza DEBE (MUST) mostrar sus observaciones (o «Sin observaciones») y quien
+puede editar la póliza DEBE poder cambiarlas después; texto libre de hasta 2000 caracteres. Cada
+cambio DEBE quedar en el historial como una edición con el texto anterior y el nuevo. Quien no
+puede editar la póliza NO DEBE ver la acción y el API DEBE responder `403`.
+
+#### Scenario: Editar las observaciones
+
+- **WHEN** el asesor dueño de la póliza edita sus observaciones y guarda
+- **THEN** el detalle muestra el texto nuevo y el historial registra la edición con el texto anterior y el nuevo
+
+#### Scenario: Sin permiso de edición
+
+- **WHEN** un usuario que no puede editar la póliza intenta cambiar sus observaciones por el API
+- **THEN** la acción no aparece en el detalle y el API responde `403`

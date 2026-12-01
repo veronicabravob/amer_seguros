@@ -40,6 +40,7 @@ import { useBusquedaAplicada } from '../../context/useBusquedaAplicada';
 import { pesos } from '../../data/helpers';
 import { AvisoError, EncabezadoPestana, ErrorCampo, PieModal } from '../polizas/expediente/comun';
 import CobrosTabs from './CobrosTabs';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 const CHIPS: { key: ChipRecibo; label: string }[] = [
   { key: 'todos', label: 'Todos' },
@@ -336,6 +337,7 @@ function ListadoRecibos() {
           <input
             placeholder="Buscar recibo, cliente, póliza…"
             aria-label="Buscar por recibo, cliente, documento o póliza"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="recibos-buscador"
             value={texto}
             onChange={(e) => setTexto(e.target.value)}

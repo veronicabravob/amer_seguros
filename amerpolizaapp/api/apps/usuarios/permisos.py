@@ -61,6 +61,8 @@ MATRIZ: dict[str, dict[str, Alcance]] = {
     "polizas.ver": _todos(),
     "polizas.crear": _solo(ADMIN, ASESOR),
     "polizas.editar": {ADMIN: T, ASESOR: P},
+    # HU-045 D3: cancelar una póliza en vigor (afecta cartera y comisiones): sólo Administrador.
+    "polizas.cancelar": _solo(ADMIN),
     # HU-029 CA-4: el asesor comercial consulta la bitácora de cobro (lectura).
     "cobros.ver": _solo(ADMIN, ASESOR, COBROS),
     "cobros.registrar": _solo(ADMIN, COBROS),

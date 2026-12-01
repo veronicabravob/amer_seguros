@@ -30,6 +30,8 @@ ESPERADA = {
     "polizas.ver": {A: T, S: T, C: T, R: T},
     "polizas.crear": {A: T, S: T},
     "polizas.editar": {A: T, S: P},
+    # HU-045 D3.
+    "polizas.cancelar": {A: T},
     "cobros.ver": {A: T, S: T, C: T},
     "cobros.registrar": {A: T, C: T},
     # HU-034 D7.

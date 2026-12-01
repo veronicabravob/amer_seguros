@@ -12,6 +12,7 @@ import {
 } from '../../api/sedes';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
+import { LIMITE_BUSQUEDA, LIMITES } from '../../data/limites';
 
 type CampoTexto = 'nombre' | 'correo' | 'telefono' | 'direccion' | 'ciudad';
 
@@ -156,6 +157,7 @@ export default function SedesPage() {
           <input
             placeholder="Buscar sede o ciudad…"
             aria-label="Buscar sede"
+            maxLength={LIMITE_BUSQUEDA}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid="sede-buscador"
@@ -266,6 +268,7 @@ export default function SedesPage() {
                   placeholder={placeholder}
                   value={form[campo]}
                   onChange={(e) => setForm((f) => ({ ...f, [campo]: e.target.value }))}
+                  maxLength={(LIMITES.sede as Record<string, number>)[campo]}
                   aria-invalid={errorCampo !== undefined}
                   aria-describedby={errorCampo !== undefined ? `${id}-error` : undefined}
                   data-testid={id}

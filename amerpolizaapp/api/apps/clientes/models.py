@@ -3,12 +3,28 @@
 import re
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 
 from apps.core.busqueda import normalizar
+from apps.core.limites import (
+    ajustar_normalizados,
+    recortar,
+    validar_anio_razonable,
+    validar_no_futura,
+)
 from apps.core.models import ModeloAuditable
+
+# HU-048: el formulario y el API admiten hasta 2000 caracteres de observaciones.
+LIMITE_OBSERVACIONES = 2000
+MARCA_RECORTE = "… [recortado]"
+
+
+def recortar_observaciones(texto: str | None) -> str:
+    """Las observaciones sin pasar de `LIMITE_OBSERVACIONES` (la unificación y la importación
+    juntan textos que pueden pasarse; lo que no cabe queda en la bitácora o en la procedencia)."""
+    return recortar((texto or "").strip(), LIMITE_OBSERVACIONES, marca=MARCA_RECORTE)
 
 
 def documento_para_buscar(texto: str | None) -> str:
@@ -67,6 +83,14 @@ class Cliente(ModeloAuditable):
         "tiene_hijos",
     )
 
+    # HU-043: representante legal de una empresa o consorcio (nunca de una persona natural).
+    CAMPOS_REPRESENTANTE = (
+        "representante_nombre",
+        "representante_tipo_documento",
+        "representante_documento",
+        "representante_fecha_nacimiento",
+    )
+
     # Preferencias de notificación (HU-009 D1, HU-010 CA-4). Se guardan siempre; sin
     # autorización de datos no se envían (RN-3, `services.puede_notificar`).
     PREFERENCIAS = (
@@ -104,7 +128,12 @@ class Cliente(ModeloAuditable):
     )
 
     # --- HU-009: datos principales de persona natural -----------------------------------
-    fecha_nacimiento = models.DateField("fecha de nacimiento", null=True, blank=True)
+    fecha_nacimiento = models.DateField(
+        "fecha de nacimiento",
+        null=True,
+        blank=True,
+        validators=[validar_anio_razonable, validar_no_futura],
+    )
     genero = models.CharField("género", max_length=12, choices=Genero.choices, blank=True)
     estado_civil = models.CharField(
         "estado civil", max_length=16, choices=EstadoCivil.choices, blank=True
@@ -136,7 +165,41 @@ class Cliente(ModeloAuditable):
     casa_propia = models.BooleanField("casa propia", default=False)
     tiene_hijos = models.BooleanField("tiene hijos", default=False)
     vehiculo_propio = models.BooleanField("vehículo propio", default=False)
-    observaciones = models.TextField("observaciones", blank=True)
+    # HU-048: `TextField.max_length` no se valida solo; el validador lo hace en `full_clean`.
+    observaciones = models.TextField(
+        "observaciones",
+        max_length=LIMITE_OBSERVACIONES,
+        blank=True,
+        validators=[MaxLengthValidator(LIMITE_OBSERVACIONES)],
+    )
+
+    # --- HU-043: representante legal (Empresa y Consorcio), todo opcional --------------
+    representante_nombre = models.CharField(
+        "nombre del representante legal", max_length=160, blank=True
+    )
+    representante_tipo_documento = models.CharField(
+        "tipo de documento del representante legal",
+        max_length=12,
+        choices=[
+            (TipoDocumento.CC.value, TipoDocumento.CC.label),
+            (TipoDocumento.CE.value, TipoDocumento.CE.label),
+            (TipoDocumento.PASAPORTE.value, TipoDocumento.PASAPORTE.label),
+        ],
+        blank=True,
+    )
+    representante_documento = models.CharField(
+        "documento del representante legal", max_length=20, blank=True
+    )
+    representante_documento_normalizado = models.CharField(
+        "documento del representante legal normalizado",
+        max_length=20,
+        blank=True,
+        editable=False,
+        db_index=True,
+    )
+    representante_fecha_nacimiento = models.DateField(
+        "fecha de nacimiento del representante legal", null=True, blank=True
+    )
 
     # --- HU-009 CA-5: autorización de tratamiento de datos (Ley 1581 de 2012) ----------
     autoriza_datos = models.BooleanField("autoriza tratamiento de datos", default=False)
@@ -186,7 +249,7 @@ class Cliente(ModeloAuditable):
         self.telefono = (self.telefono or "").strip()
         self.direccion = (self.direccion or "").strip()
         self.correo = (self.correo or "").strip().lower()
-        for campo in ("pais", "departamento", "referido_por"):
+        for campo in ("pais", "departamento", "referido_por", "representante_nombre"):
             setattr(self, campo, " ".join((getattr(self, campo) or "").split()))
         self.observaciones = (self.observaciones or "").strip()
         if self.es_persona:
@@ -196,6 +259,11 @@ class Cliente(ModeloAuditable):
         self.nombre_normalizado = normalizar(self.nombre)
         self.ciudad_normalizada = normalizar(self.ciudad)
         self.documento_normalizado = documento_para_buscar(self.documento)
+        self.representante_documento = (self.representante_documento or "").strip()
+        self.representante_documento_normalizado = documento_para_buscar(
+            self.representante_documento
+        )
+        ajustar_normalizados(self)
 
     def clean_fields(self, exclude=None):
         self._normalizar_campos()

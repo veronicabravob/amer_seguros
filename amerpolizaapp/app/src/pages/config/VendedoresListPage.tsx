@@ -4,10 +4,14 @@ import { listarVendedores, pct } from '../../api/vendedores';
 import { useConsulta } from '../../api/useConsulta';
 import { initialsOf, agFlag } from '../../data/helpers';
 import Tabs from '../../components/ui/Tabs';
+import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 type TabKey = 'activos' | 'inactivos';
 
-/** HU-017 — vendedores con su esquema de comisión, por pestaña y buscador (los filtra el API). */
+/**
+ * HU-017 — vendedores con su esquema de comisión, por pestaña y buscador (los filtra el API).
+ * HU-041: columna «Cuenta» con la cuenta de usuario enlazada.
+ */
 export default function VendedoresListPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<TabKey>('activos');
@@ -58,6 +62,7 @@ export default function VendedoresListPage() {
           <input
             placeholder="Buscar nombre o cédula…"
             aria-label="Buscar vendedor por nombre o documento"
+            maxLength={LIMITE_BUSQUEDA}
             data-testid="vendedor-buscador"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -97,6 +102,7 @@ export default function VendedoresListPage() {
                 <th>Tipo</th>
                 <th>Es agencia</th>
                 <th>Sede</th>
+                <th>Cuenta</th>
                 <th style={{ width: 60 }} />
               </tr>
             </thead>
@@ -127,6 +133,9 @@ export default function VendedoresListPage() {
                     </span>
                   </td>
                   <td data-testid="vendedor-sede">{v.sede}</td>
+                  <td data-testid="vendedor-col-cuenta">
+                    {v.usuario ?? <span className="hint">Sin cuenta</span>}
+                  </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="rowact">
                       <button

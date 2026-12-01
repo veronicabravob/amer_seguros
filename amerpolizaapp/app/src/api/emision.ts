@@ -44,7 +44,12 @@ export type FormularioPoliza = {
   fecha_expedicion: string;
   /** HU-033 D1: por omisión Única (contado); al renovar, la de la póliza de origen. */
   periodicidad: Periodicidad;
+  /** HU-044 D4: notas libres (opcional, hasta 2000 caracteres); la renovación no las hereda. */
+  observaciones: string;
 };
+
+/** HU-044 D4: largo máximo de las observaciones (el backend lo valida igual). */
+export const MAX_OBSERVACIONES = 2000;
 
 export function formularioVacio(): FormularioPoliza {
   return {
@@ -70,6 +75,7 @@ export function formularioVacio(): FormularioPoliza {
     vendedor_id: null,
     fecha_expedicion: '',
     periodicidad: 'Unica',
+    observaciones: '',
   };
 }
 
@@ -127,6 +133,7 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   fecha_fin: 2,
   renovable: 2,
   riesgo: 2,
+  observaciones: 2,
   prima_neta: 3,
   valor_asegurado: 3,
   gastos_expedicion: 3,
@@ -174,6 +181,7 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     vendedor_id: f.vendedor_id,
     fecha_expedicion: opcional(f.fecha_expedicion),
     periodicidad: f.periodicidad,
+    observaciones: f.observaciones.trim(),
   };
 }
 
@@ -201,11 +209,26 @@ export function emitirPoliza(f: FormularioPoliza, archivos: ArchivosDocumentos =
   });
 }
 
+/** HU-044 D2: la póliza que ya usa el número (en cualquier aseguradora). */
+export type PolizaExistente = { id: number; numero: string; aseguradora: string; cliente: string };
+export type NumeroDisponible = {
+  disponible: boolean;
+  mensaje: string;
+  poliza?: PolizaExistente | null;
+  /** La existente es de la misma aseguradora: bloquea. */
+  misma_aseguradora?: boolean;
+};
+
+/**
+ * `GET /api/polizas/validar-numero?num=&aseguradora=` (HU-044 D2): el mismo número en la misma
+ * aseguradora no está disponible; en otra (o sin aseguradora) sólo se avisa con la existente.
+ */
 export function validarNumero(
   numero: string,
-  aseguradora: number,
-): Promise<{ disponible: boolean; mensaje: string }> {
-  return pedir('/polizas/validar-numero', { query: { num: numero, aseguradora } });
+  aseguradora: number | null = null,
+  signal?: AbortSignal,
+): Promise<NumeroDisponible> {
+  return pedir('/polizas/validar-numero', { query: { num: numero, aseguradora: aseguradora ?? undefined }, signal });
 }
 
 /** Vendedor del paso 4 (HU-017 D1): el Administrador ve todos los activos; el Asesor, el suyo. */

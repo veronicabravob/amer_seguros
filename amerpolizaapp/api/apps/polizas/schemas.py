@@ -1,12 +1,16 @@
 """Esquemas de entrada y salida de las pólizas."""
 
+import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Literal
 
 from ninja import Field, Schema
+from pydantic import field_validator
 
-EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
+from apps.core import limites
+
+EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva", "cancelada"]
 DocumentoFiltro = Literal["pendientes"]
 
 
@@ -69,6 +73,7 @@ class ConteosOut(Schema):
     por_vencer: int
     vencida: int
     nueva: int
+    cancelada: int = Field(0, description="HU-045: pólizas con estado Cancelada")
 
 
 class OpcionOut(Schema):
@@ -134,8 +139,8 @@ class LiquidacionOut(Schema):
     comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
 
 
-Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
-Porcentaje = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+Dinero = limites.Dinero
+Porcentaje = limites.Porcentaje
 
 
 class LiquidarIn(Schema):
@@ -187,6 +192,18 @@ class PolizaDetalleOut(PolizaFilaOut):
     poliza_origen: "PolizaRefOut | None" = None
     renovaciones: list["PolizaRefOut"] = []
     documentos: DocumentosPolizaOut = Field(..., description="HU-032 D6")
+    observaciones: str = Field("", description="HU-044: notas libres de la póliza")
+    cancelar: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-045: ¿se puede cancelar? y, si no, por qué"
+    )
+    puede_cancelar: bool = Field(False, description="HU-045: ¿tiene `polizas.cancelar`?")
+    cancelacion: "CancelacionOut | None" = Field(
+        None,
+        description="HU-045: fecha, motivo, observación, quién y devolución, si está cancelada",
+    )
+    reactivar: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-045 D8: ¿se puede reactivar? (sólo las canceladas)"
+    )
 
 
 class RenovacionDisponibleOut(Schema):
@@ -194,6 +211,57 @@ class RenovacionDisponibleOut(Schema):
 
     disponible: bool
     motivo: str
+
+
+class CancelacionOut(Schema):
+    """HU-045 D1. En una cancelada importada del sistema anterior todo llega vacío."""
+
+    fecha: date | None
+    motivo: str | None
+    observacion: str
+    usuario: str | None
+    registrada_en: datetime | None
+    importada: bool = Field(..., description="Cancelada en el sistema anterior, sin datos")
+    dias_vigencia: int | None = None
+    dias_no_causados: int | None = None
+    devolucion_sugerida: Decimal | None = Field(None, description="Prima con IVA no causada")
+    valor_devolucion: Decimal | None = Field(None, description="La registrada (editable)")
+    ajuste_comision: Decimal | None = Field(None, description="Sólo con `comisiones.ver`")
+
+
+class CancelarIn(Schema):
+    """`POST /api/polizas/{id}/cancelar` (HU-045 D2, D7)."""
+
+    fecha: date | None = Field(None, description="Por omisión hoy; ni futura ni antes del inicio")
+    motivo_id: int | None = Field(None, description="Motivo activo marcado «Cancelación»")
+    observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
+    valor_devolucion: Dinero | None = Field(
+        None, description="Devolución registrada; por omisión la sugerida a prorrata"
+    )
+    ajuste_comision: Dinero | None = Field(
+        None, description="Sólo con `comisiones.ver`; por omisión el sugerido"
+    )
+
+
+class PropuestaCancelacionOut(Schema):
+    """`GET /api/polizas/{id}/cancelacion/propuesta?fecha=` (HU-045 D7)."""
+
+    dias_vigencia: int
+    dias_causados: int
+    dias_no_causados: int
+    prima_neta_no_causada: Decimal
+    iva_no_causado: Decimal
+    total_devolver: Decimal = Field(..., description="Prima con IVA × no causados / vigencia")
+    ajuste_comision: Decimal | None = Field(None, description="Sólo con `comisiones.ver`")
+
+
+class ReactivarIn(Schema):
+    """`POST /api/polizas/{id}/reactivar` (HU-045 D8)."""
+
+    fecha: date | None = Field(
+        None, description="Por omisión hoy; ni futura ni antes de la cancelación"
+    )
+    observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
 
 
 class PolizaRefOut(Schema):
@@ -205,6 +273,10 @@ class PolizaRefOut(Schema):
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
 Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
+TipoColectivo = Literal["", "Empleados", "Deudores", "Estudiantes", "Asociados"]
+CriterioAgrupacion = Literal["", "Por cliente", "Por ramo", "Por aseguradora"]
+# HU-048: tope de los conteos (asegurados, pólizas a agrupar): cabe en un entero de PostgreSQL.
+MAXIMO_CONTEO = 1_000_000
 
 
 class PolizaIn(Schema):
@@ -215,10 +287,14 @@ class PolizaIn(Schema):
     cliente_id: int | None = None
     aseguradora_id: int | None = None
     ramo_id: int | None = None
-    tipo_colectivo: str | None = Field(None, description="Obligatorio en Colectiva")
-    numero_asegurados: int | None = Field(None, description="Obligatorio en Colectiva (≥ 1)")
-    criterio_agrupacion: str | None = Field(None, description="Obligatorio en Agrupadora")
-    polizas_a_agrupar: int | None = Field(None, ge=0)
+    tipo_colectivo: TipoColectivo | None = Field(None, description="Obligatorio en Colectiva")
+    numero_asegurados: int | None = Field(
+        None, le=MAXIMO_CONTEO, description="Obligatorio en Colectiva (≥ 1)"
+    )
+    criterio_agrupacion: CriterioAgrupacion | None = Field(
+        None, description="Obligatorio en Agrupadora"
+    )
+    polizas_a_agrupar: int | None = Field(None, ge=0, le=MAXIMO_CONTEO)
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
     renovable: bool = True
@@ -236,11 +312,35 @@ class PolizaIn(Schema):
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",
     )
+    observaciones: str = Field(
+        "", max_length=2000, description="HU-044: notas libres de la póliza (opcional)"
+    )
+
+
+class PolizaExistenteOut(Schema):
+    """HU-044 D2: la póliza que ya tiene el número, para enlazar a ella."""
+
+    id: int
+    numero: str
+    aseguradora: str
+    cliente: str
 
 
 class NumeroDisponibleOut(Schema):
     disponible: bool
     mensaje: str
+    poliza: PolizaExistenteOut | None = Field(
+        None, description="HU-044: la póliza que ya usa el número (en cualquier aseguradora)"
+    )
+    misma_aseguradora: bool = Field(
+        False, description="HU-044: la existente es de la misma aseguradora (bloquea)"
+    )
+
+
+class ObservacionesIn(Schema):
+    """`PATCH /api/polizas/{id}/observaciones` (HU-044 D4)."""
+
+    observaciones: str = Field("", max_length=2000)
 
 
 class VendedorAsignableOut(Schema):
@@ -256,8 +356,20 @@ class VendedorAsignableOut(Schema):
 
 
 class BorradorIn(Schema):
-    datos: dict = Field(default_factory=dict, description="Lo capturado en el asistente, tal cual")
+    datos: dict = Field(
+        default_factory=dict,
+        description="Lo capturado en el asistente, tal cual (máximo 64 KB en JSON)",
+    )
     paso: int = Field(1, ge=1, le=4)
+
+    @field_validator("datos")
+    @classmethod
+    def _tamano_razonable(cls, datos: dict) -> dict:
+        """HU-048: el borrador es lo que se escribió en el asistente; 64 KB sobra."""
+        tamano = len(json.dumps(datos, default=str, ensure_ascii=False).encode("utf-8"))
+        if tamano > limites.MAXIMO_BYTES_BORRADOR:
+            raise ValueError("El borrador es demasiado grande")
+        return datos
 
 
 class BorradorOut(Schema):

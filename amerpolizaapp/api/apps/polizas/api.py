@@ -6,6 +6,8 @@ lo decide `services.polizas_visibles` (design D4): todo usuario ve todas las sed
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """
 
+from datetime import date
+
 import pydantic
 from ninja import Field, File, Form, Query, Router, Schema, Status
 from ninja.errors import ValidationError as EntradaInvalida
@@ -16,13 +18,15 @@ from apps.comisiones import services as comisiones
 from apps.comisiones.schemas import ComisionPolizaOut
 from apps.core import lotes
 from apps.core.filtros import Ids, Valores
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import documentos, emision, renovacion, services
+from . import cancelacion, documentos, emision, renovacion, services
 from .schemas import (
     BorradorIn,
     BorradorOut,
+    CancelarIn,
     ConteosOut,
     DocumentoFiltro,
     DocumentoRequeridoOut,
@@ -30,10 +34,13 @@ from .schemas import (
     LiquidacionCalculadaOut,
     LiquidarIn,
     NumeroDisponibleOut,
+    ObservacionesIn,
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
+    PropuestaCancelacionOut,
     PropuestaRenovacionOut,
+    ReactivarIn,
     VendedorAsignableOut,
 )
 
@@ -46,7 +53,7 @@ class FiltrosIn(Schema):
     """HU-047: `?estado=vigente&estado=por_vencer`, `?ramo=1&ramo=2`, `?aseguradora_excluir=3`
     (ver `apps.core.filtros`). Un solo valor funciona como antes."""
 
-    q: str | None = None
+    q: Busqueda = None
     estado: Valores(EstadoFiltro) = []
     aseguradora: Ids = []
     aseguradora_excluir: Ids = []
@@ -111,16 +118,22 @@ def _datos_del_formulario(datos: str | None) -> dict:
         ) from error
 
 
-def _documentos(poliza, tarjeta, cedula) -> dict:
+def _documentos(poliza, tarjeta, cedula, contrato=None) -> dict:
     tipos = documentos.TIPOS
-    return {tipos.POLIZA: poliza, tipos.TARJETA_PROPIEDAD: tarjeta, tipos.CEDULA: cedula}
+    return {
+        tipos.POLIZA: poliza,
+        tipos.TARJETA_PROPIEDAD: tarjeta,
+        tipos.CEDULA: cedula,
+        tipos.CONTRATO: contrato,
+    }
 
 
 DESCRIPCION_MULTIPART = (
     "`multipart/form-data`: `datos` lleva el mismo JSON de la emisión; `documento_poliza`, "
-    "`documento_tarjeta_propiedad` y `documento_cedula`, los archivos (PDF, JPG o PNG de hasta "
-    "10 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
-    "`documento_<tipo>`. Atómico: si falla, no quedan ni la póliza ni archivos."
+    "`documento_tarjeta_propiedad`, `documento_cedula` y `documento_contrato` (HU-044: opcional si "
+    "la línea no lo exige), los archivos (PDF, JPG o PNG de hasta 10 MB). Falta un documento "
+    "obligatorio de la línea o no es válido → 422 en `documento_<tipo>`. Atómico: si falla, no "
+    "quedan ni la póliza ni archivos."
 )
 
 
@@ -137,12 +150,15 @@ def crear_con_documentos(
     documento_poliza: UploadedFile | None = File(None),
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
+    documento_contrato: UploadedFile | None = File(None),
 ):
     poliza = emision.crear_poliza(
         request.auth,
         _datos_del_formulario(datos),
         request,
-        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+        documentos=_documentos(
+            documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
+        ),
     )
     return Status(201, services.detalle(request.auth, poliza.pk))
 
@@ -169,16 +185,20 @@ def documentos_requeridos(request, filtros: Query[DocumentosRequeridosIn]):
 
 class ValidarNumeroIn(Schema):
     num: str = ""
-    aseguradora: int | None = None
+    aseguradora: int | None = Field(
+        None, description="HU-044: con ella, sólo la misma aseguradora bloquea; sin ella, avisa"
+    )
 
 
 @router.get(
     "/validar-numero",
     response={200: NumeroDisponibleOut, **ERRORES_LECTURA},
-    summary="¿Está libre el número en la aseguradora?",
+    summary="¿Está libre el número de póliza en la aseguradora?",
 )
 @requiere_permiso("polizas.crear")
 def validar_numero(request, filtros: Query[ValidarNumeroIn]):
+    """HU-044 D2: bloquea el mismo número en la misma aseguradora; en otra sólo advierte.
+    Si existe, trae la póliza para enlazar a ella."""
     return emision.validar_numero(filtros.num, filtros.aseguradora)
 
 
@@ -267,6 +287,18 @@ def detalle(request, poliza_id: int):
     return services.detalle(request.auth, poliza_id)
 
 
+@router.patch(
+    "/{poliza_id}/observaciones",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Editar las observaciones de la póliza (HU-044)",
+)
+@requiere_permiso("polizas.editar")
+def editar_observaciones(request, poliza_id: int, data: ObservacionesIn):
+    """Quien puede editar la póliza (el Asesor, sólo las suyas → 403). Queda en el historial."""
+    services.editar_observaciones(request.auth, poliza_id, data.observaciones, request)
+    return services.detalle(request.auth, poliza_id)
+
+
 @router.get(
     "/{poliza_id}/actividad",
     response={200: list[EventoOut], **ERRORES_LECTURA},
@@ -286,6 +318,51 @@ def actividad(request, poliza_id: int):
 def comision(request, poliza_id: int):
     """Lee la comisión congelada al emitir (CA-5); sin vendedor, todo en 0 (CA-3)."""
     return comisiones.comision_de_poliza(services.obtener_poliza(request.auth, poliza_id))
+
+
+# --- HU-045: cancelación --------------------------------------------------------------------
+
+
+@router.post(
+    "/{poliza_id}/cancelar",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Cancelar una póliza en vigor (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def cancelar(request, poliza_id: int, data: CancelarIn):
+    """Fecha (hoy por omisión, ni futura ni antes del inicio), motivo de cancelación y
+    observación → 422 en el campo. Ya cancelada, renovada o vencida → 409 `no_cancelable`."""
+    cancelacion.cancelar(request.auth, poliza_id, data.dict(), request)
+    return services.detalle(request.auth, poliza_id)
+
+
+class PropuestaCancelacionIn(Schema):
+    fecha: date | None = None
+
+
+@router.get(
+    "/{poliza_id}/cancelacion/propuesta",
+    response={200: PropuestaCancelacionOut, **ERRORES_LECTURA},
+    summary="Devolución sugerida al cancelar (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def propuesta_cancelacion(request, poliza_id: int, filtros: Query[PropuestaCancelacionIn]):
+    """Prima con IVA no causada a prorrata por días (sin gastos de expedición) y ajuste de
+    comisión (sólo con `comisiones.ver`). Fecha fuera de rango → 422 en `fecha`."""
+    return cancelacion.propuesta(request.auth, poliza_id, filtros.fecha, request)
+
+
+@router.post(
+    "/{poliza_id}/reactivar",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Reactivar una póliza cancelada (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def reactivar(request, poliza_id: int, data: ReactivarIn):
+    """Vuelve a Vigente con fecha y observación; la cancelación queda en el historial y su
+    devolución se anula. No cancelada → 409 `no_reactivable`."""
+    cancelacion.reactivar(request.auth, poliza_id, data.dict(), request)
+    return services.detalle(request.auth, poliza_id)
 
 
 # --- HU-016: renovación ---------------------------------------------------------------------
@@ -329,12 +406,15 @@ def renovar_con_documentos(
     documento_poliza: UploadedFile | None = File(None),
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
+    documento_contrato: UploadedFile | None = File(None),
 ):
     nueva = renovacion.renovar(
         request.auth,
         poliza_id,
         _datos_del_formulario(datos),
         request,
-        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+        documentos=_documentos(
+            documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
+        ),
     )
     return Status(201, services.detalle(request.auth, nueva.pk))

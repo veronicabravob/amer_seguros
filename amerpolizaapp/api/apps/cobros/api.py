@@ -13,6 +13,7 @@ from datetime import date
 from ninja import Query, Router, Schema, Status
 
 from apps.core.filtros import Ids, Valores
+from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
@@ -57,7 +58,7 @@ ERRORES_ESCRITURA = {**ERRORES_DETALLE, 409: ErrorOut}
 
 
 class PorCobrarIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: Valores(EstadoPorCobrar) = []
     aseguradora: Ids = []
     aseguradora_excluir: Ids = []
@@ -94,7 +95,7 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
 
 class RecibosIn(Schema):
-    q: str | None = None
+    q: Busqueda = None
     estado: Valores(EstadoRecibo) = []
     sede: Ids = []
     sede_excluir: Ids = []

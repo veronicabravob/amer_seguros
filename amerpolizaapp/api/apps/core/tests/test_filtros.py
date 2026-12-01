@@ -61,6 +61,11 @@ def test_hu047_valores_invalidos_responden_422(consulta):
     assert cliente.get(f"/eco?{consulta}").status_code == 422
 
 
+def test_hu047_hu048_cada_texto_respeta_el_limite_de_la_busqueda():
+    assert cliente.get("/eco?ciudad=" + "a" * 100).status_code == 200
+    assert cliente.get("/eco?ciudad=" + "a" * 101).status_code == 422
+
+
 def test_hu047_mas_del_maximo_de_valores_responde_422():
     muchos = ",".join(str(i) for i in range(1, MAX_VALORES + 2))
     assert cliente.get(f"/eco?ramo={muchos}").status_code == 422

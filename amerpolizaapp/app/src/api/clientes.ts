@@ -13,6 +13,7 @@ import {
   unoDe,
   type Seleccion,
 } from '../components/filtros/seleccion';
+import { hoyIso } from './expediente';
 
 export type TipoCliente = 'Persona' | 'Empresa' | 'Consorcio';
 export type EstadoCliente = 'Prospecto' | 'Cliente' | 'Inactivo';
@@ -162,6 +163,10 @@ export const NOMBRE_TIPO_DOCUMENTO: Record<TipoDocumento, string> = {
   Pasaporte: 'Pasaporte',
 };
 
+/** HU-043: el representante legal es una persona natural (sin NIT); C.C. por omisión. */
+export const TIPOS_DOCUMENTO_REPRESENTANTE: TipoDocumento[] = ['C.C.', 'C.E.', 'Pasaporte'];
+export const EDAD_MINIMA_REPRESENTANTE = 18;
+
 export const GENEROS = ['Femenino', 'Masculino', 'Otro'] as const;
 export const ESTADOS_CIVILES = [
   'Soltero(a)',
@@ -207,15 +212,24 @@ export type ClienteEntrada = {
   tiene_hijos: boolean;
   vehiculo_propio: boolean;
   observaciones: string;
+  /** HU-043: sólo Empresa y Consorcio. */
+  representante_nombre: string;
+  representante_tipo_documento: string;
+  representante_documento: string;
+  representante_fecha_nacimiento: string;
   autoriza_datos: boolean;
 } & Record<Preferencia, boolean>;
 
 /** El cliente completo, como lo devuelve el API (alta, borradores y ficha). */
-export type ClienteApi = Omit<ClienteEntrada, 'fecha_nacimiento' | 'ingreso_mensual' | 'patrimonio'> & {
+export type ClienteApi = Omit<
+  ClienteEntrada,
+  'fecha_nacimiento' | 'ingreso_mensual' | 'patrimonio' | 'representante_fecha_nacimiento'
+> & {
   id: number;
   tipo: TipoCliente;
   nombre: string;
   fecha_nacimiento: string | null;
+  representante_fecha_nacimiento: string | null;
   ingreso_mensual: string | null;
   patrimonio: string | null;
   autoriza_datos_en: string | null;
@@ -260,6 +274,10 @@ export function clienteVacio(tipo: TipoCliente): ClienteEntrada {
     tiene_hijos: false,
     vehiculo_propio: false,
     observaciones: '',
+    representante_nombre: '',
+    representante_tipo_documento: 'C.C.',
+    representante_documento: '',
+    representante_fecha_nacimiento: '',
     autoriza_datos: false,
     notif_poliza_por_vencer: true,
     notif_cobros_por_vencer: true,
@@ -277,12 +295,26 @@ export function entradaDe(cliente: ClienteApi): ClienteEntrada {
     const valor = (cliente as unknown as Record<string, unknown>)[campo];
     entrada[campo] = valor === null || valor === undefined ? (vacio as Record<string, unknown>)[campo] : valor;
   }
+  // HU-043: sin documento del representante el API no guarda su tipo; el formulario propone C.C.
+  if (entrada.representante_tipo_documento === '') entrada.representante_tipo_documento = 'C.C.';
   return entrada as ClienteEntrada;
 }
 
 export const MENSAJE_OBLIGATORIO = 'Este campo es obligatorio';
 export const MENSAJE_CORREO = 'Ingresa un correo válido, p. ej. nombre@dominio.com';
 export const MENSAJE_NUMERO = 'Ingresa un valor numérico mayor o igual a cero';
+export const MENSAJE_FECHA_FUTURA = 'La fecha de nacimiento no puede ser futura';
+export const MENSAJE_MENOR_DE_EDAD = 'El representante legal debe ser mayor de edad';
+export const MENSAJE_REPRESENTANTE_NOMBRE = 'Escribe el nombre del representante legal';
+
+/** Años cumplidos en `hoy` (ISO) por quien nació en `nacimiento` (ISO); `null` si falta una. */
+export function edadEn(nacimiento: string, hoy: string = hoyIso()): number | null {
+  const n = /^(\d{4})-(\d{2})-(\d{2})/.exec(nacimiento);
+  const h = /^(\d{4})-(\d{2})-(\d{2})/.exec(hoy);
+  if (!n || !h) return null;
+  const antesDelCumple = h[2] + h[3] < n[2] + n[3];
+  return Number(h[1]) - Number(n[1]) - (antesDelCumple ? 1 : 0);
+}
 
 const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -308,6 +340,7 @@ export function validarCliente(
   tipo: TipoCliente,
   valores: ClienteEntrada,
   borrador = false,
+  hoy: string = hoyIso(),
 ): Record<string, string> {
   const errores: Record<string, string> = {};
   if (!borrador) {
@@ -325,6 +358,28 @@ export function validarCliente(
   for (const campo of ['ingreso_mensual', 'patrimonio'] as const) {
     if (numeroDe(valores[campo]) === 'NaN') errores[campo] = MENSAJE_NUMERO;
   }
+  if (tipo !== 'Persona') Object.assign(errores, validarRepresentante(valores, borrador, hoy));
+  return errores;
+}
+
+/**
+ * HU-043 D2: fecha no futura, mayor de edad y nombre si hay documento o fecha (un borrador no
+ * exige el nombre). El formato del documento lo valida el backend.
+ */
+function validarRepresentante(valores: ClienteEntrada, borrador: boolean, hoy: string): Record<string, string> {
+  const errores: Record<string, string> = {};
+  const fecha = valores.representante_fecha_nacimiento;
+  if (fecha !== '') {
+    const edad = edadEn(fecha, hoy);
+    if (fecha > hoy) errores.representante_fecha_nacimiento = MENSAJE_FECHA_FUTURA;
+    else if (edad !== null && edad < EDAD_MINIMA_REPRESENTANTE) {
+      errores.representante_fecha_nacimiento = MENSAJE_MENOR_DE_EDAD;
+    }
+  }
+  const hayDatos = valores.representante_documento.trim() !== '' || fecha !== '';
+  if (!borrador && hayDatos && valores.representante_nombre.trim() === '') {
+    errores.representante_nombre = MENSAJE_REPRESENTANTE_NOMBRE;
+  }
   return errores;
 }
 
@@ -333,6 +388,7 @@ export function cuerpoDe(valores: ClienteEntrada): Record<string, unknown> {
   return {
     ...valores,
     fecha_nacimiento: valores.fecha_nacimiento || null,
+    representante_fecha_nacimiento: valores.representante_fecha_nacimiento || null,
     ingreso_mensual: numeroDe(valores.ingreso_mensual),
     patrimonio: numeroDe(valores.patrimonio),
   };
@@ -501,6 +557,10 @@ export const ETIQUETA_CAMPO: Record<string, string> = {
   apellidos: 'Apellidos',
   razon_social: 'Razón social',
   estado: 'Estado',
+  representante_nombre: 'Representante legal',
+  representante_tipo_documento: 'Tipo de documento del representante',
+  representante_documento: 'Documento del representante',
+  representante_fecha_nacimiento: 'Nacimiento del representante',
 };
 
 export function textoDeValor(valor: unknown): string {
