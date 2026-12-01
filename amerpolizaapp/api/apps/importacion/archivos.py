@@ -40,6 +40,7 @@ from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.polizas.models import ArchivoPoliza, Poliza
 
+from .contexto import clave_de_origen
 from .models import RegistroImportado
 
 CARPETA_ID = re.compile(r"^id_(\d+)$")
@@ -166,7 +167,7 @@ def tipo_documento_poliza(nombre: str, numero: str = "") -> str:
 
 def _destino(entrada: _Entrada) -> Cliente | Poliza | None:
     registro = RegistroImportado.objects.filter(
-        fuente=FUENTES[entrada.destino], identificador=entrada.id_origen
+        fuente=FUENTES[entrada.destino], identificador=clave_de_origen(entrada.id_origen)
     ).first()
     if registro is None:
         return None
