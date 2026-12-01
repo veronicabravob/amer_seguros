@@ -18,10 +18,11 @@ from apps.core import lotes
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import documentos, emision, renovacion, services
+from . import cancelacion, documentos, emision, renovacion, services
 from .schemas import (
     BorradorIn,
     BorradorOut,
+    CancelarIn,
     ConteosOut,
     DocumentoFiltro,
     DocumentoRequeridoOut,
@@ -303,6 +304,22 @@ def actividad(request, poliza_id: int):
 def comision(request, poliza_id: int):
     """Lee la comisión congelada al emitir (CA-5); sin vendedor, todo en 0 (CA-3)."""
     return comisiones.comision_de_poliza(services.obtener_poliza(request.auth, poliza_id))
+
+
+# --- HU-045: cancelación --------------------------------------------------------------------
+
+
+@router.post(
+    "/{poliza_id}/cancelar",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Cancelar una póliza en vigor (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def cancelar(request, poliza_id: int, data: CancelarIn):
+    """Fecha (hoy por omisión, ni futura ni antes del inicio), motivo de cancelación y
+    observación → 422 en el campo. Ya cancelada, renovada o vencida → 409 `no_cancelable`."""
+    cancelacion.cancelar(request.auth, poliza_id, data.dict(), request)
+    return services.detalle(request.auth, poliza_id)
 
 
 # --- HU-016: renovación ---------------------------------------------------------------------

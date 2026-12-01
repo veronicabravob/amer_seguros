@@ -23,6 +23,7 @@ export const ACCIONES_POR_ROL: Record<string, Accion[]> = {
     'clientes.editar',
     'polizas.crear',
     'polizas.editar',
+    'polizas.cancelar',
     'cobros.ver',
     'cobros.registrar',
     'caja.cuadrar',

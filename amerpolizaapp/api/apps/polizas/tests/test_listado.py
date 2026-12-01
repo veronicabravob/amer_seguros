@@ -71,6 +71,7 @@ def test_hu012_ca2_chip_por_vencer_y_conteo_filtrado(admin, cartera):
         "por_vencer": 1,
         "vencida": 1,
         "nueva": 1,
+        "cancelada": 0,  # HU-045
     }
 
 
@@ -159,6 +160,7 @@ def test_resumen_aplica_los_filtros_salvo_el_estado(admin, cartera):
         "por_vencer": 1,
         "vencida": 1,
         "nueva": 1,
+        "cancelada": 0,  # HU-045
     }
 
 

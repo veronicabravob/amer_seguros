@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from ninja import Field, Schema
 
-EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva"]
+EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva", "cancelada"]
 DocumentoFiltro = Literal["pendientes"]
 
 
@@ -69,6 +69,7 @@ class ConteosOut(Schema):
     por_vencer: int
     vencida: int
     nueva: int
+    cancelada: int = Field(0, description="HU-045: pólizas con estado Cancelada")
 
 
 class OpcionOut(Schema):
@@ -188,6 +189,13 @@ class PolizaDetalleOut(PolizaFilaOut):
     renovaciones: list["PolizaRefOut"] = []
     documentos: DocumentosPolizaOut = Field(..., description="HU-032 D6")
     observaciones: str = Field("", description="HU-044: notas libres de la póliza")
+    cancelar: "RenovacionDisponibleOut" = Field(
+        ..., description="HU-045: ¿se puede cancelar? y, si no, por qué"
+    )
+    puede_cancelar: bool = Field(False, description="HU-045: ¿tiene `polizas.cancelar`?")
+    cancelacion: "CancelacionOut | None" = Field(
+        None, description="HU-045: fecha, motivo, observación y quién, si está cancelada"
+    )
 
 
 class RenovacionDisponibleOut(Schema):
@@ -195,6 +203,25 @@ class RenovacionDisponibleOut(Schema):
 
     disponible: bool
     motivo: str
+
+
+class CancelacionOut(Schema):
+    """HU-045 D1. En una cancelada importada del sistema anterior todo llega vacío."""
+
+    fecha: date | None
+    motivo: str | None
+    observacion: str
+    usuario: str | None
+    registrada_en: datetime | None
+    importada: bool = Field(..., description="Cancelada en el sistema anterior, sin datos")
+
+
+class CancelarIn(Schema):
+    """`POST /api/polizas/{id}/cancelar` (HU-045 D2)."""
+
+    fecha: date | None = Field(None, description="Por omisión hoy; ni futura ni antes del inicio")
+    motivo_id: int | None = Field(None, description="Motivo activo marcado «Cancelación»")
+    observacion: str = Field("", description="Obligatoria, hasta 1000 caracteres")
 
 
 class PolizaRefOut(Schema):

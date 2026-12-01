@@ -240,6 +240,28 @@ class Poliza(ModeloAuditable):
         related_name="renovaciones",
     )
 
+    # --- cancelación (HU-045 D1): vacíos salvo en las canceladas desde la aplicación ---------
+    fecha_cancelacion = models.DateField("fecha de cancelación", null=True, blank=True)
+    motivo_cancelacion = models.ForeignKey(
+        "parametros.MotivoPoliza",
+        verbose_name="motivo de cancelación",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"cancelacion": True},
+        related_name="polizas_canceladas",
+    )
+    observacion_cancelacion = models.TextField("observación de la cancelación", blank=True)
+    cancelada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="cancelada por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="polizas_canceladas",
+    )
+    cancelada_en = models.DateTimeField("cancelación registrada en", null=True, blank=True)
+
     # --- beneficiario oneroso (HU-013 CA-3, CA-4) -------------------------------------------
     beneficiario_oneroso_nombre = models.CharField(
         "beneficiario oneroso", max_length=160, blank=True
