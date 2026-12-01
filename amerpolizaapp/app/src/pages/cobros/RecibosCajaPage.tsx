@@ -15,6 +15,7 @@ import { fechaDeDia } from '../../api/polizas';
 import {
   cerrarCaja,
   claseDeRecibo,
+  claveRecibos,
   diferenciaDe,
   escribirFiltrosRecibos,
   leerFiltrosRecibos,
@@ -29,6 +30,9 @@ import {
 } from '../../api/recibos';
 import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
+import FiltroMultiple from '../../components/filtros/FiltroMultiple';
+import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
+import { alternarChip, comoOpciones, contarActivos, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -303,14 +307,17 @@ function ListadoRecibos() {
 
   const { datos, error, cargando, recargar } = useConsulta(
     (signal) => listarRecibos(filtros, signal),
-    [filtros.q, filtros.estado, filtros.sede, filtros.desde, filtros.hasta, filtros.pagina],
+    [claveRecibos(filtros)],
   );
   const filas = datos?.resultados ?? [];
   const conteos = datos?.conteos ?? { todos: 0, emitido: 0, anulado: 0 };
   const total = datos?.total ?? 0;
   const paginaActual = datos?.pagina ?? 1;
   const paginas = datos?.paginas ?? 1;
-  const hayFiltros = filtros.q !== '' || filtros.estado !== 'todos' || filtros.sede !== null || filtros.desde !== '' || filtros.hasta !== '';
+  // HU-047: chips de estado, sede y fechas cuentan como filtros activos.
+  const activos =
+    contarActivos(filtros.sede) + (filtros.estado.length > 0 ? 1 : 0) + (filtros.desde !== '' || filtros.hasta !== '' ? 1 : 0);
+  const hayFiltros = filtros.q !== '' || activos > 0;
 
   function limpiar() {
     setTexto('');
@@ -335,25 +342,27 @@ function ListadoRecibos() {
           />
         </div>
         <Chips
+          label="Estado del recibo"
+          todos="todos"
           chips={CHIPS.map((c) => ({ key: c.key, label: c.label, count: conteos[c.key], testId: `chip-recibo-${c.key}` }))}
           active={filtros.estado}
-          onChange={(k) => cambiar({ estado: k as ChipRecibo })}
+          onChange={(k) => cambiar({ estado: alternarChip(filtros.estado, k, 'todos') })}
         />
         <div style={{ flex: 1 }} />
         <div className="selctl">
-          <select
-            className="sel"
-            aria-label="Filtrar por sede"
-            data-testid="recibos-filtro-sede"
-            value={filtros.sede ?? ''}
-            onChange={(e) => cambiar({ sede: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Todas las sedes</option>
-            {(datos?.sedes ?? []).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-          </select>
+          <FiltroMultiple
+            etiqueta="Sede"
+            todos="Todas las sedes"
+            plural="sedes"
+            opciones={comoOpciones(datos?.sedes ?? [])}
+            valor={filtros.sede}
+            onChange={(s) => cambiar({ sede: s })}
+            testId="recibos-filtro-sede"
+          />
           <input className="sel-fecha" type="date" aria-label="Emitidos desde" title="Emitidos desde" data-testid="recibos-desde" value={filtros.desde} onChange={(e) => cambiar({ desde: e.target.value })} />
           <input className="sel-fecha" type="date" aria-label="Emitidos hasta" title="Emitidos hasta" data-testid="recibos-hasta" value={filtros.hasta} onChange={(e) => cambiar({ hasta: e.target.value })} />
         </div>
+        <LimpiarFiltros activos={activos} onLimpiar={() => cambiar({ estado: [], sede: todos(), desde: '', hasta: '' })} />
       </div>
 
       {error !== null ? (

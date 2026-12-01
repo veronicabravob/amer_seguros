@@ -1,6 +1,6 @@
 /** HU-047 — ayuda de pruebas: elegir opciones en un `FiltroMultiple` como lo haría una persona. */
 
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 
 /**
@@ -16,7 +16,8 @@ export async function elegirEnFiltro(
   await usuario.click(screen.getByTestId(testId));
   if (excluir) await usuario.click(screen.getByTestId(`${testId}-excluir`));
   for (const nombre of nombres) {
-    await usuario.click(await screen.findByRole('option', { name: new RegExp(nombre) }));
+    const panel = await screen.findByTestId(`${testId}-panel`);
+    await usuario.click(await within(panel).findByRole('option', { name: new RegExp(nombre) }));
   }
   await usuario.click(screen.getByTestId(`${testId}-aplicar`));
 }

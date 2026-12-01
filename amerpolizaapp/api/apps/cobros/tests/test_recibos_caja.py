@@ -383,6 +383,10 @@ def test_hu034_listado_busca_y_filtra(cobrador, admin, mensual, crear_poliza):
     assert listar(desde=HOY + timedelta(days=1))["total"] == 0
     assert listar(hasta=HOY - timedelta(days=1))["total"] == 0
     assert listar(pagina=9)["pagina"] == 1
+    # HU-047: varios estados y sedes, o «todas menos».
+    assert listar(estado=["emitido", "anulado"])["total"] == 2
+    assert listar(sede=[a.sede_id, a.sede_id + 999])["total"] == 2
+    assert listar(sede_excluir=[a.sede_id])["total"] == 0
 
 
 # --- API ------------------------------------------------------------------------------------
@@ -402,6 +406,9 @@ def test_hu034_endpoints(cliente_de, cobrador, admin, usuario_asesor, mensual):
 
     lista = asesor_api.get("/api/cobros/recibos?q=REC-1")
     assert lista.status_code == 200 and lista.json()["total"] == 1
+    varios = asesor_api.get("/api/cobros/recibos?estado=emitido,anulado&sede_excluir=99999")
+    assert varios.status_code == 200 and varios.json()["total"] == 1
+    assert asesor_api.get("/api/cobros/recibos?estado=raro").status_code == 422
     detalle = asesor_api.get(f"/api/cobros/recibos/{pago.recibo_id}")
     assert detalle.status_code == 200 and detalle.json()["pagos"][0]["poliza_numero"] == "REC-1"
     assert asesor_api.get("/api/cobros/recibos/99999").status_code == 404

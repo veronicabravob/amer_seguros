@@ -87,8 +87,9 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
 class RecibosIn(Schema):
     q: str | None = None
-    estado: EstadoRecibo | None = None
-    sede: int | None = None
+    estado: Valores(EstadoRecibo) = []
+    sede: Ids = []
+    sede_excluir: Ids = []
     desde: date | None = None
     hasta: date | None = None
     pagina: int = 1
@@ -104,7 +105,8 @@ class RecibosIn(Schema):
 def listar_recibos(request, filtros: Query[RecibosIn]):
     """Del más reciente al más antiguo. `q` busca por número de recibo, cliente (nombre o
     documento) o número de póliza; `estado` (emitido, anulado), `sede` y `desde`/`hasta` (fecha
-    de emisión) se combinan. `conteos` por estado con los demás filtros."""
+    de emisión) se combinan. `conteos` por estado con los demás filtros. HU-047: estado y sede
+    admiten varios valores y `sede_excluir`."""
     datos = filtros.dict()
     pagina, tam = datos.pop("pagina"), datos.pop("tam")
     return recibos.listar(request.auth, recibos.Filtros(**datos), pagina, tam)

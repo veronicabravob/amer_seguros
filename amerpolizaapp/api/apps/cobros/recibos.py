@@ -18,6 +18,7 @@ from django.utils import timezone
 from apps.clientes.models import documento_para_buscar
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.filtros import aplicar, total_de
 from apps.core.models import Bitacora
 from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
@@ -159,9 +160,12 @@ def anular(usuario, recibo_id: int, motivo: str | None, request=None) -> ReciboC
 
 @dataclass
 class Filtros:
+    """HU-047: estado y sede admiten un valor o una lista; `sede_excluir` excluye."""
+
     q: str | None = None
-    estado: str | None = None
-    sede: int | None = None
+    estado: list[str] | str | None = None
+    sede: list[int] | int | None = None
+    sede_excluir: list[int] | int | None = None
     desde: date | None = None
     hasta: date | None = None
 
@@ -218,8 +222,7 @@ def con_relaciones(consulta: QuerySet) -> QuerySet:
 def listar(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) -> dict:
     """`GET /api/cobros/recibos`: del más reciente al más antiguo (con `cobros.ver`)."""
     consulta = _buscar(ReciboCaja.objects.all(), filtros.q)
-    if filtros.sede:
-        consulta = consulta.filter(sede_id=filtros.sede)
+    consulta = aplicar(consulta, "sede_id", filtros.sede, filtros.sede_excluir)
     if filtros.desde:
         consulta = consulta.filter(fecha__gte=filtros.desde)
     if filtros.hasta:
@@ -229,9 +232,9 @@ def listar(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) ->
         "emitido": consulta.filter(estado=ReciboCaja.Estado.EMITIDO).count(),
         "anulado": consulta.filter(estado=ReciboCaja.Estado.ANULADO).count(),
     }
-    if filtros.estado:
-        consulta = consulta.filter(estado=filtros.estado)
-    total = conteos[filtros.estado] if filtros.estado else conteos["todos"]
+    filtradas = aplicar(consulta, "estado", filtros.estado)
+    total = total_de(conteos, filtros.estado, filtradas, "todos")
+    consulta = filtradas
     tam = max(1, min(tam, TAM_MAXIMO))
     paginas = max(1, math.ceil(total / tam))
     pagina = max(1, min(pagina, paginas))

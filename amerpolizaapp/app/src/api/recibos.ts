@@ -2,6 +2,15 @@
 
 import { pedir } from './client';
 import type { Opcion } from './cobros';
+import {
+  claveDe,
+  enConsulta,
+  escribirSeleccion,
+  id,
+  leerSeleccion,
+  unoDe,
+  type Seleccion,
+} from '../components/filtros/seleccion';
 
 export type EstadoRecibo = 'emitido' | 'anulado';
 export type ChipRecibo = 'todos' | EstadoRecibo;
@@ -119,48 +128,47 @@ export type Cuadre = CuadreFila & {
 
 export type PaginaCuadres = { resultados: CuadreFila[]; total: number; pagina: number; tam: number; paginas: number };
 
-/** Filtros del listado de recibos; viven en la URL como los de Por cobrar. */
+/** Filtros del listado de recibos; viven en la URL como los de Por cobrar (HU-047: varios). */
 export type FiltrosRecibos = {
   q: string;
-  estado: ChipRecibo;
-  sede: number | null;
+  /** Vacío: «Todos». */
+  estado: EstadoRecibo[];
+  sede: Seleccion;
   desde: string;
   hasta: string;
   pagina: number;
 };
 
-const CHIPS: ChipRecibo[] = ['todos', 'emitido', 'anulado'];
+const ESTADOS: EstadoRecibo[] = ['emitido', 'anulado'];
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-
-function entero(valor: string | null): number | null {
-  if (valor === null || !/^\d+$/.test(valor)) return null;
-  const n = Number(valor);
-  return n > 0 ? n : null;
-}
 
 const fecha = (valor: string | null) => (valor !== null && FECHA.test(valor) ? valor : '');
 
 export function leerFiltrosRecibos(params: URLSearchParams): FiltrosRecibos {
-  const estado = params.get('estado') as ChipRecibo | null;
   return {
     q: params.get('q') ?? '',
-    estado: estado !== null && CHIPS.includes(estado) ? estado : 'todos',
-    sede: entero(params.get('sede')),
+    estado: leerSeleccion(params, 'estado', unoDe(ESTADOS)).valores,
+    sede: leerSeleccion(params, 'sede', id),
     desde: fecha(params.get('desde')),
     hasta: fecha(params.get('hasta')),
-    pagina: entero(params.get('pagina')) ?? 1,
+    pagina: id(params.get('pagina') ?? '') ?? 1,
   };
 }
 
 export function escribirFiltrosRecibos(f: FiltrosRecibos): URLSearchParams {
   const params = new URLSearchParams();
   if (f.q.trim() !== '') params.set('q', f.q);
-  if (f.estado !== 'todos') params.set('estado', f.estado);
-  if (f.sede !== null) params.set('sede', String(f.sede));
+  for (const estado of f.estado) params.append('estado', estado);
+  escribirSeleccion(params, 'sede', f.sede);
   if (f.desde !== '') params.set('desde', f.desde);
   if (f.hasta !== '') params.set('hasta', f.hasta);
   if (f.pagina > 1) params.set('pagina', String(f.pagina));
   return params;
+}
+
+/** Clave estable de los filtros, para las dependencias de la consulta. */
+export function claveRecibos(f: FiltrosRecibos): string {
+  return [f.q, f.estado.join('|'), claveDe(f.sede), f.desde, f.hasta, f.pagina].join(';');
 }
 
 export function listarRecibos(f: FiltrosRecibos, signal?: AbortSignal): Promise<PaginaRecibos> {
@@ -168,8 +176,8 @@ export function listarRecibos(f: FiltrosRecibos, signal?: AbortSignal): Promise<
   return pedir<PaginaRecibos>('/cobros/recibos', {
     query: {
       q: q !== '' ? q : undefined,
-      estado: f.estado !== 'todos' ? f.estado : undefined,
-      sede: f.sede ?? undefined,
+      estado: f.estado,
+      ...enConsulta('sede', f.sede),
       desde: f.desde || undefined,
       hasta: f.hasta || undefined,
       pagina: f.pagina,

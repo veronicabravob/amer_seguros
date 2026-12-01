@@ -11,6 +11,7 @@ import { usuarioDePrueba } from '../../test/usuario';
 import CuadrePage from './CuadrePage';
 import ReciboPage from './ReciboPage';
 import RecibosCajaPage from './RecibosCajaPage';
+import { elegirEnFiltro } from '../../test/filtros';
 
 vi.mock('../../api/recibos', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/recibos')>()),
@@ -169,9 +170,13 @@ describe('HU-034 · Recibos y caja', () => {
     expect(within(filas[1]).getByTestId('recibo-cuadre')).toHaveTextContent('15 Jun 2026');
     await usuario.click(screen.getByTestId('chip-recibo-anulado'));
     await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent('/cobros/recibos?estado=anulado'));
-    expect(vi.mocked(api.listarRecibos).mock.lastCall?.[0].estado).toBe('anulado');
-    await usuario.selectOptions(screen.getByTestId('recibos-filtro-sede'), '1');
+    expect(vi.mocked(api.listarRecibos).mock.lastCall?.[0].estado).toEqual(['anulado']);
+    // HU-047: los dos estados a la vez y la sede con el filtro común.
+    await usuario.click(screen.getByTestId('chip-recibo-emitido'));
+    await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent('estado=anulado&estado=emitido'));
+    await elegirEnFiltro(usuario, 'recibos-filtro-sede', ['Duitama']);
     await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent('sede=1'));
+    expect(screen.getByTestId('filtros-activos')).toHaveTextContent('2 filtros activos');
     await usuario.click(filas[1]);
     expect(screen.getByTestId('ubicacion')).toHaveTextContent('/cobros/recibos/1');
   });
@@ -332,9 +337,12 @@ describe('HU-034 · utilidades', () => {
     expect(api.diferenciaDe('abc', '10')).toBeNull();
     expect(api.diferenciaDe('15', '10')).toBe(5);
     const filtros = api.leerFiltrosRecibos(new URLSearchParams('q=RC&estado=nada&sede=x&desde=2026-01-01&hasta=mal&pagina=2'));
-    expect(filtros).toEqual({ q: 'RC', estado: 'todos', sede: null, desde: '2026-01-01', hasta: '', pagina: 2 });
-    expect(api.escribirFiltrosRecibos({ ...filtros, estado: 'emitido', sede: 3, hasta: '2026-02-01' }).toString()).toBe(
-      'q=RC&estado=emitido&sede=3&desde=2026-01-01&hasta=2026-02-01&pagina=2',
+    expect(filtros).toEqual({ q: 'RC', estado: [], sede: { valores: [], excluir: false }, desde: '2026-01-01', hasta: '', pagina: 2 });
+    expect(
+      api.escribirFiltrosRecibos({ ...filtros, estado: ['emitido'], sede: { valores: [3], excluir: false }, hasta: '2026-02-01' }).toString(),
+    ).toBe('q=RC&estado=emitido&sede=3&desde=2026-01-01&hasta=2026-02-01&pagina=2');
+    expect(api.escribirFiltrosRecibos({ ...filtros, sede: { valores: [3, 4], excluir: true } }).toString()).toContain(
+      'sede_excluir=3&sede_excluir=4',
     );
     expect(api.claseDeRecibo('emitido')).toBe('st-vigente');
   });
