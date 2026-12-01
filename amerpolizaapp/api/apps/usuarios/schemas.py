@@ -7,6 +7,7 @@ contraseña ni su hash pueden escaparse en una respuesta.
 from datetime import datetime
 
 from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
 from ninja import Schema
 from pydantic import Field
 
@@ -71,6 +72,14 @@ class MensajeOut(Schema):
 # --- Gestión de cuentas (HU-019) ------------------------------------------------------------
 
 
+def vendedor_enlazado(usuario):
+    """El vendedor enlazado a la cuenta (HU-041), o `None`."""
+    try:
+        return usuario.vendedor
+    except ObjectDoesNotExist:
+        return None
+
+
 class UsuarioGestionOut(Schema):
     """Una cuenta tal como la ve el Administrador. Nunca lleva la contraseña ni su hash."""
 
@@ -86,6 +95,16 @@ class UsuarioGestionOut(Schema):
     activo: bool
     iniciales: str
     creado_en: datetime
+    # HU-041: vendedor enlazado a la cuenta y si es un comercial que no puede emitir.
+    vendedor_id: int | None = None
+    vendedor: str | None = Field(None, description="Nombre del vendedor enlazado")
+    vendedor_activo: bool | None = None
+    sin_vendedor: bool = Field(
+        False, description="Asesor comercial sin vendedor activo enlazado (no puede emitir)"
+    )
+    vendedor_creado: bool = Field(
+        False, description="En esta operación se creó su vendedor (comisión en 0 %)"
+    )
 
     @staticmethod
     def resolve_sede(obj) -> str:
@@ -95,6 +114,30 @@ class UsuarioGestionOut(Schema):
     def resolve_activo(obj) -> bool:
         return obj.esta_activo
 
+    @staticmethod
+    def resolve_vendedor_id(obj) -> int | None:
+        vendedor = vendedor_enlazado(obj)
+        return vendedor.pk if vendedor else None
+
+    @staticmethod
+    def resolve_vendedor(obj) -> str | None:
+        vendedor = vendedor_enlazado(obj)
+        return vendedor.nombre if vendedor else None
+
+    @staticmethod
+    def resolve_vendedor_activo(obj) -> bool | None:
+        vendedor = vendedor_enlazado(obj)
+        return vendedor.activo if vendedor else None
+
+    @staticmethod
+    def resolve_vendedor_creado(obj) -> bool:
+        return getattr(obj, "vendedor_creado", False)
+
+    @staticmethod
+    def resolve_sin_vendedor(obj) -> bool:
+        vendedor = vendedor_enlazado(obj)
+        return obj.rol == Usuario.Rol.ASESOR and (vendedor is None or not vendedor.activo)
+
 
 class _UsuarioBaseIn(Schema):
     nombre: str = Field(max_length=120)
@@ -103,6 +146,10 @@ class _UsuarioBaseIn(Schema):
     telefono: str = Field("", max_length=30)
     rol: Usuario.Rol
     sede_id: int
+    # HU-041 D1: documento del vendedor. Obligatorio para un «Asesor comercial» sin vendedor;
+    # con un vendedor ya enlazado, sólo si se cambia por el de otro documento.
+    vendedor_tipo_documento: str | None = Field(None, max_length=12, examples=["C.C."])
+    vendedor_documento: str | None = Field(None, max_length=20, examples=["1.098.100.201"])
 
 
 class UsuarioCrearIn(_UsuarioBaseIn):

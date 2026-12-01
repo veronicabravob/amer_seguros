@@ -44,6 +44,11 @@ const EXISTENTE: api.UsuarioApi = {
   activo: true,
   iniciales: 'CP',
   creado_en: '2026-11-10T10:00:00Z',
+  vendedor_id: 4,
+  vendedor: 'Carlos Pérez',
+  vendedor_activo: true,
+  sin_vendedor: false,
+  vendedor_creado: false,
 };
 
 function montar(ruta = '/configuracion/usuarios/nuevo') {
@@ -234,5 +239,104 @@ describe('edición', () => {
     montar('/configuracion/usuarios/nuevo?id=99');
 
     expect(await screen.findByTestId('usuario-error')).toHaveTextContent('El usuario no existe');
+  });
+});
+
+describe('HU-041 · vendedor del Asesor comercial', () => {
+  async function llenarComercial() {
+    await userEvent.type(screen.getByTestId('campo-nombre'), 'Mateo Ficticio');
+    await userEvent.type(screen.getByTestId('campo-correo'), 'mateo@amerseguros.com');
+    await userEvent.selectOptions(screen.getByTestId('campo-rol'), 'Asesor comercial');
+    await screen.findByRole('option', { name: 'Tunja' });
+    await userEvent.selectOptions(screen.getByTestId('campo-sede_id'), '2');
+    await userEvent.type(screen.getByTestId('campo-nombre_usuario'), 'mficticio');
+    await userEvent.type(screen.getByTestId('campo-password'), 'Clave2026');
+    await userEvent.type(screen.getByTestId('campo-password_confirmacion'), 'Clave2026');
+  }
+
+  it('la sección Vendedor sólo aparece con el perfil comercial', async () => {
+    montar();
+    await userEvent.selectOptions(screen.getByTestId('campo-rol'), 'Cobros');
+    expect(screen.queryByTestId('usuario-seccion-vendedor')).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId('campo-rol'), 'Asesor comercial');
+
+    expect(screen.getByTestId('usuario-seccion-vendedor')).toBeInTheDocument();
+    expect(screen.getByTestId('usuario-vendedor-ayuda')).toHaveTextContent('Su comisión queda en 0 %');
+  });
+
+  it('CA-1 · al crear un comercial exige el documento y lo envía', async () => {
+    vi.mocked(api.crearUsuario).mockResolvedValue({
+      ...EXISTENTE,
+      id: 20,
+      vendedor_id: 7,
+      vendedor: 'Mateo Ficticio',
+      vendedor_creado: true,
+    });
+    montar();
+    await llenarComercial();
+
+    await userEvent.click(screen.getByTestId('btn-guardar-usuario'));
+    expect(screen.getByTestId('error-vendedor_documento')).toHaveTextContent('Este campo es obligatorio');
+    expect(api.crearUsuario).not.toHaveBeenCalled();
+
+    await userEvent.selectOptions(screen.getByTestId('campo-vendedor_tipo_documento'), 'C.E.');
+    await userEvent.type(screen.getByTestId('campo-vendedor_documento'), 'E123456');
+    await userEvent.click(screen.getByTestId('btn-guardar-usuario'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    expect(api.crearUsuario).toHaveBeenCalledWith(
+      expect.objectContaining({ vendedor_tipo_documento: 'C.E.', vendedor_documento: 'E123456' }),
+      true,
+    );
+  });
+
+  it('CA-3 · el error del documento que devuelve el API queda en su campo', async () => {
+    vi.mocked(api.crearUsuario).mockRejectedValue(
+      new ApiError(409, {
+        codigo: 'vendedor_con_otra_cuenta',
+        mensaje: 'El vendedor con este documento ya está enlazado a otra cuenta',
+        campo: 'vendedor_documento',
+      }),
+    );
+    montar();
+    await llenarComercial();
+    await userEvent.type(screen.getByTestId('campo-vendedor_documento'), '1000200300');
+
+    await userEvent.click(screen.getByTestId('btn-guardar-usuario'));
+
+    expect(await screen.findByTestId('error-vendedor_documento')).toHaveTextContent('ya está enlazado a otra cuenta');
+  });
+
+  it('al editar muestra el vendedor enlazado con enlace a su ficha y no pide documento', async () => {
+    vi.mocked(api.editarUsuario).mockResolvedValue(EXISTENTE);
+    montar('/configuracion/usuarios/nuevo?id=9');
+
+    const enlace = await screen.findByTestId('usuario-vendedor-enlazado');
+    expect(enlace).toHaveTextContent('Carlos Pérez');
+    expect(enlace).toHaveAttribute('href', '/configuracion/vendedores/nuevo?id=4');
+    expect(screen.queryByTestId('campo-vendedor_documento')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('btn-guardar-usuario'));
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    expect(api.editarUsuario).toHaveBeenCalledWith(9, expect.objectContaining({ vendedor_documento: '' }));
+  });
+
+  it('«Cambiar vendedor» pide el documento del nuevo', async () => {
+    montar('/configuracion/usuarios/nuevo?id=9');
+    await userEvent.click(await screen.findByTestId('btn-cambiar-vendedor'));
+
+    await userEvent.click(screen.getByTestId('btn-guardar-usuario'));
+
+    expect(screen.getByTestId('error-vendedor_documento')).toBeInTheDocument();
+    expect(api.editarUsuario).not.toHaveBeenCalled();
+  });
+
+  it('un comercial sin vendedor pide el documento al editar', async () => {
+    vi.mocked(api.obtenerUsuario).mockResolvedValue({ ...EXISTENTE, vendedor_id: null, vendedor: null, sin_vendedor: true });
+    montar('/configuracion/usuarios/nuevo?id=9');
+
+    expect(await screen.findByTestId('campo-vendedor_documento')).toBeInTheDocument();
+    expect(screen.queryByTestId('usuario-vendedor-enlazado')).not.toBeInTheDocument();
   });
 });

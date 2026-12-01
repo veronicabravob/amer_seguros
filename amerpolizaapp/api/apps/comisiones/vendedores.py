@@ -4,6 +4,7 @@
 - CA-2: documento único (sólo letras y dígitos).
 - D5: porcentaje por año de vigencia (`pct_para_anio`), que consumen HU-018 y HU-016.
 - D6: activar y desactivar; un inactivo no se asigna a pólizas nuevas (RN-2).
+- HU-041: enlazar la cuenta de un comercial a un vendedor (existente o creado con sus datos).
 """
 
 from decimal import Decimal
@@ -31,6 +32,10 @@ MENSAJE_SEDE = "La sede no existe"
 MENSAJE_SIN_ANIOS = "Define el porcentaje de al menos un año"
 MENSAJE_ANIO_REPETIDO = "Cada año se define una sola vez"
 MENSAJE_USUARIO = "La cuenta no existe o ya está enlazada a otro vendedor"
+MENSAJE_DOCUMENTO_CON_CUENTA = "El vendedor con este documento ya está enlazado a otra cuenta"
+MENSAJE_DOCUMENTO_INACTIVO = (
+    "El vendedor con este documento está inactivo: actívalo en Configuración › Vendedores"
+)
 
 CAMPOS = (
     "nombre",
@@ -57,11 +62,18 @@ def _base() -> QuerySet:
     return Vendedor.objects.select_related("sede", "usuario").prefetch_related("comisiones_anuales")
 
 
-def listar_vendedores(q: str | None = None, activo: bool | None = None) -> QuerySet:
-    """CA-6: por nombre o documento, sin mayúsculas, acentos, puntos ni guiones."""
+def listar_vendedores(
+    q: str | None = None, activo: bool | None = None, sin_cuenta: bool | None = None
+) -> QuerySet:
+    """CA-6: por nombre o documento, sin mayúsculas, acentos, puntos ni guiones.
+
+    `sin_cuenta=True` deja sólo los que no tienen cuenta enlazada (HU-041 D3).
+    """
     vendedores = _base()
     if activo is not None:
         vendedores = vendedores.filter(activo=activo)
+    if sin_cuenta is not None:
+        vendedores = vendedores.filter(usuario__isnull=sin_cuenta)
     termino = normalizar(q)
     if termino:
         condicion = Q(nombre_normalizado__contains=termino)
@@ -272,3 +284,162 @@ def asignables(usuario) -> QuerySet:
 def vendedor_de(usuario) -> Vendedor | None:
     """El vendedor activo enlazado a la cuenta, si lo hay."""
     return Vendedor.objects.filter(usuario=usuario, activo=True).first()
+
+
+# --- vendedor de una cuenta (HU-041) --------------------------------------------------------
+
+
+def _con_prefijo(error: ValidationError) -> ValidationError:
+    """Los errores del vendedor, con la clave del formulario de la cuenta (`vendedor_<campo>`)."""
+    if not hasattr(error, "error_dict"):
+        return ValidationError({"vendedor_documento": error.messages})
+    return ValidationError(
+        {
+            campo if campo.startswith("vendedor_") else f"vendedor_{campo}": mensajes
+            for campo, mensajes in error.message_dict.items()
+        }
+    )
+
+
+def vendedor_de_cuenta(cuenta) -> Vendedor | None:
+    """El vendedor enlazado a la cuenta (activo o no), si lo hay."""
+    return Vendedor.objects.filter(usuario=cuenta).first()
+
+
+def _evento(actor, accion, vendedor: Vendedor, resumen: str, **datos) -> None:
+    registrar_evento(actor, accion, vendedor, resumen=resumen, datos=datos)
+
+
+def _desenlazar(actor, vendedor: Vendedor, cuenta) -> None:
+    vendedor.usuario = None
+    guardar(vendedor, actor)
+    _evento(
+        actor,
+        Bitacora.Accion.EDITAR,
+        vendedor,
+        f"Desenlazó la cuenta de {cuenta.nombre} del vendedor {vendedor.nombre}",
+        usuario_id=None,
+        antes=cuenta.pk,
+    )
+
+
+def enlazar_vendedor(actor, vendedor: Vendedor, cuenta) -> Vendedor:
+    vendedor.usuario = cuenta
+    guardar(vendedor, actor)
+    _evento(
+        actor,
+        Bitacora.Accion.EDITAR,
+        vendedor,
+        f"Enlazó la cuenta de {cuenta.nombre} al vendedor {vendedor.nombre}",
+        usuario_id=cuenta.pk,
+    )
+    return vendedor
+
+
+def _nuevo_para(cuenta, tipo: str, documento: str) -> Vendedor:
+    """D2: nombre, sede, correo y celular de la cuenta; persona natural y comisión en 0 %."""
+    vendedor = Vendedor(
+        nombre=cuenta.nombre,
+        tipo_persona=Vendedor.TipoPersona.NATURAL,
+        tipo_documento=tipo,
+        documento=documento,
+        correo=cuenta.correo,
+        celular=cuenta.telefono,
+        sede=cuenta.sede,
+        pct_comision=Decimal("0"),
+        usuario=cuenta,
+    )
+    try:
+        _validar_documento(vendedor)
+    except ValidationError as error:
+        raise _con_prefijo(error) from error
+    return vendedor
+
+
+def asegurar_vendedor(actor, cuenta, tipo: str | None, documento: str | None):
+    """HU-041 D1–D3: deja la cuenta enlazada al vendedor de ese documento.
+
+    - Hay un vendedor con ese documento y sin cuenta: se enlaza (no se duplica).
+    - Lo tiene otra cuenta o está inactivo: error en `vendedor_documento`.
+    - No hay ninguno: se crea con los datos de la cuenta y comisión en 0 %.
+
+    Si la cuenta ya tenía otro vendedor, se desenlaza (una cuenta, un vendedor). Devuelve
+    `(vendedor, creado)`. Se llama dentro de la transacción que guarda la cuenta: un error la
+    deshace entera.
+    """
+    tipo = tipo or Vendedor.TipoDocumento.CC
+    documento = " ".join((documento or "").split())
+    if tipo not in Vendedor.TipoDocumento.values:
+        raise ValidationError({"vendedor_tipo_documento": "Tipo de documento no válido"})
+    if not documento:
+        raise ValidationError({"vendedor_documento": MENSAJE_OBLIGATORIO})
+
+    actual = Vendedor.objects.select_for_update().filter(usuario=cuenta).first()
+    existente = (
+        Vendedor.objects.select_for_update()
+        .filter(documento_normalizado=documento_para_buscar(documento))
+        .first()
+    )
+    if existente is not None and existente.pk == getattr(actual, "pk", None):
+        return actual, False
+    if existente is not None and existente.usuario_id is not None:
+        raise ReglaDeNegocio(
+            "vendedor_con_otra_cuenta", MENSAJE_DOCUMENTO_CON_CUENTA, "vendedor_documento"
+        )
+    if existente is not None and not existente.activo:
+        raise ReglaDeNegocio("vendedor_inactivo", MENSAJE_DOCUMENTO_INACTIVO, "vendedor_documento")
+
+    nuevo = existente if existente is not None else _nuevo_para(cuenta, tipo, documento)
+    if actual is not None:
+        _desenlazar(actor, actual, cuenta)
+    if existente is not None:
+        return enlazar_vendedor(actor, existente, cuenta), False
+    try:
+        guardar(nuevo, actor)
+    except ValidationError as error:
+        raise _con_prefijo(error) from error
+    _evento(
+        actor,
+        Bitacora.Accion.CREAR,
+        nuevo,
+        f"Creó el vendedor {nuevo.nombre} para la cuenta de {cuenta.nombre}",
+        usuario_id=cuenta.pk,
+    )
+    return nuevo, True
+
+
+# Campos de la cuenta que se copian a su vendedor cuando cambian (D4).
+SINCRONIZADOS = {"nombre": "nombre", "correo": "correo", "telefono": "celular", "sede": "sede"}
+
+
+def sincronizar_con_cuenta(actor, cuenta, antes: dict) -> None:
+    """D4: lo que cambió en la cuenta (nombre, correo, celular, sede) pasa a su vendedor.
+
+    Sólo los campos que cambiaron y sólo si el vendedor es persona natural: los datos propios de
+    un vendedor enlazado (p. ej. el de una agencia) no se pisan sin motivo.
+    """
+    vendedor = Vendedor.objects.select_for_update().filter(usuario=cuenta).first()
+    if vendedor is None or vendedor.tipo_persona != Vendedor.TipoPersona.NATURAL:
+        return
+    cambios = {}
+    for campo_cuenta, campo_vendedor in SINCRONIZADOS.items():
+        nuevo = getattr(cuenta, campo_cuenta)
+        if antes.get(campo_cuenta) != nuevo and getattr(vendedor, campo_vendedor) != nuevo:
+            cambios[campo_vendedor] = {
+                "antes": str(getattr(vendedor, campo_vendedor)),
+                "despues": str(nuevo),
+            }
+            setattr(vendedor, campo_vendedor, nuevo)
+    if not cambios:
+        return
+    try:
+        guardar(vendedor, actor)
+    except ValidationError as error:
+        raise _con_prefijo(error) from error
+    _evento(
+        actor,
+        Bitacora.Accion.EDITAR,
+        vendedor,
+        f"Actualizó el vendedor {vendedor.nombre} con los datos de su cuenta",
+        cambios=cambios,
+    )

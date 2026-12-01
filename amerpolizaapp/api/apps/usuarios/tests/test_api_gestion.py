@@ -27,6 +27,8 @@ def cuerpo(sede, **extra):
         "sede_id": sede.pk,
         "password": CLAVE,
         "password_confirmacion": CLAVE,
+        # HU-041: un Asesor comercial se crea con el documento de su vendedor.
+        "vendedor_documento": "1000000001",
         **extra,
     }
 

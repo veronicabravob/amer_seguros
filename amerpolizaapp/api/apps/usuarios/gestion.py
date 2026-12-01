@@ -8,6 +8,8 @@ Lo usan los endpoints de `api_gestion.py`. Reglas:
 - RN-3: toda cuenta pertenece a una sede.
 - CA-6 / D5: nunca se queda la agencia sin un Administrador activo.
 - CA-5 / D6: desactivar revoca las sesiones vivas y conserva todo lo demás.
+- HU-041 D1: la cuenta «Asesor comercial» queda enlazada a su vendedor (se crea o se enlaza el
+  del documento) en la misma transacción; lo que cambia en la cuenta pasa al vendedor (D4).
 """
 
 from django.contrib.auth.password_validation import validate_password
@@ -16,6 +18,11 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from apps.comisiones.vendedores import (
+    asegurar_vendedor,
+    sincronizar_con_cuenta,
+    vendedor_de_cuenta,
+)
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
@@ -25,6 +32,7 @@ from apps.sedes.models import Sede
 from .models import SesionToken, Usuario, normalizar_correo, normalizar_nombre_usuario
 
 ADMIN = Usuario.Rol.ADMINISTRADOR
+ASESOR = Usuario.Rol.ASESOR
 ACTIVO = Usuario.Estado.ACTIVO
 INACTIVO = Usuario.Estado.INACTIVO
 
@@ -45,7 +53,7 @@ def listar_usuarios(
     q: str | None = None, rol: str | None = None, estado: str | None = None
 ) -> QuerySet:
     """Cuentas por nombre, filtradas por texto (nombre sin acentos, correo o usuario) y perfil."""
-    usuarios = Usuario.objects.select_related("sede")
+    usuarios = Usuario.objects.select_related("sede", "vendedor")
     if rol:
         usuarios = usuarios.filter(rol=rol)
     if estado:
@@ -63,7 +71,7 @@ def listar_usuarios(
 
 def obtener_usuario(usuario_id: int) -> Usuario:
     """La cuenta con su sede; `Usuario.DoesNotExist` se traduce a 404."""
-    return Usuario.objects.select_related("sede").get(pk=usuario_id)
+    return Usuario.objects.select_related("sede", "vendedor").get(pk=usuario_id)
 
 
 # --- validaciones ---------------------------------------------------------------------------
@@ -121,6 +129,12 @@ def _foto(usuario: Usuario) -> dict:
     return datos
 
 
+def _con_aviso(usuario: Usuario, vendedor_creado: bool) -> Usuario:
+    """HU-041: marca si se creó el vendedor, para que la pantalla avise completar su comisión."""
+    usuario.vendedor_creado = vendedor_creado
+    return usuario
+
+
 # --- escrituras -----------------------------------------------------------------------------
 
 
@@ -143,14 +157,23 @@ def crear_usuario(actor: Usuario, datos: dict) -> Usuario:
     usuario.set_password(password)
     usuario.full_clean()
     usuario.save()
+    vendedor, creado = None, False
+    if usuario.rol == ASESOR:
+        vendedor, creado = asegurar_vendedor(
+            actor, usuario, datos.get("vendedor_tipo_documento"), datos.get("vendedor_documento")
+        )
     registrar_evento(
         actor,
         Bitacora.Accion.CREAR,
         usuario,
         resumen=f"Creó la cuenta de {usuario.nombre}",
-        datos={"despues": _foto(usuario), "estado": usuario.estado},
+        datos={
+            "despues": _foto(usuario),
+            "estado": usuario.estado,
+            "vendedor_id": vendedor.pk if vendedor else None,
+        },
     )
-    return obtener_usuario(usuario.pk)
+    return _con_aviso(obtener_usuario(usuario.pk), creado)
 
 
 @transaction.atomic
@@ -164,6 +187,7 @@ def editar_usuario(actor: Usuario, usuario_id: int, datos: dict) -> Usuario:
         _proteger_ultimo_admin(usuario, "rol")
 
     antes = _foto(usuario)
+    antes_vendedor = {c: getattr(usuario, c) for c in ("nombre", "correo", "telefono", "sede")}
     usuario.nombre = datos.get("nombre", "")
     usuario.correo = datos.get("correo", "")
     usuario.nombre_usuario = datos.get("nombre_usuario", "")
@@ -179,14 +203,27 @@ def editar_usuario(actor: Usuario, usuario_id: int, datos: dict) -> Usuario:
 
     usuario.full_clean()
     usuario.save()
+    vendedor = vendedor_de_cuenta(usuario)
+    vendedor_antes = vendedor.pk if vendedor else None
+    creado = False
+    if usuario.rol == ASESOR and (vendedor is None or datos.get("vendedor_documento")):
+        # D3: al volverse comercial (o al cambiar su documento) queda con su vendedor.
+        vendedor, creado = asegurar_vendedor(
+            actor, usuario, datos.get("vendedor_tipo_documento"), datos.get("vendedor_documento")
+        )
+    sincronizar_con_cuenta(actor, usuario, antes_vendedor)
     registrar_evento(
         actor,
         Bitacora.Accion.EDITAR,
         usuario,
         resumen=f"Editó la cuenta de {usuario.nombre}",
-        datos={"antes": antes, "despues": _foto(usuario), "cambio_password": bool(password)},
+        datos={
+            "antes": {**antes, "vendedor_id": vendedor_antes},
+            "despues": {**_foto(usuario), "vendedor_id": vendedor.pk if vendedor else None},
+            "cambio_password": bool(password),
+        },
     )
-    return obtener_usuario(usuario.pk)
+    return _con_aviso(obtener_usuario(usuario.pk), creado)
 
 
 @transaction.atomic

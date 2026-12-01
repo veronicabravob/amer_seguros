@@ -446,6 +446,24 @@ describe('HU-014 · asistente de emisión', () => {
     expect(screen.getByTestId('resumen-vendedor')).toHaveTextContent('Carlos Rincón');
     expect(screen.queryByTestId('resumen-comision')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['Asesor comercial', 'Tu cuenta no está enlazada a un vendedor. Pide al Administrador que la enlace en Configuración › Usuarios.'],
+    ['Administrador', 'No hay vendedores activos. Créalos en Configuración › Vendedores.'],
+  ])('HU-041 · sin vendedor que asignar, el %s ve un mensaje claro', async (perfil, mensaje) => {
+    vi.mocked(emision.listarVendedoresAsignables).mockResolvedValue([]);
+    const usuario = userEvent.setup();
+    montar('/polizas/nueva', perfil);
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(await screen.findByTestId('vendedor-sin-enlace')).toHaveTextContent(mensaje);
+    expect(screen.queryByTestId('campo-vendedor_id')).not.toBeInTheDocument();
+  });
 });
 
 describe('api/emision', () => {

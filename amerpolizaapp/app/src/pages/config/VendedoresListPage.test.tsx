@@ -60,6 +60,19 @@ describe('VendedoresListPage', () => {
     expect(api.listarVendedores).toHaveBeenLastCalledWith({ q: '', activo: true }, expect.anything());
   });
 
+  it('HU-041 · la columna Cuenta muestra la cuenta enlazada o «Sin cuenta»', async () => {
+    vi.mocked(api.listarVendedores).mockResolvedValue({
+      resultados: [{ ...EXISTENTE, usuario_id: 3, usuario: 'Jair Suescún' }, { ...AGENCIA, usuario_id: null, usuario: null }],
+      conteos: { activos: 2, inactivos: 0 },
+    });
+    montar();
+
+    await screen.findAllByTestId('vendedor-fila');
+    const cuentas = screen.getAllByTestId('vendedor-col-cuenta');
+    expect(cuentas[0]).toHaveTextContent('Jair Suescún');
+    expect(cuentas[1]).toHaveTextContent('Sin cuenta');
+  });
+
   it('HU-017 CA-6 · busca por nombre o cédula en el API', async () => {
     montar();
     await screen.findAllByTestId('vendedor-fila');

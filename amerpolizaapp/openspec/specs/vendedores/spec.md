@@ -87,3 +87,13 @@ sus pólizas existentes no cambian.
 
 - **WHEN** el administrador desactiva un vendedor
 - **THEN** el vendedor pasa a la pestaña Inactivos y ya no aparece entre los vendedores del paso 4 del asistente
+
+### Requirement: Cuenta enlazada en el listado de vendedores
+
+El listado de vendedores DEBE (MUST) mostrar, para cada vendedor, el nombre de la cuenta de usuario
+enlazada o «Sin cuenta». El API DEBE permitir listar sólo los vendedores con o sin cuenta enlazada.
+
+#### Scenario: Vendedor con y sin cuenta
+
+- **WHEN** el Administrador abre el listado de vendedores
+- **THEN** el vendedor enlazado muestra el nombre de su cuenta en la columna «Cuenta» y uno sin enlace muestra «Sin cuenta»

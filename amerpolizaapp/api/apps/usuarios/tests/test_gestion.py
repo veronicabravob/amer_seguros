@@ -35,6 +35,8 @@ def datos(sedes, **extra):
         "sede_id": sedes["Tunja"].pk,
         "password": CLAVE,
         "password_confirmacion": CLAVE,
+        # HU-041: un Asesor comercial se crea con el documento de su vendedor.
+        "vendedor_documento": "1000000001",
     }
     return {**base, **extra}
 
@@ -240,7 +242,7 @@ def test_editar_cambia_sede_y_perfil_y_conserva_la_contrasena(admin, sedes):
     assert editada.sede == sedes["Duitama"]
     assert editada.rol == Usuario.Rol.COBROS
     assert editada.check_password(CLAVE)
-    evento = Bitacora.objects.get(accion=Bitacora.Accion.EDITAR)
+    evento = Bitacora.objects.get(accion=Bitacora.Accion.EDITAR, entidad="usuarios.Usuario")
     assert evento.datos["antes"]["sede"] == "Tunja"
     assert evento.datos["despues"]["sede"] == "Duitama"
     assert evento.datos["cambio_password"] is False
