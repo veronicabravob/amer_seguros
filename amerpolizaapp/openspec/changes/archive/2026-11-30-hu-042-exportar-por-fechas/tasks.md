@@ -12,5 +12,5 @@
 ## 3. Documentación y cierre
 
 - [x] 3.1 `docs/hu/HU-042-exportar-por-fechas.md`
-- [ ] 3.2 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
-- [ ] 3.3 Archivar el cambio y fusionar las specs
+- [x] 3.2 Gate (ruff, makemigrations, pytest, vitest, typecheck, oxlint, openspec validate)
+- [x] 3.3 Archivar el cambio y fusionar las specs
