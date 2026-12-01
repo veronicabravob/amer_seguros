@@ -76,6 +76,13 @@ class ClienteDatosIn(Schema):
     tiene_hijos: bool = False
     vehiculo_propio: bool = False
     observaciones: str = Field("", max_length=2000)
+    # HU-043: representante legal (sólo Empresa y Consorcio; a una persona se le ignora).
+    representante_nombre: str = Field("", max_length=160)
+    representante_tipo_documento: str = Field(
+        "", max_length=12, description="C.C. (por omisión), C.E. o Pasaporte"
+    )
+    representante_documento: str = Field("", max_length=30)
+    representante_fecha_nacimiento: date | None = None
     autoriza_datos: bool = False
     notif_poliza_por_vencer: bool = True
     notif_cobros_por_vencer: bool = True
@@ -125,6 +132,10 @@ class ClienteOut(Schema):
     tiene_hijos: bool
     vehiculo_propio: bool
     observaciones: str
+    representante_nombre: str
+    representante_tipo_documento: str
+    representante_documento: str
+    representante_fecha_nacimiento: date | None
     autoriza_datos: bool
     autoriza_datos_en: datetime | None
     autoriza_datos_por: str | None = Field(

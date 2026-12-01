@@ -67,6 +67,14 @@ class Cliente(ModeloAuditable):
         "tiene_hijos",
     )
 
+    # HU-043: representante legal de una empresa o consorcio (nunca de una persona natural).
+    CAMPOS_REPRESENTANTE = (
+        "representante_nombre",
+        "representante_tipo_documento",
+        "representante_documento",
+        "representante_fecha_nacimiento",
+    )
+
     # Preferencias de notificación (HU-009 D1, HU-010 CA-4). Se guardan siempre; sin
     # autorización de datos no se envían (RN-3, `services.puede_notificar`).
     PREFERENCIAS = (
@@ -138,6 +146,34 @@ class Cliente(ModeloAuditable):
     vehiculo_propio = models.BooleanField("vehículo propio", default=False)
     observaciones = models.TextField("observaciones", blank=True)
 
+    # --- HU-043: representante legal (Empresa y Consorcio), todo opcional --------------
+    representante_nombre = models.CharField(
+        "nombre del representante legal", max_length=160, blank=True
+    )
+    representante_tipo_documento = models.CharField(
+        "tipo de documento del representante legal",
+        max_length=12,
+        choices=[
+            (TipoDocumento.CC.value, TipoDocumento.CC.label),
+            (TipoDocumento.CE.value, TipoDocumento.CE.label),
+            (TipoDocumento.PASAPORTE.value, TipoDocumento.PASAPORTE.label),
+        ],
+        blank=True,
+    )
+    representante_documento = models.CharField(
+        "documento del representante legal", max_length=20, blank=True
+    )
+    representante_documento_normalizado = models.CharField(
+        "documento del representante legal normalizado",
+        max_length=20,
+        blank=True,
+        editable=False,
+        db_index=True,
+    )
+    representante_fecha_nacimiento = models.DateField(
+        "fecha de nacimiento del representante legal", null=True, blank=True
+    )
+
     # --- HU-009 CA-5: autorización de tratamiento de datos (Ley 1581 de 2012) ----------
     autoriza_datos = models.BooleanField("autoriza tratamiento de datos", default=False)
     autoriza_datos_en = models.DateTimeField("autorizó datos en", null=True, blank=True)
@@ -186,7 +222,7 @@ class Cliente(ModeloAuditable):
         self.telefono = (self.telefono or "").strip()
         self.direccion = (self.direccion or "").strip()
         self.correo = (self.correo or "").strip().lower()
-        for campo in ("pais", "departamento", "referido_por"):
+        for campo in ("pais", "departamento", "referido_por", "representante_nombre"):
             setattr(self, campo, " ".join((getattr(self, campo) or "").split()))
         self.observaciones = (self.observaciones or "").strip()
         if self.es_persona:
@@ -196,6 +232,10 @@ class Cliente(ModeloAuditable):
         self.nombre_normalizado = normalizar(self.nombre)
         self.ciudad_normalizada = normalizar(self.ciudad)
         self.documento_normalizado = documento_para_buscar(self.documento)
+        self.representante_documento = (self.representante_documento or "").strip()
+        self.representante_documento_normalizado = documento_para_buscar(
+            self.representante_documento
+        )
 
     def clean_fields(self, exclude=None):
         self._normalizar_campos()

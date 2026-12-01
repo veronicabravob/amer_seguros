@@ -9,6 +9,7 @@ import {
   PREFERENCIAS,
   TIPOS_CLIENTE,
   TIPOS_DOCUMENTO_POR_TIPO,
+  TIPOS_DOCUMENTO_REPRESENTANTE,
   actualizarBorrador,
   clienteVacio,
   crearCliente,
@@ -25,6 +26,7 @@ import {
   type TipoCliente,
   type TipoDocumento,
 } from '../../api/clientes';
+import { hoyIso } from '../../api/expediente';
 import { useConsulta } from '../../api/useConsulta';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
@@ -250,6 +252,7 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
       tipoInput?: string;
       alSalir?: () => void;
       deshabilitado?: boolean;
+      max?: string;
     } = {},
   ) => (
     <CampoForm etiqueta={etiqueta} campo={campo} req={opciones.req} full={opciones.full} error={errores[campo]}>
@@ -265,6 +268,7 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
           if (CAMPOS_DUPLICADOS.has(campo)) void revisarDuplicados();
         }}
         disabled={opciones.deshabilitado}
+        max={opciones.max}
         aria-invalid={errores[campo] ? true : undefined}
         data-testid={`campo-${campo}`}
       />
@@ -442,6 +446,39 @@ function FormularioCliente({ tipo, inicial, borradorId, clienteId, polizasEmitid
           </div>
         </Seccion>
 
+        {!persona && (
+          <Seccion
+            titulo="Representante legal"
+            descripcion="Quien firma y responde por la empresa (opcional)"
+            icono={ICONO_REPRESENTANTE}
+          >
+            <div className="fgrid" data-testid="seccion-representante">
+              {texto('representante_nombre', 'Nombre completo', { full: true, placeholder: 'Nombres y apellidos' })}
+              <CampoForm
+                etiqueta="Tipo de documento"
+                campo="representante_tipo_documento"
+                error={errores.representante_tipo_documento}
+              >
+                <select
+                  id="cli-representante_tipo_documento"
+                  className="inp"
+                  value={valores.representante_tipo_documento}
+                  onChange={(e) => cambiar('representante_tipo_documento', e.target.value)}
+                  data-testid="campo-representante_tipo_documento"
+                >
+                  {TIPOS_DOCUMENTO_REPRESENTANTE.map((t) => (
+                    <option key={t} value={t}>
+                      {NOMBRE_TIPO_DOCUMENTO[t]}
+                    </option>
+                  ))}
+                </select>
+              </CampoForm>
+              {texto('representante_documento', 'Número de documento', { placeholder: 'Ej. 52.111.222' })}
+              {texto('representante_fecha_nacimiento', 'Fecha de nacimiento', { tipoInput: 'date', max: hoyIso() })}
+            </div>
+          </Seccion>
+        )}
+
         <Seccion titulo="Datos de contacto" descripcion="Ubicación y medios de contacto" icono={ICONO_UBICACION}>
           <div className="fgrid">
             {texto('pais', 'País')}
@@ -582,6 +619,14 @@ const ICONO_PERSONA = (
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+  </svg>
+);
+
+const ICONO_REPRESENTANTE = (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <circle cx="9" cy="7" r="4" />
+    <path d="M2 21v-1a6 6 0 0 1 6-6h2" />
+    <path d="M16 13l2 2 4-4" />
   </svg>
 );
 
