@@ -85,6 +85,8 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/{poliza_id}/actividad"): "polizas.ver",
     # Tablero (HU-038): el alcance de la cartera y de cada bloque lo decide `tablero.services`.
     ("GET", "/dashboard/resumen"): "dashboard.ver",
+    # HU-047: opciones de los filtros del tablero, de la cartera visible.
+    ("GET", "/dashboard/opciones"): "dashboard.ver",
     # Exportaciones (HU-025): las columnas de comisión las decide `comisiones.ver`.
     ("POST", "/exportar/polizas"): "polizas.ver",
     ("POST", "/exportar/clientes"): "clientes.ver",
