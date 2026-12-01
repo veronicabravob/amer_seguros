@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery, Value
-from django.db.models.functions import Coalesce
+from django.db.models import Count, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value
+from django.db.models.functions import Coalesce, Replace
 from django.utils import timezone
 
 from apps.core.busqueda import buscar, normalizar
@@ -294,6 +294,41 @@ MOTIVO_CORREO = "Mismo correo"
 MOTIVO_DOCUMENTO = "Mismo número de documento"
 MOTIVO_OTRO_TIPO = "Mismo número de documento con otro tipo ({tipo})"
 MOTIVO_DIGITACION = "Documento casi igual (un dígito distinto o dos intercambiados)"
+# Separadores que se quitan del teléfono en SQL para comparar sólo dígitos (HU-046).
+_SEPARADORES_TELEFONO = (" ", "-", ".", "(", ")", "+", "/")
+
+
+def _telefono_en_digitos():
+    expresion = F("telefono")
+    for separador in _SEPARADORES_TELEFONO:
+        expresion = Replace(expresion, Value(separador), Value(""))
+    return expresion
+
+
+def _palabra_de_busqueda(clave: str, nombres: str, apellidos: str, razon_social: str) -> str:
+    """La palabra más larga de la llave que aparece tal cual en el nombre normalizado.
+
+    Las de la llave que juntan letras sueltas (`S A S` → `sas`) no están en `nombre_normalizado`
+    y no sirven para filtrar en SQL.
+    """
+    crudo = normalizar(" ".join(p for p in (nombres, apellidos, razon_social) if p))
+    palabras = [p for p in clave.split() if p in crudo]
+    return max(palabras, key=len, default="")
+
+
+def _prefiltro(clave, tel, correo, doc, palabra) -> Q:
+    """HU-046: candidatos en SQL (un superconjunto de lo que la regla en Python acepta), para no
+    cargar toda la tabla de clientes en cada pulsación del formulario."""
+    condicion = Q(pk__in=[])
+    if doc:
+        condicion |= Q(documento_normalizado=doc)
+    if correo:
+        condicion |= Q(correo=correo)
+    if tel:
+        condicion |= Q(telefono_digitos__endswith=tel)
+    if clave and palabra:
+        condicion |= Q(nombre_normalizado__contains=palabra)
+    return condicion
 
 
 def posibles_duplicados(
@@ -324,9 +359,11 @@ def posibles_duplicados(
     doc = documento_para_buscar(documento)
     if not (clave or tel or correo or doc):
         return []
-    candidatos = _base()
+    candidatos = _base().annotate(telefono_digitos=_telefono_en_digitos())
     if excluir_id is not None:
         candidatos = candidatos.exclude(pk=excluir_id)
+    palabra = _palabra_de_busqueda(clave, nombres, apellidos, razon_social) if clave else ""
+    candidatos = candidatos.filter(_prefiltro(clave, tel, correo, doc, palabra))
     filas = list(
         candidatos.only(
             "id", "tipo", "nombres", "apellidos", "razon_social", "nombre", "tipo_documento",

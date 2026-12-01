@@ -97,3 +97,22 @@ class Bitacora(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError(self.MENSAJE_INALTERABLE)
+
+
+class Contador(models.Model):
+    """Fila de bloqueo para los consecutivos globales (HU-046).
+
+    `apps.core.consecutivos.siguiente` bloquea la fila de la `clave` (`SELECT … FOR UPDATE`) antes
+    de calcular el siguiente número, para que dos operaciones simultáneas no tomen el mismo.
+    `ultimo` es el último número entregado.
+    """
+
+    clave = models.CharField("clave", max_length=60, unique=True)
+    ultimo = models.PositiveBigIntegerField("último número", default=0)
+
+    class Meta:
+        verbose_name = "contador"
+        verbose_name_plural = "contadores"
+
+    def __str__(self):
+        return f"{self.clave}: {self.ultimo}"

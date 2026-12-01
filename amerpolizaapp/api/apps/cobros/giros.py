@@ -19,12 +19,13 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, DecimalField, F, Max, Q, QuerySet, Sum, Value
+from django.db.models import Count, DecimalField, F, Q, QuerySet, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora
 from apps.comisiones import causacion
+from apps.core import consecutivos
 from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
@@ -352,8 +353,8 @@ def _seleccion(cuotas: dict[int, CuotaPorGirar], datos: dict) -> dict[int, Decim
 
 
 def siguiente_consecutivo() -> int:
-    ultimo = GiroAseguradora.objects.aggregate(m=Max("consecutivo"))["m"]
-    return (ultimo or 0) + 1
+    """HU-046: bloquea la fila de la serie (no basta la de la aseguradora: el número es global)."""
+    return consecutivos.siguiente("cobros.giro", GiroAseguradora)
 
 
 @transaction.atomic
