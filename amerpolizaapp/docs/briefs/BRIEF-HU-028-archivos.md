@@ -41,7 +41,7 @@ formato, tamaño y permisos.
 
 ## Reglas para el `design.md`
 
-- RN-1 — Formatos permitidos PDF, JPG y PNG; máximo 10 MB por archivo.
+- RN-1 — Formatos permitidos PDF, JPG y PNG; máximo 70 MB por archivo.
 - RN-2 — Los archivos se guardan fuera del repositorio de código, en almacenamiento de objetos o en
   una carpeta de medios ignorada por Git (`docs/DATOS.md`).
 - RN-3 — La eliminación es lógica: el archivo deja de listarse pero se conserva para auditoría.

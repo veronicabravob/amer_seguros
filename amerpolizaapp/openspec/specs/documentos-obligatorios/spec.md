@@ -42,7 +42,7 @@ la reversa SHALL quitar sólo el Contrato.
 ### Requirement: La emisión exige los documentos de la línea
 Al crear una póliza cuyo ramo pertenece a una línea con documentos obligatorios, el sistema SHALL
 exigir un archivo de cada tipo obligatorio que no esté ya satisfecho, validado con las reglas de
-HU-028 (PDF, JPG o PNG de hasta 10 MB, validado por contenido). Si falta alguno o alguno es
+HU-028 (PDF, JPG, PNG, DOCX o XLSX de hasta 70 MB, validado por contenido). Si falta alguno o alguno es
 inválido, SHALL responder 422 indicando el documento (`documento_poliza`,
 `documento_tarjeta_propiedad` o `documento_cedula`), y no SHALL quedar ni la póliza ni ningún
 archivo guardado. Si la emisión tiene éxito, cada documento SHALL quedar en el expediente de la
@@ -58,7 +58,7 @@ documentos antes de guardar y no SHALL permitir guardar sin ellos.
 - **THEN** la póliza se crea y su pestaña Archivos lista los tres documentos con su tipo
 
 #### Scenario: Un documento inválido no deja nada guardado
-- **WHEN** uno de los documentos no es un PDF, JPG o PNG válido
+- **WHEN** uno de los documentos no es un PDF, JPG, PNG, DOCX o XLSX válido
 - **THEN** el sistema responde 422 en ese documento y no queda la póliza ni ningún archivo
 
 #### Scenario: Línea sin documentos obligatorios

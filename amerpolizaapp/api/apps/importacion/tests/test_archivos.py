@@ -119,6 +119,55 @@ def test_desde_carpeta_y_sin_prefijo_comun(tmp_path, destinos, usuario_admin):
     ]
 
 
+# --- Nombres con tildes o ñ -------------------------------------------------------------------
+# El exportador escribe esos nombres como la representación de los bytes (`b'p\xc3\xb3liza.pdf`,
+# espacios como %20). Al extraer el .zip en Windows cada barra invertida se vuelve una carpeta.
+
+ACENTUADOS = {
+    r"b'p\xc3\xb3liza_No._101.pdf": "póliza_No._101.pdf",
+    r"b'CEDULA%20CAMILO%20PE\xc3\x91A_3_1.pdf": "CEDULA CAMILO PEÑA_3_1.pdf",
+    r"b'Ce\xcc\x81dula_2.pdf": "Cédula_2.pdf",  # tilde combinada → se normaliza
+    r"b'CONTRATO%20No.%20003\xe2\x80\x93%202026.pdf": "CONTRATO No. 003– 2026.pdf",
+}
+
+
+def _lote_acentuado(separador: str) -> dict[str, bytes]:
+    lote = {"marca_1/polizas/id_700/bplano.pdf": PDF}
+    for n, crudo in enumerate(ACENTUADOS):
+        contenido = PDF + str(n).encode()
+        lote[f"marca_1/polizas/id_700/{crudo.replace(chr(92), separador)}"] = contenido
+    return lote
+
+
+@pytest.mark.parametrize("separador", ["/", chr(92)], ids=["carpetas", "barra_invertida"])
+def test_nombres_con_tildes_se_decodifican(tmp_path, destinos, usuario_admin, separador):
+    _, poliza = destinos
+    resumen = importar(_zip(tmp_path, _lote_acentuado(separador)), usuario_admin, aplicar=True)
+
+    assert resumen.contar() == {ResultadoArchivo.ADJUNTADO: 5}
+    assert sorted(ArchivoPoliza.objects.filter(poliza=poliza).values_list("nombre", flat=True)) == (
+        sorted([*ACENTUADOS.values(), "plano.pdf"])
+    )
+
+
+def test_nombres_con_tildes_desde_carpeta(tmp_path, destinos, usuario_admin):
+    carpeta = tmp_path / "lote" / "clientes" / "id_400"
+    hoja = carpeta / "b'Ce" / "xcc" / "x81dula_2.pdf"  # como queda al extraer en Windows
+    hoja.parent.mkdir(parents=True)
+    hoja.write_bytes(PDF)
+
+    resumen = importar(tmp_path / "lote", usuario_admin, aplicar=True)
+
+    assert resumen.contar() == {ResultadoArchivo.ADJUNTADO: 1}
+    registro = ArchivoCliente.objects.get()
+    assert (registro.nombre, registro.tipo_documento) == ("Cédula_2.pdf", "cedula")
+
+
+def test_una_subcarpeta_normal_sigue_ignorandose(tmp_path, destinos, usuario_admin):
+    lote = {"marca_1/polizas/id_700/borrador/bnota.pdf": PDF}
+    assert importar(_zip(tmp_path, lote), usuario_admin, aplicar=True).filas == []
+
+
 @pytest.mark.parametrize(
     ("nombre", "tipo"),
     [

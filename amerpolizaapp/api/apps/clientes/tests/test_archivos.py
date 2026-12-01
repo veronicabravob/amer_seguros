@@ -18,6 +18,9 @@ from apps.usuarios.models import Usuario
 PDF = b"%PDF-1.4\n% ficticio de prueba\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+ZIP = b"PK\x03\x04" + b"\x00" * 32  # contenedor de Word y Excel (Office Open XML)
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ENTIDAD = "clientes.Cliente"
 
 
@@ -82,11 +85,28 @@ def test_hu031_rn5_la_carga_queda_en_la_actividad_del_cliente(cliente, usuario_a
 
 @pytest.mark.parametrize(
     ("nombre", "contenido", "tipo"),
-    [("rut.png", PNG, "image/png"), ("cedula.JPG", JPG, "image/jpeg")],
+    [
+        ("rut.png", PNG, "image/png"),
+        ("cedula.JPG", JPG, "image/jpeg"),
+        ("carta.docx", ZIP, DOCX),
+        ("datos.XLSX", ZIP, XLSX),
+    ],
 )
 def test_hu031_rn1_imagenes_validas(cliente, usuario_admin, nombre, contenido, tipo):
     registro = archivos.subir(usuario_admin, cliente.pk, subido(nombre, contenido, "x/y"))
     assert registro.tipo_contenido == tipo
+
+
+def test_hu031_el_tipo_de_contenido_cabe_en_la_columna():
+    """SQLite no aplica `max_length`; PostgreSQL sí: el MIME más largo debe caber."""
+    campo = ArchivoCliente._meta.get_field("tipo_contenido")
+    assert all(len(tipo) <= campo.max_length for tipo, _ in adjuntos.FORMATOS.values())
+
+
+def test_hu031_un_docx_falso_se_rechaza(cliente, usuario_admin):
+    with pytest.raises(ValidationError) as error:
+        archivos.subir(usuario_admin, cliente.pk, subido("falso.docx", PDF))
+    assert "no corresponde a un DOCX válido" in error.value.message_dict["archivo"][0]
 
 
 def test_hu031_d1_el_nombre_del_usuario_no_forma_la_ruta(cliente, usuario_admin, medios):
@@ -163,7 +183,7 @@ def test_hu031_ca3_tamano_maximo(cliente, usuario_admin):
         archivos.subir(
             usuario_admin, cliente.pk, subido(contenido=PDF + b"0" * adjuntos.TAMANO_MAXIMO)
         )
-    assert error.value.message_dict["archivo"] == ["El archivo supera el tamaño máximo de 10 MB"]
+    assert error.value.message_dict["archivo"] == ["El archivo supera el tamaño máximo de 70 MB"]
 
 
 # --- CA-4: descarga --------------------------------------------------------------------------

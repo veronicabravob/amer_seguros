@@ -115,19 +115,19 @@ describe('HU-031 · archivos del cliente', () => {
     montar();
     await screen.findByTestId('archivos-vacio');
     await usuario.upload(screen.getByTestId('archivo-carga'), new File(['MZ'], 'programa.exe'));
-    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG o PNG');
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('PDF, JPG, PNG, DOCX o XLSX');
     expect(archivosApi.subirArchivoCliente).not.toHaveBeenCalled();
   });
 
   it('CA-3 · el error de tamaño del backend se muestra', async () => {
     const usuario = userEvent.setup();
     vi.mocked(archivosApi.subirArchivoCliente).mockRejectedValue(
-      new ApiError(422, { mensaje: 'El archivo supera el tamaño máximo de 10 MB', campo: 'archivo' }),
+      new ApiError(422, { mensaje: 'El archivo supera el tamaño máximo de 70 MB', campo: 'archivo' }),
     );
     montar();
     await screen.findByTestId('archivos-vacio');
     await usuario.upload(screen.getByTestId('archivo-carga'), pdf());
-    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('10 MB');
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('70 MB');
   });
 
   it('CA-4 · el enlace de descarga apunta al endpoint autenticado del cliente', async () => {
