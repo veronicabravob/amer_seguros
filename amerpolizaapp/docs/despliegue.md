@@ -33,13 +33,17 @@ de tareas, NSSM, el orquestador de contenedores…). La plantilla comentada est�
 | `DATABASE_URL` | sí\* | `postgres://USUARIO:CLAVE@HOST:5432/NOMBRE`. Caracteres especiales de la clave codificados con `%xx` (`@` → `%40`). Parámetros como `?sslmode=require` pasan al controlador. |
 | `DJANGO_DB_ENGINE`, `DJANGO_DB_NAME`, `DJANGO_DB_USER`, `DJANGO_DB_PASSWORD`, `DJANGO_DB_HOST`, `DJANGO_DB_PORT` | sí\* | Alternativa a `DATABASE_URL` (que tiene prioridad). Motor: `django.db.backends.postgresql`. |
 | `DJANGO_DB_CONN_MAX_AGE` | no | Segundos que se reutiliza una conexión (60). |
+| `DJANGO_DB_CONNECT_TIMEOUT`, `DJANGO_DB_STATEMENT_TIMEOUT`, `DJANGO_DB_LOCK_TIMEOUT`, `DJANGO_DB_IDLE_TX_TIMEOUT` | no | HU-046: `5` s, `30s`, `10s` y `60s`. `0` desactiva los tres últimos (comandos largos). También `DJANGO_DB_KEEPALIVES_IDLE`/`_INTERVAL`/`_COUNT` (30, 10, 3). Ver sección 17. |
+| `AWS_S3_CONNECT_TIMEOUT`, `AWS_S3_READ_TIMEOUT`, `AWS_S3_MAX_INTENTOS` | no | HU-046: 5 s, 20 s y 2 intentos. |
+| `AMER_PETICION_LENTA_SEGUNDOS` | no | HU-046: peticiones más lentas (5 s) quedan en el registro. |
 | `AMER_MEDIA_ROOT` | sí | Carpeta de los archivos del expediente (HU-028), fuera del código y con respaldo. |
 | `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` | sí | Servidor SMTP (puerto 587 por omisión). |
 | `DJANGO_EMAIL_USE_TLS` / `DJANGO_EMAIL_USE_SSL` | no | STARTTLS (1, por omisión) o TLS implícito, puerto 465 (`USE_SSL=1` y `USE_TLS=0`). |
-| `DJANGO_EMAIL_TIMEOUT` | no | Segundos (20). |
+| `DJANGO_EMAIL_TIMEOUT` | no | Segundos (10, HU-046). |
 | `DJANGO_DEFAULT_FROM_EMAIL` | sí | Remitente, p. ej. `AMER Seguros <avisos@ejemplo.com>`; debe estar autorizado en el SMTP (SPF/DKIM). |
 | `DJANGO_EMAIL_BACKEND` | no | SMTP por omisión. |
 | `NOTIFICACIONES_VENTANAS_DIAS`, `NOTIFICACIONES_MAX_REINTENTOS` | no | `30,7` y `3`. |
+| `NOTIFICACIONES_LIMITE_POR_PETICION` | no | HU-046: envíos como máximo por `POST /api/notificaciones/procesar` (25); el resto lo hace `enviar_avisos`. |
 | `AMER_AGENCIA_RESPONSABLE_IVA` | no | `1` (por omisión) o `0` (HU-015). |
 | `DJANGO_HSTS_PRELOAD` | no | `1` por omisión; `0` quita la directiva `preload` de HSTS. |
 | `DJANGO_LOG_LEVEL` | no | `INFO`. El registro sale por la consola (stderr) del proceso. |
@@ -78,9 +82,13 @@ uv sync --frozen --no-dev        # incluye psycopg[binary] y waitress
 
 ```bash
 export DJANGO_SETTINGS_MODULE=config.settings.prod   # y el resto de variables
-uv run python manage.py migrate --noinput
+DJANGO_DB_STATEMENT_TIMEOUT=0 uv run python manage.py migrate --noinput
 uv run python manage.py check --deploy --fail-level WARNING
 ```
+
+`DJANGO_DB_STATEMENT_TIMEOUT=0` quita, sólo para ese comando, el límite de 30 s por sentencia
+(HU-046): una migración de datos puede tardar más. Igual con `importar_excel` y demás comandos
+largos.
 
 Se corre `migrate` en cada actualización, **antes** de reiniciar el servidor de aplicaciones.
 `check --deploy` debe terminar sin avisos.
@@ -125,7 +133,7 @@ el proxy es el único que le habla.
 
 ```bash
 cd /srv/amer/amerpolizaapp/api
-uv run waitress-serve --listen=127.0.0.1:8000 --threads=8 \
+uv run waitress-serve --listen=127.0.0.1:8000 --threads=8 --channel-timeout=60 \
   --trusted-proxy=127.0.0.1 --trusted-proxy-count=1 \
   --trusted-proxy-headers="x-forwarded-for x-forwarded-proto" \
   config.wsgi:application
@@ -282,3 +290,21 @@ uv run pytest --ds=config.settings.test_pg
 
 Opcional: `AMER_TEST_PG_PLANTILLA=<base plantilla>` crea la base de pruebas desde una plantilla
 con la intercalación de producción (p. ej. `es_CO.UTF-8`) en lugar de `template1`.
+
+## 17. Estabilidad (HU-046)
+
+Tras una caída del API en producción se acotó todo lo que podía dejar colgado un hilo de waitress
+(son 8: con 8 colgados el API deja de responder aunque el proceso siga vivo):
+
+- **Base de datos**: `connect_timeout` 5 s, keepalives TCP, `statement_timeout` 30 s,
+  `lock_timeout` 10 s, `idle_in_transaction_session_timeout` 60 s y `CONN_HEALTH_CHECKS`.
+  Comandos largos: `DJANGO_DB_STATEMENT_TIMEOUT=0 uv run python manage.py <comando>`.
+- **Correo**: 10 s por operación SMTP, nunca dentro de una transacción, una conexión por lote y
+  como mucho 25 envíos por `POST /api/notificaciones/procesar`.
+- **S3**: 5 s para conectar, 20 s para leer, 2 intentos.
+- **Contraseñas**: Argon2id con 19 MiB por verificación (antes ~100 MiB).
+- **Chequeo de salud**: `GET /api/salud` (sin sesión) responde `200 {"estado": "ok"}` o `503`.
+  Úsalo en el monitor del servidor o en el balanceador. Con Docker, ver `DEPLOY.md` en la raíz.
+- **Registro**: los 500 salen con su traza (`django.request`, `config.api`); las peticiones de
+  más de 5 s, con la ruta declarada y la duración (`amer.peticiones`), sin datos personales.
+- `--channel-timeout=60` de waitress cierra conexiones inactivas; no corta una petición en curso.

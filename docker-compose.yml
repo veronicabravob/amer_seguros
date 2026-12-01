@@ -39,6 +39,16 @@ services:
       DJANGO_EMAIL_HOST_USER: ${DJANGO_EMAIL_HOST_USER:-}
       DJANGO_EMAIL_HOST_PASSWORD: ${DJANGO_EMAIL_HOST_PASSWORD:-}
       DJANGO_DEFAULT_FROM_EMAIL: ${DJANGO_DEFAULT_FROM_EMAIL:-AMER Seguros <avisos@localhost>}
+      DJANGO_EMAIL_TIMEOUT: ${DJANGO_EMAIL_TIMEOUT:-10}
+      # HU-046: time limits so a hung DB, SMTP or S3 cannot pin waitress threads (empty = default;
+      # 0 disables a DB timeout). See DEPLOY.md, section "Estabilidad".
+      DJANGO_DB_CONNECT_TIMEOUT: ${DJANGO_DB_CONNECT_TIMEOUT:-5}
+      DJANGO_DB_STATEMENT_TIMEOUT: ${DJANGO_DB_STATEMENT_TIMEOUT:-30s}
+      DJANGO_DB_LOCK_TIMEOUT: ${DJANGO_DB_LOCK_TIMEOUT:-10s}
+      DJANGO_DB_IDLE_TX_TIMEOUT: ${DJANGO_DB_IDLE_TX_TIMEOUT:-60s}
+      AWS_S3_CONNECT_TIMEOUT: ${AWS_S3_CONNECT_TIMEOUT:-5}
+      AWS_S3_READ_TIMEOUT: ${AWS_S3_READ_TIMEOUT:-20}
+      AMER_PETICION_LENTA_SEGUNDOS: ${AMER_PETICION_LENTA_SEGUNDOS:-5}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -47,11 +57,31 @@ services:
     expose:
       - "8000"
     restart: unless-stopped
+    # HU-046: same check as the Dockerfile HEALTHCHECK (GET /api/salud → SELECT 1). Docker only
+    # flags the container as unhealthy; DEPLOY.md explains how to restart it automatically.
+    healthcheck:
+      test: ["CMD", "python", "-m", "config.chequeo_salud"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+    # Read by willfarrell/autoheal if AMER adds it (DEPLOY.md); harmless otherwise.
+    labels:
+      autoheal: "true"
+    # A runaway request is OOM-killed and restarted instead of starving the whole server.
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    # Rotate the json-file logs so `docker compose logs` keeps several days without filling disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "10"
 
   web:
     build: ./amerpolizaapp/app
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - "${WEB_PORT:-8080}:80"
     restart: unless-stopped

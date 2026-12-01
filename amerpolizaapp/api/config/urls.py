@@ -2,9 +2,13 @@ from django.http import JsonResponse
 from django.urls import path
 from django.views.defaults import page_not_found
 
+from apps.core.salud import salud
+
 from .api import api
 
 urlpatterns = [
+    # HU-046: chequeo de salud sin sesión (Docker HEALTHCHECK). Antes de `api/`.
+    path("api/salud", salud, name="salud"),
     path("api/", api.urls),
 ]
 

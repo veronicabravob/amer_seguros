@@ -51,6 +51,13 @@ DJANGO_DB_USER=postgres
 DJANGO_DB_PORT=5432
 WEB_PORT=8080
 
+# Estabilidad (HU-046). Vacías = valores por omisión; ver la sección 6.
+# DJANGO_DB_STATEMENT_TIMEOUT=30s
+# DJANGO_DB_LOCK_TIMEOUT=10s
+# DJANGO_DB_IDLE_TX_TIMEOUT=60s
+# DJANGO_EMAIL_TIMEOUT=10
+# API_MEM_LIMIT=1g
+
 # S3 (si AWS_STORAGE_BUCKET_NAME está vacío se usa el volumen local)
 AWS_STORAGE_BUCKET_NAME=amerseguros
 AWS_S3_REGION_NAME=us-east-2
@@ -144,3 +151,100 @@ Errores frecuentes en `docker compose logs api`:
 | `AccessDenied` | La política IAM no está adjunta al usuario o el ARN no coincide con el bucket |
 | `InvalidAccessKeyId` / `SignatureDoesNotMatch` | Clave mal copiada o con espacios |
 | `NoSuchBucket` | Nombre o región del bucket incorrectos |
+
+## 6. Estabilidad: salud, reinicio automático y registros (HU-046)
+
+### 6.1 Qué cambió
+
+| Qué | Valor | Variable |
+|---|---|---|
+| Conexión a PostgreSQL | 5 s para conectar; keepalives 30/10/3 | `DJANGO_DB_CONNECT_TIMEOUT` |
+| Sentencia SQL | 30 s como máximo | `DJANGO_DB_STATEMENT_TIMEOUT` (`0` = sin límite) |
+| Espera por un candado | 10 s | `DJANGO_DB_LOCK_TIMEOUT` |
+| Transacción abierta sin actividad | 60 s | `DJANGO_DB_IDLE_TX_TIMEOUT` |
+| Correo (SMTP) | 10 s por operación; 25 envíos como máximo por «procesar» desde la app | `DJANGO_EMAIL_TIMEOUT`, `NOTIFICACIONES_LIMITE_POR_PETICION` |
+| S3 | 5 s conectar, 20 s leer, 2 intentos | `AWS_S3_CONNECT_TIMEOUT`, `AWS_S3_READ_TIMEOUT`, `AWS_S3_MAX_INTENTOS` |
+| Memoria del contenedor `api` | 1 GiB | `API_MEM_LIMIT` |
+| waitress | `--threads=8 --channel-timeout=60` (cierra conexiones inactivas; no corta peticiones en curso) | — |
+| nginx → API | `proxy_connect_timeout 5s`, `proxy_send_timeout 60s`, `proxy_read_timeout 120s` | `amerpolizaapp/app/nginx.conf` |
+| Peticiones lentas en el registro | más de 5 s | `AMER_PETICION_LENTA_SEGUNDOS` |
+
+Los cambios del contenedor (HEALTHCHECK, `--channel-timeout`, nginx) exigen **reconstruir** las
+imágenes (`up -d --build`, sección 2). `migrate` ya corre sin el límite de 30 s al arrancar.
+
+Comandos largos dentro del contenedor (importaciones, avisos con muchos envíos):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.db.yml exec \
+  -e DJANGO_DB_STATEMENT_TIMEOUT=0 api python manage.py importar_excel ...
+```
+
+### 6.2 Chequeo de salud
+
+`GET /api/salud` (sin sesión) hace `SELECT 1` y responde `200 {"estado": "ok"}` o
+`503 {"estado": "sin_base_de_datos"}`. El `Dockerfile` del API lo usa en su `HEALTHCHECK`
+(`python -m config.chequeo_salud`, cada 30 s, 3 fallos seguidos ⇒ `unhealthy`) y `web` espera a
+que `api` esté `healthy` para arrancar. Ver el estado:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.db.yml ps        # (healthy) / (unhealthy)
+docker inspect --format '{{json .State.Health}}' $(docker compose ps -q api)
+curl -s http://localhost:8080/api/salud                                  # desde el servidor
+```
+
+### 6.3 Reinicio automático si queda `unhealthy`
+
+Docker **no** reinicia un contenedor por estar `unhealthy`: `restart: unless-stopped` sólo actúa si
+el proceso termina (p. ej. si lo mata el límite de memoria). Dos opciones:
+
+**a) Contenedor autoheal** (recomendado). El servicio `api` ya tiene la etiqueta `autoheal=true`.
+Crear `docker-compose.autoheal.yml`:
+
+```yaml
+services:
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: 30
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+```
+
+y levantarlo agregando `-f docker-compose.autoheal.yml` a los comandos de la sección 2. Ojo: monta
+el socket de Docker (control total del host); es la práctica habitual, pero AMER debe aceptarlo.
+
+**b) Cron en el host** (sin acceso al socket desde un contenedor), cada 2 minutos:
+
+```cron
+*/2 * * * * cd /ruta/al/repo && [ "$(docker inspect --format '{{.State.Health.Status}}' $(docker compose -f docker-compose.yml -f docker-compose.db.yml ps -q api))" = "unhealthy" ] && docker compose -f docker-compose.yml -f docker-compose.db.yml restart api >> /var/log/amer-autoheal.log 2>&1
+```
+
+### 6.4 Sacar los registros después de una caída
+
+Antes de reiniciar (si se puede), guardar la evidencia:
+
+```bash
+# Registro del API de las últimas 48 h, con hora (los 500 traen su traza completa)
+docker compose -f docker-compose.yml -f docker-compose.db.yml logs --since 48h --timestamps api > api-$(date +%F).log
+
+# ¿Lo mató el límite de memoria? ¿Cuántas veces se reinició? ¿Cómo terminó?
+docker inspect --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Restarts={{.RestartCount}} FinishedAt={{.State.FinishedAt}}' $(docker compose ps -q api)
+
+# Historial del chequeo de salud
+docker inspect --format '{{json .State.Health}}' $(docker compose ps -q api)
+
+# Memoria y CPU en vivo
+docker stats --no-stream
+
+# El kernel también deja rastro de los OOM
+sudo dmesg -T | grep -i -E "killed process|out of memory"
+```
+
+Qué buscar en el registro: `Error no controlado en /api/...` y `Internal Server Error` (500 con
+traza), `Petición lenta: GET /api/... → 200 en 12.3 s` (ruta y duración, sin datos de clientes),
+`canceling statement due to statement timeout` (una consulta superó 30 s), `could not obtain lock`
+(candado de más de 10 s) y `Chequeo de salud: la base de datos no responde`.
+
+Los registros de Docker rotan (10 archivos de 20 MB por contenedor, `docker-compose.yml`).
