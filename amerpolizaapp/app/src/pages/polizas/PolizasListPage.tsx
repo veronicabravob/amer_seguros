@@ -20,7 +20,7 @@ import { useGlobalSearch } from '../../context/useGlobalSearch';
 import { fmt } from '../../data/helpers';
 import FiltroMultiple from '../../components/filtros/FiltroMultiple';
 import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
-import { alternarChip, comoOpciones, contarActivos, todos } from '../../components/filtros/seleccion';
+import { alternarChip, comoOpciones, contarActivos, enConsulta, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import { usePuede } from '../../components/auth/permisos';
 import type { Accion } from '../../api/sesion';
@@ -537,9 +537,10 @@ export default function PolizasListPage() {
           ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
           filtros={{
             q: search,
-            estado: filtros.estado.length === 1 ? filtros.estado[0] : undefined,
-            aseguradora: filtros.aseguradora.valores.length === 1 && !filtros.aseguradora.excluir ? filtros.aseguradora.valores[0] : null,
-            ramo: filtros.ramo.valores.length === 1 && !filtros.ramo.excluir ? filtros.ramo.valores[0] : null,
+            // HU-047: los mismos filtros múltiples del listado.
+            estado: filtros.estado,
+            ...enConsulta('aseguradora', filtros.aseguradora),
+            ...enConsulta('ramo', filtros.ramo),
             documentos: filtros.documentos,
           }}
           onCerrar={() => setExportando(null)}

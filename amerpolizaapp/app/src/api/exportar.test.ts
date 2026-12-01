@@ -97,6 +97,13 @@ describe('exportar', () => {
     expect(filtrosLimpios()).toEqual({});
   });
 
+  it('HU-047 · filtrosLimpios conserva las listas con valores y quita las vacías', () => {
+    expect(filtrosLimpios({ estado: ['vigente', 'vencida'], ramo: [], ramo_excluir: [4], q: '  ' })).toEqual({
+      estado: ['vigente', 'vencida'],
+      ramo_excluir: [4],
+    });
+  });
+
   it('guardarArchivo crea y libera el enlace temporal', () => {
     vi.useFakeTimers();
     const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {

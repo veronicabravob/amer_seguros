@@ -112,7 +112,8 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
         raise ValueError(f"Módulo de exportación desconocido: {modulo!r}")
     if formato not in FORMATOS:
         raise ValueError(f"Formato de exportación desconocido: {formato!r}")
-    filtros = {k: v for k, v in (filtros or {}).items() if v not in (None, "")}
+    # Sin los vacíos (HU-047: tampoco las listas vacías), para el archivo y la bitácora.
+    filtros = {k: v for k, v in (filtros or {}).items() if v not in (None, "", [])}
 
     consulta = CONSULTAS[modulo](usuario, ids, filtros)
     total = consulta.count()

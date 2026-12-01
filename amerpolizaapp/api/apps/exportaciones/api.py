@@ -10,6 +10,7 @@ from django.http import HttpResponse
 from ninja import Field, Router, Schema
 
 from apps.clientes.schemas import EstadoCliente, TipoCliente
+from apps.core.filtros import Ids, Textos, Valores
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 from apps.polizas.schemas import DocumentoFiltro, EstadoFiltro
@@ -32,18 +33,26 @@ ARCHIVO = {
 
 
 class FiltrosPolizasIn(Schema):
+    """Los mismos filtros del listado (HU-047): un valor o una lista, y `_excluir`."""
+
     q: str | None = None
-    estado: EstadoFiltro | None = None
-    aseguradora: int | None = None
-    ramo: int | None = None
+    estado: Valores(EstadoFiltro) = []
+    aseguradora: Ids = []
+    aseguradora_excluir: Ids = []
+    ramo: Ids = []
+    ramo_excluir: Ids = []
     documentos: DocumentoFiltro | None = Field(None, description="HU-032: `pendientes`")
 
 
 class FiltrosClientesIn(Schema):
+    """Los mismos filtros del listado (HU-047): un valor o una lista, y `_excluir`."""
+
     q: str | None = None
-    estado: EstadoCliente | None = None
-    tipo: TipoCliente | None = None
-    ciudad: str | None = None
+    estado: Valores(EstadoCliente) = []
+    tipo: Valores(TipoCliente) = []
+    tipo_excluir: Valores(TipoCliente) = []
+    ciudad: Textos = []
+    ciudad_excluir: Textos = []
 
 
 class ExportarPolizasIn(Schema):

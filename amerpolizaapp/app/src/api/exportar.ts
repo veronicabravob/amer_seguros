@@ -9,17 +9,26 @@ export type PedidoExportacion = {
   formato: FormatoExportacion;
   /** CA-2: si llega, sólo estos registros. */
   ids?: number[];
-  /** CA-1: los filtros del listado (los vacíos no viajan). */
-  filtros?: Record<string, string | number | null | undefined>;
+  /**
+   * CA-1: los filtros del listado (los vacíos no viajan). HU-047: los de varios valores van como
+   * lista, con la misma clave que en el listado (`ramo`, `ramo_excluir`…).
+   */
+  filtros?: Record<string, ValorFiltro>;
 };
 
-/** Quita los filtros vacíos para que el backend no los reciba. */
+type ValorFiltro = string | number | (string | number)[] | null | undefined;
+
+/** Quita los filtros vacíos (también las listas vacías) para que el backend no los reciba. */
 export function filtrosLimpios(
   filtros: PedidoExportacion['filtros'] = {},
-): Record<string, string | number> {
-  const limpios: Record<string, string | number> = {};
+): Record<string, string | number | (string | number)[]> {
+  const limpios: Record<string, string | number | (string | number)[]> = {};
   for (const [clave, valor] of Object.entries(filtros)) {
     if (valor === undefined || valor === null) continue;
+    if (Array.isArray(valor)) {
+      if (valor.length > 0) limpios[clave] = valor;
+      continue;
+    }
     if (typeof valor === 'string' && valor.trim() === '') continue;
     limpios[clave] = typeof valor === 'string' ? valor.trim() : valor;
   }

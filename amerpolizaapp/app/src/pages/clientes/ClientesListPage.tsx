@@ -17,7 +17,7 @@ import {
 import { useConsulta } from '../../api/useConsulta';
 import FiltroMultiple from '../../components/filtros/FiltroMultiple';
 import LimpiarFiltros from '../../components/filtros/LimpiarFiltros';
-import { alternarChip, contarActivos, opcionesDeTextos, todos } from '../../components/filtros/seleccion';
+import { alternarChip, contarActivos, enConsulta, opcionesDeTextos, todos } from '../../components/filtros/seleccion';
 import Chips from '../../components/ui/Chips';
 import Modal from '../../components/ui/Modal';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -414,9 +414,10 @@ export default function ClientesListPage() {
           ids={exportando === 'seleccion' ? seleccion.ids() : undefined}
           filtros={{
             q: search,
-            estado: estado.length === 1 ? estado[0] : undefined,
-            tipo: tipo.valores.length === 1 && !tipo.excluir ? tipo.valores[0] : undefined,
-            ciudad: ciudad.valores.length === 1 && !ciudad.excluir ? ciudad.valores[0] : undefined,
+            // HU-047: los mismos filtros múltiples del listado.
+            estado,
+            ...enConsulta('tipo', tipo),
+            ...enConsulta('ciudad', ciudad),
           }}
           onCerrar={() => setExportando(null)}
         />
