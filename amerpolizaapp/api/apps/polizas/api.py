@@ -113,7 +113,7 @@ def _documentos(poliza, tarjeta, cedula) -> dict:
 DESCRIPCION_MULTIPART = (
     "`multipart/form-data`: `datos` lleva el mismo JSON de la emisión; `documento_poliza`, "
     "`documento_tarjeta_propiedad` y `documento_cedula`, los archivos (PDF, JPG o PNG de hasta "
-    "10 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
+    "70 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
     "`documento_<tipo>`. Atómico: si falla, no quedan ni la póliza ni archivos."
 )
 

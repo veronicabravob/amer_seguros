@@ -7,7 +7,7 @@ Define cómo se adjuntan, descargan y eliminan lógicamente los soportes del exp
 
 ### Requirement: Carga de archivo válido
 
-Quien puede editar la póliza DEBE (MUST) poder cargar un PDF, JPG o PNG de hasta 10 MB. El archivo
+Quien puede editar la póliza DEBE (MUST) poder cargar un PDF, JPG o PNG de hasta 70 MB. El archivo
 DEBE aparecer en la pestaña "Archivos" con su nombre, tamaño, quién lo subió y cuándo, aumentar el
 contador de la pestaña y dejar un evento en la actividad. Los archivos DEBEN guardarse fuera del
 repositorio de código.
@@ -29,12 +29,12 @@ contenido, indicando los formatos válidos.
 
 ### Requirement: Tamaño máximo
 
-El sistema DEBE (MUST) rechazar los archivos de más de 10 MB informando el límite.
+El sistema DEBE (MUST) rechazar los archivos de más de 70 MB informando el límite.
 
 #### Scenario: Archivo que supera el límite
 
-- **WHEN** el asesor intenta cargar un PDF de más de 10 MB
-- **THEN** el sistema lo rechaza informando que el tamaño máximo es 10 MB
+- **WHEN** el asesor intenta cargar un PDF de más de 70 MB
+- **THEN** el sistema lo rechaza informando que el tamaño máximo es 70 MB
 
 ### Requirement: Descarga
 

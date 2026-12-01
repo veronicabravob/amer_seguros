@@ -163,7 +163,7 @@ def test_hu031_ca3_tamano_maximo(cliente, usuario_admin):
         archivos.subir(
             usuario_admin, cliente.pk, subido(contenido=PDF + b"0" * adjuntos.TAMANO_MAXIMO)
         )
-    assert error.value.message_dict["archivo"] == ["El archivo supera el tamaño máximo de 10 MB"]
+    assert error.value.message_dict["archivo"] == ["El archivo supera el tamaño máximo de 70 MB"]
 
 
 # --- CA-4: descarga --------------------------------------------------------------------------

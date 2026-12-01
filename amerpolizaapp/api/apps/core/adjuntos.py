@@ -31,8 +31,8 @@ from django.utils import timezone
 
 from .services import guardar
 
-TAMANO_MAXIMO = 10 * 1024 * 1024  # RN-1: 10 MB
-TAMANO_MAXIMO_TEXTO = "10 MB"
+TAMANO_MAXIMO = 70 * 1024 * 1024  # RN-1: 70 MB
+TAMANO_MAXIMO_TEXTO = "70 MB"
 
 # RN-1: extensión → (tipo de contenido, firma de los primeros bytes). D3: se valida el contenido.
 FORMATOS = {

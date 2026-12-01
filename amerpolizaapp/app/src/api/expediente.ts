@@ -102,8 +102,8 @@ export type ArchivoPoliza = {
   subido_en: string;
 };
 
-/** RN-1: 10 MB. El backend vuelve a validar (formato por contenido incluido). */
-export const TAMANO_MAXIMO_ARCHIVO = 10 * 1024 * 1024;
+/** RN-1: 70 MB. El backend vuelve a validar (formato por contenido incluido). */
+export const TAMANO_MAXIMO_ARCHIVO = 70 * 1024 * 1024;
 export const FORMATOS_ARCHIVO = {
   extensiones: ['.pdf', '.jpg', '.jpeg', '.png'],
   accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',

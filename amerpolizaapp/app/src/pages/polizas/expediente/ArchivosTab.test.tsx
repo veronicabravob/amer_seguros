@@ -70,12 +70,12 @@ describe('HU-028 · archivos', () => {
   it('CA-3 · el error de tamaño del backend se muestra', async () => {
     const usuario = userEvent.setup();
     vi.mocked(api.subirArchivo).mockRejectedValue(
-      new ApiError(422, { mensaje: 'El archivo supera el tamaño máximo de 10 MB', campo: 'archivo' }),
+      new ApiError(422, { mensaje: 'El archivo supera el tamaño máximo de 70 MB', campo: 'archivo' }),
     );
     montar();
     await screen.findByTestId('archivos-vacio');
     await usuario.upload(screen.getByTestId('archivo-carga'), pdf());
-    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('10 MB');
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('70 MB');
   });
 
   it('CA-4 · el enlace de descarga apunta al endpoint autenticado', async () => {
@@ -128,7 +128,7 @@ describe('ayudas de archivos', () => {
   it('validarArchivo', () => {
     expect(api.validarArchivo({ name: 'a.PDF', size: 10 })).toBeNull();
     expect(api.validarArchivo({ name: 'a.png', size: 0 })).toBe('El archivo está vacío');
-    expect(api.validarArchivo({ name: 'a.jpg', size: api.TAMANO_MAXIMO_ARCHIVO + 1 })).toContain('10 MB');
+    expect(api.validarArchivo({ name: 'a.jpg', size: api.TAMANO_MAXIMO_ARCHIVO + 1 })).toContain('70 MB');
     expect(api.validarArchivo({ name: 'a.exe', size: 10 })).toContain('PDF, JPG o PNG');
   });
 });

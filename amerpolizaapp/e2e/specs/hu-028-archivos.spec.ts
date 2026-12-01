@@ -5,7 +5,7 @@
  * `openspec/changes/archive/2026-11-27-hu-028-archivos/specs/archivos-poliza/spec.md`
  * (sincronizado en `openspec/specs/archivos-poliza/spec.md`).
  *
- * Los archivos son ficticios (`e2e/fixtures/`); el de más de 10 MB se genera en la carpeta de
+ * Los archivos son ficticios (`e2e/fixtures/`); el de más de 70 MB se genera en la carpeta de
  * resultados de la prueba y no se versiona.
  */
 
@@ -90,19 +90,19 @@ test.describe('Requirement · Tamaño máximo', () => {
     await entrarComo(page, 'asesor');
     const poliza = await emitirPolizaPropia(page);
     const grande = testInfo.outputPath('grande.pdf');
-    writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(10 * 1024 * 1024)]));
+    writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(70 * 1024 * 1024)]));
     await abrirArchivos(page, poliza.id);
 
     await page.getByTestId('archivo-carga').setInputFiles(grande);
 
-    await expect(page.getByTestId('archivo-error')).toHaveText(/tamaño máximo de 10 MB/);
+    await expect(page.getByTestId('archivo-error')).toHaveText(/tamaño máximo de 70 MB/);
     await page.screenshot({ path: testInfo.outputPath('hu-028-ca3-tamano.png'), fullPage: true });
     const respuesta = await page.request.post(`/api/polizas/${poliza.id}/archivos`, {
       headers: { 'X-AMER-Solicitud': '1' },
       multipart: { archivo: { name: 'grande.pdf', mimeType: 'application/pdf', buffer: readFileSync(grande) } },
     });
     expect(respuesta.status()).toBe(422);
-    expect(((await respuesta.json()) as { mensaje: string }).mensaje).toContain('10 MB');
+    expect(((await respuesta.json()) as { mensaje: string }).mensaje).toContain('70 MB');
   });
 });
 

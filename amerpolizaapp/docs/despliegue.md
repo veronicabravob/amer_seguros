@@ -149,7 +149,7 @@ API tienen que estar en el mismo dominio**. Requisitos del proxy:
    `X-Forwarded-Proto` Django responde 301 a `https://…` en bucle.
 3. `/api/` → `http://127.0.0.1:8000` (sin reescribir la ruta).
 4. Todo lo demás → `app/dist`, con `index.html` como respaldo para las rutas de la SPA.
-5. Límite de cuerpo por encima de los 10 MB de un adjunto (HU-028), p. ej. 25 MB, para que
+5. Límite de cuerpo por encima de los 70 MB de un adjunto (HU-028), p. ej. 100 MB, para que
    sea el API quien responda el error de tamaño con su mensaje.
 
 Ejemplo con nginx:
@@ -167,7 +167,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/polizas.ejemplo.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/polizas.ejemplo.com/privkey.pem;
 
-    client_max_body_size 25m;
+    client_max_body_size 100m;
 
     location /api/ {
         proxy_pass http://127.0.0.1:8000;
