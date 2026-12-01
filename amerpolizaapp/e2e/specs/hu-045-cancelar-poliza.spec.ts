@@ -72,7 +72,7 @@ test.describe('Requirement · Cancelar una póliza en vigor', () => {
     await abrirPestana(page, 'bitacora');
     const evento = page.getByTestId('historial-item').filter({ hasText: 'Canceló la póliza: Vendió el objeto' });
     await expect(evento).toHaveCount(1);
-    await expect(evento.getByTestId('historial-cambio')).toContainText('Vigente → Cancelada');
+    await expect(evento.getByTestId('historial-cambio').filter({ hasText: 'Estado' })).toContainText('Vigente → Cancelada');
   });
 
   test('@regresion Datos incompletos o fuera de rango', async ({ page }) => {
