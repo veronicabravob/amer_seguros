@@ -397,7 +397,9 @@ def detalle(usuario, poliza_id: int) -> dict:
         # HU-045: ¿se puede cancelar? (y por qué no), si este usuario puede, y la cancelación.
         "cancelar": _disponibilidad_cancelacion(poliza),
         "puede_cancelar": puede(usuario, "polizas.cancelar"),
-        "cancelacion": _datos_cancelacion(poliza),
+        "cancelacion": _datos_cancelacion(poliza, ve_comision),
+        # HU-045 D8: ¿se puede reactivar? (mismo permiso que cancelar).
+        "reactivar": _disponibilidad_reactivar(poliza),
     }
 
 
@@ -409,10 +411,18 @@ def _disponibilidad_cancelacion(poliza: Poliza) -> dict:
     return asdict(disponibilidad(poliza, hoy()))
 
 
-def _datos_cancelacion(poliza: Poliza) -> dict | None:
+def _datos_cancelacion(poliza: Poliza, ve_comision: bool) -> dict | None:
     from .cancelacion import datos_de
 
-    return datos_de(poliza)
+    return datos_de(poliza, ve_comision)
+
+
+def _disponibilidad_reactivar(poliza: Poliza) -> dict:
+    from dataclasses import asdict
+
+    from .cancelacion import disponibilidad_reactivar
+
+    return asdict(disponibilidad_reactivar(poliza))
 
 
 # --- HU-044 D4: observaciones ---------------------------------------------------------------

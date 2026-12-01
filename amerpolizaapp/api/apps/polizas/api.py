@@ -6,6 +6,8 @@ lo decide `services.polizas_visibles` (design D4): todo usuario ve todas las sed
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """
 
+from datetime import date
+
 import pydantic
 from ninja import Field, File, Form, Query, Router, Schema, Status
 from ninja.errors import ValidationError as EntradaInvalida
@@ -34,7 +36,9 @@ from .schemas import (
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
+    PropuestaCancelacionOut,
     PropuestaRenovacionOut,
+    ReactivarIn,
     VendedorAsignableOut,
 )
 
@@ -174,18 +178,21 @@ def documentos_requeridos(request, filtros: Query[DocumentosRequeridosIn]):
 
 class ValidarNumeroIn(Schema):
     num: str = ""
-    aseguradora: int | None = Field(None, description="Ya no cuenta (HU-044): se ignora")
+    aseguradora: int | None = Field(
+        None, description="HU-044: con ella, sólo la misma aseguradora bloquea; sin ella, avisa"
+    )
 
 
 @router.get(
     "/validar-numero",
     response={200: NumeroDisponibleOut, **ERRORES_LECTURA},
-    summary="¿Está libre el número de póliza? (en toda la agencia)",
+    summary="¿Está libre el número de póliza en la aseguradora?",
 )
 @requiere_permiso("polizas.crear")
 def validar_numero(request, filtros: Query[ValidarNumeroIn]):
-    """HU-044 D2: el número es único sin importar la aseguradora; si ya existe, trae la póliza."""
-    return emision.validar_numero(filtros.num)
+    """HU-044 D2: bloquea el mismo número en la misma aseguradora; en otra sólo advierte.
+    Si existe, trae la póliza para enlazar a ella."""
+    return emision.validar_numero(filtros.num, filtros.aseguradora)
 
 
 @router.get(
@@ -319,6 +326,35 @@ def cancelar(request, poliza_id: int, data: CancelarIn):
     """Fecha (hoy por omisión, ni futura ni antes del inicio), motivo de cancelación y
     observación → 422 en el campo. Ya cancelada, renovada o vencida → 409 `no_cancelable`."""
     cancelacion.cancelar(request.auth, poliza_id, data.dict(), request)
+    return services.detalle(request.auth, poliza_id)
+
+
+class PropuestaCancelacionIn(Schema):
+    fecha: date | None = None
+
+
+@router.get(
+    "/{poliza_id}/cancelacion/propuesta",
+    response={200: PropuestaCancelacionOut, **ERRORES_LECTURA},
+    summary="Devolución sugerida al cancelar (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def propuesta_cancelacion(request, poliza_id: int, filtros: Query[PropuestaCancelacionIn]):
+    """Prima con IVA no causada a prorrata por días (sin gastos de expedición) y ajuste de
+    comisión (sólo con `comisiones.ver`). Fecha fuera de rango → 422 en `fecha`."""
+    return cancelacion.propuesta(request.auth, poliza_id, filtros.fecha, request)
+
+
+@router.post(
+    "/{poliza_id}/reactivar",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Reactivar una póliza cancelada (HU-045)",
+)
+@requiere_permiso("polizas.cancelar")
+def reactivar(request, poliza_id: int, data: ReactivarIn):
+    """Vuelve a Vigente con fecha y observación; la cancelación queda en el historial y su
+    devolución se anula. No cancelada → 409 `no_reactivable`."""
+    cancelacion.reactivar(request.auth, poliza_id, data.dict(), request)
     return services.detalle(request.auth, poliza_id)
 
 

@@ -54,36 +54,230 @@ def datos(motivo, **extra):
 # --- D2: cancelar ---------------------------------------------------------------------------
 
 
-def test_hu045_cancela_con_motivo_observacion_fecha_y_quien(usuario_admin, poliza, motivo):
+def test_hu045_cancela_con_motivo_observacion_fecha_quien_y_devolucion(
+    usuario_admin, poliza, motivo
+):
     cancelada = cancelacion.cancelar(
         usuario_admin, poliza.pk, datos(motivo, fecha=HOY - timedelta(days=2))
     )
 
     cancelada.refresh_from_db()
     assert cancelada.estado == Poliza.Estado.CANCELADA
-    assert cancelada.fecha_cancelacion == HOY - timedelta(days=2)
-    assert cancelada.motivo_cancelacion == motivo
-    assert cancelada.observacion_cancelacion == "El cliente vendió el vehículo"
-    assert cancelada.cancelada_por == usuario_admin
-    assert cancelada.cancelada_en is not None
+    registro = cancelada.cancelaciones.get()
+    assert registro.fecha == HOY - timedelta(days=2)
+    assert registro.motivo == motivo
+    assert registro.observacion == "El cliente vendió el vehículo"
+    assert registro.creado_por == usuario_admin
+    # 365 días de vigencia, 28 causados, 337 no causados.
+    assert (registro.dias_vigencia, registro.dias_no_causados) == (365, 337)
+    assert registro.devolucion_sugerida == registro.valor_devolucion == D("1098712.33")
+    assert registro.ajuste_comision_sugerido == registro.ajuste_comision == D("138493.15")
     evento = Bitacora.objects.filter(entidad_id=str(poliza.pk)).first()
     assert evento.accion == Bitacora.Accion.CAMBIAR_ESTADO
     assert evento.resumen == f"Canceló la póliza: {motivo.nombre}"
-    assert evento.datos["cambios"] == {"estado": {"antes": "Vigente", "despues": "Cancelada"}}
+    assert evento.datos["cambios"]["estado"] == {"antes": "Vigente", "despues": "Cancelada"}
     assert evento.datos["observacion"] == "El cliente vendió el vehículo"
-    assert cancelacion.datos_de(cancelada) == {
+    assert cancelacion.datos_de(cancelada, ve_comision=True) == {
         "fecha": HOY - timedelta(days=2),
         "motivo": motivo.nombre,
         "observacion": "El cliente vendió el vehículo",
         "usuario": usuario_admin.nombre,
-        "registrada_en": cancelada.cancelada_en,
+        "registrada_en": registro.creado_en,
         "importada": False,
+        "dias_vigencia": 365,
+        "dias_no_causados": 337,
+        "devolucion_sugerida": D("1098712.33"),
+        "valor_devolucion": D("1098712.33"),
+        "ajuste_comision": D("138493.15"),
     }
+    assert cancelacion.datos_de(cancelada)["ajuste_comision"] is None
 
 
 def test_hu045_la_fecha_por_omision_es_hoy(usuario_admin, poliza, motivo):
     cancelada = cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo, fecha=None))
-    assert cancelada.fecha_cancelacion == HOY
+    assert cancelada.cancelaciones.get().fecha == HOY
+
+
+# --- D7: devolución a prorrata ----------------------------------------------------------------
+
+
+def test_hu045_devolucion_a_prorrata_ejemplo_de_amer(crear_poliza):
+    """Expedida por 365 días y cancelada a los 200: se devuelven 165 días de prima con IVA."""
+    poliza = crear_poliza(inicio=-200, fin=165)
+
+    calculo = cancelacion.devolucion(poliza, HOY)
+
+    assert (calculo["dias_vigencia"], calculo["dias_causados"], calculo["dias_no_causados"]) == (
+        365,
+        200,
+        165,
+    )
+    assert calculo["prima_neta_no_causada"] == D("452054.79")  # 1.000.000 × 165 / 365
+    assert calculo["iva_no_causado"] == D("85890.41")  # 190.000 × 165 / 365
+    assert calculo["total_devolver"] == D("537945.20")
+    assert calculo["ajuste_comision"] == D("67808.22")  # 150.000 × 165 / 365
+
+
+def test_hu045_devolucion_en_los_bordes(crear_poliza):
+    poliza = crear_poliza(inicio=0, fin=365)
+    assert cancelacion.devolucion(poliza, HOY)["total_devolver"] == D("1190000.00")
+    assert cancelacion.devolucion(poliza, HOY + timedelta(days=365))["total_devolver"] == 0
+    assert cancelacion.devolucion(poliza, HOY - timedelta(days=5))["dias_no_causados"] == 365
+
+
+def test_hu045_devolucion_y_ajuste_editables(usuario_admin, poliza, motivo):
+    cancelacion.cancelar(
+        usuario_admin,
+        poliza.pk,
+        datos(motivo, valor_devolucion=D("900000"), ajuste_comision=D("100000")),
+    )
+    registro = poliza.cancelaciones.get()
+    assert (registro.valor_devolucion, registro.devolucion_sugerida) == (
+        D("900000"),
+        D("1092191.78"),
+    )
+    assert registro.ajuste_comision == D("100000")
+
+
+@pytest.mark.parametrize(
+    ("extra", "campo"),
+    [
+        ({"valor_devolucion": D("-1")}, "valor_devolucion"),
+        ({"valor_devolucion": D("99999999")}, "valor_devolucion"),
+        ({"ajuste_comision": D("150001")}, "ajuste_comision"),
+    ],
+)
+def test_hu045_devolucion_fuera_de_rango_422(usuario_admin, poliza, motivo, extra, campo):
+    with pytest.raises(ValidationError) as error:
+        cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo, **extra))
+    assert list(error.value.message_dict) == [campo]
+
+
+def test_hu045_sin_comisiones_ver_el_ajuste_es_el_sugerido(
+    poliza, motivo, crear_usuario, monkeypatch
+):
+    """Si el permiso de cancelar llegara a un perfil sin `comisiones.ver`, no fija el ajuste."""
+    from apps.usuarios import permisos
+
+    monkeypatch.setitem(
+        permisos.MATRIZ,
+        "polizas.cancelar",
+        {**permisos.MATRIZ["polizas.cancelar"], "Cobros": permisos.Alcance.TODAS},
+    )
+    cobrador = crear_usuario(correo="cobros.cancela@amerseguros.com", rol=Usuario.Rol.COBROS)
+    cancelacion.cancelar(cobrador, poliza.pk, datos(motivo, ajuste_comision=D("1")))
+    assert poliza.cancelaciones.get().ajuste_comision == D("137671.23")
+
+
+# --- D8: reactivar ----------------------------------------------------------------------------
+
+
+def test_hu045_reactivar_vuelve_a_vigente_y_conserva_la_cancelacion(usuario_admin, poliza, motivo):
+    cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo, fecha=HOY - timedelta(days=3)))
+    assert por_cobrar.cuotas_por_cobrar(usuario_admin).filter(poliza=poliza).count() == 0
+
+    reactivada = cancelacion.reactivar(
+        usuario_admin, poliza.pk, {"observacion": "El cliente pagó y la aseguradora la reactivó"}
+    )
+
+    reactivada.refresh_from_db()
+    assert reactivada.estado == Poliza.Estado.VIGENTE
+    registro = poliza.cancelaciones.get()
+    assert registro.fecha_reactivacion == HOY
+    assert registro.reactivada_por == usuario_admin
+    assert registro.observacion_reactivacion == "El cliente pagó y la aseguradora la reactivó"
+    assert cancelacion.vigente_de(reactivada) is None
+    assert cancelacion.datos_de(reactivada) is None
+    assert por_cobrar.cuotas_por_cobrar(usuario_admin).filter(poliza=poliza).count() == 12
+    assert cancelacion.disponibilidad(reactivada, HOY).disponible is True
+    eventos = list(Bitacora.objects.filter(entidad_id=str(poliza.pk)).order_by("-id")[:2])
+    assert eventos[0].resumen == "Reactivó la póliza: El cliente pagó y la aseguradora la reactivó"
+    assert eventos[0].datos["cambios"] == {"estado": {"antes": "Cancelada", "despues": "Vigente"}}
+    assert eventos[1].resumen.startswith("Canceló la póliza")
+
+    # Se puede volver a cancelar: queda un segundo registro en el historial.
+    cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo))
+    assert poliza.cancelaciones.count() == 2
+    assert cancelacion.vigente_de(poliza).fecha == HOY
+
+
+@pytest.mark.parametrize(
+    ("extra", "campo"),
+    [
+        ({"observacion": " "}, "observacion"),
+        ({"fecha": HOY + timedelta(days=1)}, "fecha"),
+        ({"fecha": HOY - timedelta(days=4)}, "fecha"),
+    ],
+)
+def test_hu045_reactivar_valida_fecha_y_observacion(usuario_admin, poliza, motivo, extra, campo):
+    cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo, fecha=HOY - timedelta(days=3)))
+
+    with pytest.raises(ValidationError) as error:
+        cancelacion.reactivar(usuario_admin, poliza.pk, {"observacion": "Pagó", **extra})
+
+    assert list(error.value.message_dict) == [campo]
+    poliza.refresh_from_db()
+    assert poliza.estado == Poliza.Estado.CANCELADA
+
+
+def test_hu045_solo_se_reactiva_una_cancelada(usuario_admin, poliza):
+    with pytest.raises(ReglaDeNegocio) as error:
+        cancelacion.reactivar(usuario_admin, poliza.pk, {"observacion": "Pagó"})
+    assert error.value.codigo == "no_reactivable"
+
+
+def test_hu045_reactivar_una_vencida_o_importada(usuario_admin, crear_poliza):
+    importada = crear_poliza(inicio=-400, fin=-5, estado=Poliza.Estado.CANCELADA)
+
+    reactivada = cancelacion.reactivar(usuario_admin, importada.pk, {"observacion": "Pagó"})
+
+    assert reactivada.estado == Poliza.Estado.VIGENTE
+    assert services.detalle(usuario_admin, importada.pk)["estado_vigencia"] == "Vencida"
+
+
+def test_hu045_sin_permiso_no_reactiva(usuario_admin, usuario_asesor, poliza, motivo):
+    cancelacion.cancelar(usuario_admin, poliza.pk, datos(motivo))
+    with pytest.raises(AccesoNegado):
+        cancelacion.reactivar(usuario_asesor, poliza.pk, {"observacion": "Pagó"})
+
+
+def test_hu045_api_propuesta_y_reactivar(cliente_admin, cliente_asesor, poliza, motivo):
+    r = cliente_admin.get(f"{URL}/{poliza.pk}/cancelacion/propuesta?fecha={HOY.isoformat()}")
+    assert r.status_code == 200, r.content
+    assert r.json()["dias_no_causados"] == 335
+    assert D(r.json()["total_devolver"]) == D("1092191.78")
+    assert D(r.json()["ajuste_comision"]) == D("137671.23")
+    futura = (HOY + timedelta(days=1)).isoformat()
+    assert (
+        cliente_admin.get(f"{URL}/{poliza.pk}/cancelacion/propuesta?fecha={futura}").status_code
+        == 422
+    )
+    assert cliente_asesor.get(f"{URL}/{poliza.pk}/cancelacion/propuesta").status_code == 403
+
+    cancelada = cliente_admin.post(
+        f"{URL}/{poliza.pk}/cancelar",
+        {"motivo_id": motivo.pk, "observacion": "No pagó", "valor_devolucion": "1000000"},
+    ).json()
+    assert D(cancelada["cancelacion"]["valor_devolucion"]) == D("1000000")
+    assert cancelada["reactivar"] == {"disponible": True, "motivo": ""}
+    assert (
+        cliente_asesor.post(f"{URL}/{poliza.pk}/reactivar", {"observacion": "x"}).status_code == 403
+    )
+
+    r = cliente_admin.post(f"{URL}/{poliza.pk}/reactivar", {"observacion": "Pagó"})
+
+    assert r.status_code == 200, r.content
+    assert r.json()["estado"] == "Vigente"
+    assert r.json()["cancelacion"] is None
+    assert r.json()["reactivar"]["disponible"] is False
+    historial = cliente_admin.get(f"{URL}/{poliza.pk}/historial").json()
+    assert [h["resumen"] for h in historial[:2]] == [
+        "Reactivó la póliza: Pagó",
+        f"Canceló la póliza: {motivo.nombre}",
+    ]
+    assert (
+        cliente_admin.post(f"{URL}/{poliza.pk}/reactivar", {"observacion": "x"}).status_code == 409
+    )
 
 
 @pytest.mark.parametrize(
@@ -124,7 +318,10 @@ def test_hu045_si_la_poliza_aun_no_inicia_solo_se_cancela_con_fecha_de_hoy(
         cancelacion.cancelar(usuario_admin, futura.pk, datos(motivo, fecha=HOY - timedelta(days=1)))
     assert error.value.message_dict["fecha"] == [cancelacion.MENSAJE_FECHA_NO_INICIADA]
 
-    assert cancelacion.cancelar(usuario_admin, futura.pk, datos(motivo)).fecha_cancelacion == HOY
+    assert (
+        cancelacion.cancelar(usuario_admin, futura.pk, datos(motivo)).cancelaciones.get().fecha
+        == HOY
+    )
 
 
 def test_hu045_la_fecha_puede_ser_el_dia_del_inicio(usuario_admin, poliza, motivo):
@@ -194,6 +391,7 @@ def test_hu045_un_motivo_usado_no_se_elimina(usuario_admin, poliza, motivo):
 def test_hu045_cancelada_importada_sin_datos(crear_poliza):
     importada = crear_poliza(estado=Poliza.Estado.CANCELADA)
     assert cancelacion.datos_de(importada)["importada"] is True
+    assert cancelacion.datos_de(importada)["valor_devolucion"] is None
     assert cancelacion.datos_de(crear_poliza()) is None
 
 
@@ -238,7 +436,8 @@ def test_hu045_post_cancelar_responde_el_detalle(cliente_admin, poliza, motivo):
     historial = cliente_admin.get(f"{URL}/{poliza.pk}/historial").json()
     assert historial[0]["tipo"] == "estado"
     assert historial[0]["cambios"] == [
-        {"campo": "estado", "antes": "Vigente", "despues": "Cancelada"}
+        {"campo": "estado", "antes": "Vigente", "despues": "Cancelada"},
+        {"campo": "devolucion", "antes": None, "despues": "1092191.78"},
     ]
     conteos = cliente_admin.get(f"{URL}/resumen").json()
     assert conteos["cancelada"] == 1

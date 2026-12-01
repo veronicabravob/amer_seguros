@@ -171,7 +171,7 @@ describe('HU-014 · asistente de emisión', () => {
 
     await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
     expect(screen.getByTestId('paso-1')).toHaveAttribute('data-estado', 'done');
-    expect(emision.validarNumero).toHaveBeenCalledWith('AUT-1');
+    expect(emision.validarNumero).toHaveBeenCalledWith('AUT-1', 1);
     // Volver al paso 1 desde el índice conserva los datos.
     await usuario.click(screen.getByTestId('paso-1'));
     expect(screen.getByTestId('campo-numero')).toHaveValue('AUT-1');
@@ -489,7 +489,7 @@ describe('api/emision', () => {
     vi.stubGlobal('fetch', fetchMock);
     const real = await vi.importActual<typeof import('../../api/emision')>('../../api/emision');
     await real.emitirPoliza(real.formularioVacio());
-    await real.validarNumero('A 1');
+    await real.validarNumero('A 1', 3);
     await real.listarVendedoresAsignables();
     await real.obtenerBorrador();
     await real.guardarBorrador(real.formularioVacio(), 2);
@@ -498,7 +498,7 @@ describe('api/emision', () => {
     const rutas = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit).method} ${url}`);
     expect(rutas).toEqual([
       'POST /api/polizas/con-documentos',
-      'GET /api/polizas/validar-numero?num=A+1',
+      'GET /api/polizas/validar-numero?num=A+1&aseguradora=3',
       'GET /api/polizas/vendedores',
       'GET /api/polizas/borrador',
       'POST /api/polizas/borrador',
@@ -835,11 +835,12 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
     expect(paso()).toHaveTextContent('Paso 4 de 4');
   }
 
-  it('D2 · un número de cualquier aseguradora avisa, enlaza a la póliza y no deja avanzar', async () => {
+  it('D2 · un número de la misma aseguradora avisa, enlaza a la póliza y no deja avanzar', async () => {
     vi.mocked(emision.validarNumero).mockResolvedValue({
       disponible: false,
       mensaje: 'Ya existe la póliza Nº AUT-1 (HDI Seguros, Cliente Ficticio)',
       poliza: { id: 31, numero: 'AUT-1', aseguradora: 'HDI Seguros', cliente: 'Cliente Ficticio' },
+      misma_aseguradora: true,
     });
     const usuario = userEvent.setup();
     montar();
@@ -850,7 +851,9 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
     const enlace = screen.getByTestId('link-poliza-existente');
     expect(enlace).toHaveAttribute('href', '/polizas/31?tab=archivos');
     expect(enlace).toHaveTextContent('Ir a la póliza para subir los anexos');
-    expect(emision.validarNumero).toHaveBeenCalledWith('AUT-1', expect.anything());
+    expect(aviso).toHaveAttribute('data-bloquea', 'si');
+    // Se vuelve a consultar con la aseguradora elegida.
+    expect(emision.validarNumero).toHaveBeenCalledWith('AUT-1', 1, expect.anything());
     await usuario.click(screen.getByTestId('btn-siguiente'));
     expect(paso()).toHaveTextContent('Paso 1 de 4');
 
@@ -858,6 +861,25 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
     vi.mocked(emision.validarNumero).mockResolvedValue({ disponible: true, mensaje: '', poliza: null });
     await usuario.type(screen.getByTestId('campo-numero'), '-B');
     await waitFor(() => expect(screen.queryByTestId('numero-existente')).not.toBeInTheDocument());
+  });
+
+  it('D2 · en otra aseguradora sólo advierte y deja avanzar', async () => {
+    vi.mocked(emision.validarNumero).mockResolvedValue({
+      disponible: true,
+      mensaje: 'Ya existe la póliza Nº AUT-1 (HDI Seguros, Cliente Ficticio) en otra aseguradora',
+      poliza: { id: 31, numero: 'AUT-1', aseguradora: 'HDI Seguros', cliente: 'Cliente Ficticio' },
+      misma_aseguradora: false,
+    });
+    const usuario = userEvent.setup();
+    montar();
+    await pasoUno(usuario);
+
+    const aviso = await screen.findByTestId('numero-existente');
+    expect(aviso).toHaveTextContent('en otra aseguradora');
+    expect(aviso).toHaveAttribute('data-bloquea', 'no');
+    expect(screen.getByTestId('link-poliza-existente')).toHaveAttribute('href', '/polizas/31?tab=archivos');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
   });
 
   it('D3 · crea el cliente desde el asistente y lo deja como tomador', async () => {

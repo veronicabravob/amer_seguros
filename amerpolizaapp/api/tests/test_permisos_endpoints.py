@@ -87,6 +87,8 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/polizas/{poliza_id}/observaciones"): "polizas.editar",
     # HU-045 D3: cancelar, sólo el Administrador.
     ("POST", "/polizas/{poliza_id}/cancelar"): "polizas.cancelar",
+    ("GET", "/polizas/{poliza_id}/cancelacion/propuesta"): "polizas.cancelar",
+    ("POST", "/polizas/{poliza_id}/reactivar"): "polizas.cancelar",
     # Tablero (HU-038): el alcance de la cartera y de cada bloque lo decide `tablero.services`.
     ("GET", "/dashboard/resumen"): "dashboard.ver",
     # Exportaciones (HU-025): las columnas de comisión las decide `comisiones.ver`.

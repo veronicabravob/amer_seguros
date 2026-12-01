@@ -32,11 +32,23 @@ asistente y dejar observaciones en la póliza
 opcional; si la línea (ramo principal) lo exige, se pide como obligatorio. La importación de
 archivos deduce «Contrato» cuando el nombre contiene «contrato».
 
-### CA-2 — Número único en toda la agencia
-**CUANDO** se escribe en el paso 1 un número de póliza que ya existe, en cualquier aseguradora
-**ENTONCES** el asistente muestra «Ya existe la póliza Nº X (aseguradora, cliente)» con el enlace
-«Ir a la póliza para subir los anexos» (abre su pestaña Archivos) y no deja avanzar. El backend
-rechaza el número repetido al emitir y al renovar (`409 numero_duplicado`).
+### CA-2 — Número único por aseguradora (ajustado con la respuesta de AMER)
+**CUANDO** se escribe en el paso 1 un número de póliza que ya existe
+**ENTONCES**
+- si es de la **misma aseguradora** elegida, el asistente muestra «Ya existe la póliza Nº X
+  (aseguradora, cliente)» con el enlace «Ir a la póliza para subir los anexos» (abre su pestaña
+  Archivos) y no deja avanzar; el backend lo rechaza al emitir y al renovar (`409 numero_duplicado`);
+- si es de **otra aseguradora**, sólo lo advierte («… en otra aseguradora: verifica que no sea la
+  misma; puedes continuar») con el mismo enlace, y deja continuar;
+- si **aún no hay aseguradora**, avisa sin bloquear y vuelve a validar al elegirla.
+
+### CA-5 — Contrato en Cumplimiento y en la renovación (respuesta de AMER)
+**CUANDO** se instala la versión
+**ENTONCES** la línea Cumplimiento (si existe) queda exigiendo el Contrato, sin perder sus otros
+documentos; se cambia después en Configuración › Ramos principales.
+**CUANDO** se renueva una póliza que tiene contrato y no se carga uno nuevo
+**ENTONCES** la renovación lleva una copia del contrato, que cuenta como entregado si la línea lo
+exige.
 
 ### CA-3 — Crear el cliente desde el asistente
 **CUANDO** el cliente no está registrado y el usuario tiene permiso de crear clientes
@@ -53,53 +65,60 @@ después; cada cambio queda en el historial con el texto anterior y el nuevo.
 
 ## Reglas de negocio
 
-- RN-1 — El número de póliza es único en toda la agencia, sin distinguir mayúsculas, acentos ni
-  espacios repetidos (antes: único por aseguradora, HU-014 RN-1).
-- RN-2 — La renovación captura el número nuevo y también debe ser único: no puede reutilizar el de
-  la póliza anterior (ya ocurría por la regla por aseguradora).
-- RN-3 — El contrato no se hereda en la renovación ni las observaciones; la tarjeta de propiedad y
-  la cédula sí (HU-032).
-- RN-4 — Ninguna línea exige el contrato al instalar; el Administrador puede marcarlo en
-  Configuración › Ramos principales.
+- RN-1 — El número de póliza es único **por aseguradora**, sin distinguir mayúsculas, acentos ni
+  espacios repetidos (como HU-014 RN-1). Entre aseguradoras distintas se puede repetir: sólo se
+  advierte (respuesta de AMER, 30-nov).
+- RN-2 — La renovación captura el número nuevo; en la misma aseguradora no puede reutilizar el de
+  la póliza anterior.
+- RN-3 — La renovación copia el contrato de la póliza anterior (salvo que se cargue otro), además de
+  la tarjeta de propiedad y la cédula (HU-032). Las observaciones no se heredan.
+- RN-4 — Al instalar, Cumplimiento exige el contrato (migración `catalogos/0010`, idempotente y
+  reversible); las demás líneas no. Se configura en Configuración › Ramos principales. La semilla
+  de demostración deja Cumplimiento sin documentos para las pruebas.
 
 ## Datos y API
 
 | Método | Ruta | Cambio |
 |---|---|---|
-| GET | `/api/polizas/validar-numero?num=` | Ya no necesita la aseguradora; trae `poliza` `{id, numero, aseguradora, cliente}` si existe |
+| GET | `/api/polizas/validar-numero?num=&aseguradora=` | `disponible = false` sólo en la misma aseguradora (`misma_aseguradora`); trae `poliza` `{id, numero, aseguradora, cliente}` si existe en cualquiera |
 | POST | `/api/polizas` y `/con-documentos` | `observaciones`; `documento_contrato` en el multipart |
 | POST | `/api/polizas/{id}/renovar/con-documentos` | `documento_contrato` |
 | PATCH | `/api/polizas/{id}/observaciones` | Nuevo, con `polizas.editar` (el Asesor, sólo las suyas) |
 
-Migración `polizas/0014_poliza_observaciones_y_contrato`: campo `Poliza.observaciones` y tipo
-`contrato` en `ArchivoPoliza.tipo_documento`.
+Migraciones: `polizas/0014_poliza_observaciones_y_contrato` (campo `Poliza.observaciones` y tipo
+`contrato` en `ArchivoPoliza.tipo_documento`) y `catalogos/0010_contrato_en_cumplimiento` (datos).
 
 ## Notas de diseño
 
-Ver `openspec/changes/archive/*-hu-044-emision-mejoras/design.md`. Lo principal:
+Ver `openspec/changes/archive/*-hu-044-emision-mejoras/design.md` y, para los ajustes con las
+respuestas de AMER, `openspec/changes/archive/*-hu-044-045-respuestas-amer/design.md`. Lo principal:
 
-- **D2 — Restricción de la base**: la unicidad global se valida en el servicio de emisión (que
-  usan la emisión y la renovación). La restricción de la base sigue siendo por aseguradora para no
-  romper la importación del sistema anterior, que agrupa por aseguradora y conserva la historia
-  tal como viene. Hoy la base real no tiene números repetidos entre aseguradoras.
+- **Número**: la regla de la aplicación coincide con la restricción de la base (aseguradora,
+  número normalizado). El asistente consulta con la aseguradora elegida al cambiar el número o la
+  aseguradora; sólo bloquea si es la misma.
 - **D3 — Alta rápida**: diálogo propio (`ClienteRapidoDialogo`) que reutiliza las funciones de
   `api/clientes.ts`; no se tocó `ClienteFormPage` ni el modelo de clientes.
 - **D4 — Observaciones**: en el paso 2 (no en el 4, para no mover el bloque del vendedor).
 
+## Respuestas de AMER (30-nov)
+
+1. ¿Mismo número en dos aseguradoras? **Sí puede pasar**; en la misma aseguradora es muy poco
+   probable → bloquea en la misma, advierte en otra (CA-2, RN-1).
+2. ¿Alguna línea exige el contrato? **Cumplimiento** → migración de datos (CA-5, RN-4).
+3. ¿El contrato se copia a la renovación? **Sí**: las de cumplimiento casi no se renuevan, pero si
+   pasa es el mismo contrato (CA-5, RN-3).
+
 ## Preguntas abiertas para AMER
 
-1. ¿Puede existir el mismo número de póliza en dos aseguradoras distintas? Si nunca ocurre, la
-   restricción de la base puede volverse global (hoy sólo lo valida la aplicación).
-2. Cuando una aseguradora renueva **conservando el número**, ¿cómo lo registran? Con la regla
-   actual la renovación exige un número nuevo; las alternativas son registrar la nueva vigencia
-   como anexo o usar un sufijo (p. ej. «-2027»).
-3. ¿Alguna línea debe exigir el contrato (p. ej. Cumplimiento)? Se configura en Ramos principales.
-4. ¿El contrato debe copiarse a la renovación como la tarjeta de propiedad y la cédula?
-5. ¿Las observaciones deben verlas todos los perfiles (hoy sí) o sólo quien puede editar la póliza?
+1. Cuando una aseguradora renueva **conservando el número**, ¿cómo lo registran? En la misma
+   aseguradora la renovación exige un número nuevo; las alternativas son registrarla como anexo o
+   usar un sufijo (p. ej. «-2027»).
+2. ¿Las observaciones deben verlas todos los perfiles (hoy sí) o sólo quien puede editar la póliza?
 
 ## Hecho cuando
 
-- [x] Unitarias: contrato exigible y opcional, número único global en emisión y renovación,
+- [x] Unitarias: contrato exigible y opcional, número único por aseguradora en emisión y
+  renovación, contrato copiado en la renovación, migración de Cumplimiento,
   observaciones al emitir y al editar con historial y permisos (`test_emision_hu044.py`,
   `test_emision*.py`, `test_archivos.py`).
 - [x] Vitest: asistente (aviso del número, alta rápida, observaciones, contrato) y detalle.

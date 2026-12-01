@@ -26,6 +26,8 @@ type Props = {
   onReintentar: () => void;
   /** HU-044: documentos opcionales que se pueden adjuntar con la póliza. */
   adicionales?: readonly DocumentoRequerido[];
+  /** HU-044: en una renovación el contrato de la póliza anterior se copia si no se carga otro. */
+  renovacion?: boolean;
 };
 
 const CUMPLIDO: Record<Exclude<DocumentoRequerido['origen'], 'cargar'>, string> = {
@@ -43,6 +45,7 @@ export default function DocumentosObligatorios({
   onElegir,
   onReintentar,
   adicionales = [],
+  renovacion = false,
 }: Props) {
   if (error !== null) {
     return (
@@ -59,7 +62,9 @@ export default function DocumentosObligatorios({
       <div style={{ marginBottom: 22 }} data-testid="documentos-adicionales">
         <div className="lbl">Documentos adicionales</div>
         <p className="hint" style={{ margin: '2px 0 4px' }}>
-          Opcional: se guardan en los archivos de la póliza. {FORMATOS_ARCHIVO.texto}.
+          Opcional: se guardan en los archivos de la póliza.
+          {renovacion && ' Si no cargas uno nuevo, se copia el contrato de la póliza anterior (si lo tiene).'}{' '}
+          {FORMATOS_ARCHIVO.texto}.
         </p>
         {adicionales.map((d) => (
           <FilaDocumento

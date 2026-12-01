@@ -14,8 +14,9 @@ from django.test.client import MULTIPART_CONTENT
 
 from apps.catalogos.models import ComisionRamo, RamoPrincipal
 from apps.catalogos.tests.lineas import Linea, linea
+from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
-from apps.polizas import emision, renovacion
+from apps.polizas import documentos, emision, renovacion
 from apps.polizas.models import ArchivoPoliza, Poliza
 
 from .conftest import HOY
@@ -157,15 +158,10 @@ def origen(admin, config, crear_poliza):
         riesgo="Contrato de obra ficticio 44",
         observaciones="Nota de la vigencia anterior",
     )
-    ArchivoPoliza.objects.create(
-        poliza=poliza,
-        tipo_documento="contrato",
-        archivo="polizas/ficticio/contrato.pdf",
-        nombre="contrato.pdf",
-        tamano=len(PDF),
-        tipo_contenido="application/pdf",
-        sha256="0" * 64,
+    registro = adjuntos.preparar(
+        ArchivoPoliza(poliza=poliza, tipo_documento="contrato"), pdf("contrato.pdf")
     )
+    registro.save()
     return poliza
 
 
@@ -184,21 +180,46 @@ def test_hu044_d2_la_renovacion_no_reutiliza_el_numero_de_la_anterior(admin, ori
     assert origen.estado == Poliza.Estado.VIGENTE
 
 
-def test_hu044_d2_la_renovacion_no_usa_un_numero_de_otra_aseguradora(
+def test_hu044_d2_la_renovacion_puede_usar_un_numero_de_otra_aseguradora(
     admin, origen, config, crear_poliza, crear_aseguradora
 ):
     ramo, _ = config
     crear_poliza(numero="OTRA-1", ramo=ramo, aseguradora=crear_aseguradora(nombre="Otra Ficticia"))
 
-    with pytest.raises(ReglaDeNegocio) as error:
-        renovacion.renovar(admin, origen.pk, _datos_renovacion(admin, origen, numero="OTRA-1"))
+    nueva = renovacion.renovar(admin, origen.pk, _datos_renovacion(admin, origen, numero="OTRA-1"))
 
-    assert error.value.codigo == "numero_duplicado"
+    assert nueva.numero == "OTRA-1"
 
 
-def test_hu044_la_renovacion_no_hereda_observaciones_ni_contrato(admin, origen):
+def test_hu044_la_renovacion_copia_el_contrato_pero_no_las_observaciones(admin, origen):
     nueva = renovacion.renovar(admin, origen.pk, _datos_renovacion(admin, origen))
 
     assert nueva.observaciones == ""
-    assert not nueva.archivos.exists()
+    copia = nueva.archivos.get()
+    assert (copia.tipo_documento, copia.nombre) == ("contrato", "contrato.pdf")
+    assert copia.archivo.name != origen.archivos.get().archivo.name
     assert "observaciones" not in renovacion.propuesta(admin, origen.pk)["datos"]
+
+
+def test_hu044_el_contrato_de_la_anterior_cumple_el_exigido(admin, origen):
+    linea = origen.ramo.ramo_principal
+    linea.documentos_obligatorios = ["contrato"]
+    linea.save()
+    requeridos = documentos.requeridos(origen.ramo, origen.cliente, origen)
+    assert requeridos == [{"tipo": "contrato", "etiqueta": "Contrato", "origen": "poliza_anterior"}]
+
+    nueva = renovacion.renovar(admin, origen.pk, _datos_renovacion(admin, origen))
+
+    assert list(nueva.archivos.values_list("tipo_documento", flat=True)) == ["contrato"]
+    assert documentos.pendientes(nueva) == []
+
+
+def test_hu044_un_contrato_nuevo_reemplaza_al_de_la_anterior(admin, origen):
+    nueva = renovacion.renovar(
+        admin,
+        origen.pk,
+        _datos_renovacion(admin, origen),
+        documentos={"contrato": pdf("contrato-2027.pdf")},
+    )
+
+    assert list(nueva.archivos.values_list("nombre", flat=True)) == ["contrato-2027.pdf"]

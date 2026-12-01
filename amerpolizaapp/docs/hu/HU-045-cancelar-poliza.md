@@ -59,44 +59,81 @@ configurarlos, si el usuario no gestiona parámetros).
 conservan y ya no se puede renovar ni registrar anexos. Un motivo usado ya no se elimina del
 catálogo: se inactiva.
 
+### CA-7 — Devolución de prima a prorrata (respuesta de AMER)
+**CUANDO** se cancela una póliza
+**ENTONCES** el diálogo muestra, para la fecha elegida, los días de vigencia, causados y no causados,
+la prima neta y el IVA no causados y el **total a devolver** = prima con IVA × días no causados /
+días de vigencia (los gastos de expedición no se devuelven). El valor se puede editar (la
+aseguradora puede liquidar distinto) y se guarda con la cancelación; el detalle y el historial lo
+muestran. El **ajuste de comisión** sugerido (comisión × no causados / vigencia) se calcula y se
+guarda; sólo lo ve y lo edita quien tiene `comisiones.ver`.
+
+Ejemplo de AMER: póliza de 365 días cancelada a los 200 → se devuelve la prima con IVA de 165 días.
+
+### CA-8 — Reactivar (respuesta de AMER)
+**CUANDO** una póliza cancelada (p. ej. por no pago) se vuelve a pagar y la aseguradora la reactiva
+**ENTONCES** «Reactivar póliza» (mismo permiso que cancelar) pide fecha (hoy por omisión, ni futura
+ni anterior a la cancelación) y una observación obligatoria; la póliza vuelve a Vigente, sus cuotas
+pendientes vuelven a cobrarse y la cancelación queda en el historial con su devolución anulada. Si
+la vigencia ya terminó se reactiva igual y se ve Vencida. Después se puede volver a cancelar.
+
 ## Reglas de negocio
 
-- RN-1 — Permiso `polizas.cancelar`, hoy sólo para el Administrador (sobre cualquier póliza).
-- RN-2 — La cancelación no se revierte en esta HU.
-- RN-3 — La fecha de cancelación es informativa: no recalcula la prima ni genera devoluciones.
+- RN-1 — Permiso `polizas.cancelar` (cancelar, ver la devolución sugerida y reactivar), hoy sólo
+  para el Administrador. AMER pidió también el «perfil técnico», que no existe en la aplicación
+  (roles: Administrador, Asesor comercial, Cobros, Recepción): no se crea hasta que AMER defina
+  qué hace.
+- RN-2 — La cancelación se revierte con «Reactivar póliza»; cada cancelación y reactivación queda
+  en el historial.
+- RN-3 — La devolución es un registro: no cambia la liquidación de la póliza ni las cuotas ya
+  pagadas, y el ajuste de comisión no se descuenta todavía de las comisiones por cobrar (HU-036).
 
 ## Datos y API
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/polizas/{id}/cancelar` | `{fecha, motivo_id, observacion}` → 200 con el detalle; 422 por campo; 409 `no_cancelable`; 403 sin `polizas.cancelar` |
-| GET | `/api/polizas/{id}` | Nuevos `cancelar {disponible, motivo}`, `puede_cancelar` y `cancelacion` |
+| GET | `/api/polizas/{id}/cancelacion/propuesta?fecha=` | Devolución sugerida (ajuste de comisión sólo con `comisiones.ver`); 422 si la fecha no es válida |
+| POST | `/api/polizas/{id}/cancelar` | `{fecha, motivo_id, observacion, valor_devolucion?, ajuste_comision?}` → 200 con el detalle; 422 por campo; 409 `no_cancelable`; 403 sin `polizas.cancelar` |
+| POST | `/api/polizas/{id}/reactivar` | `{fecha?, observacion}` → 200 con el detalle; 422 por campo; 409 `no_reactivable` |
+| GET | `/api/polizas/{id}` | `cancelar` y `reactivar` `{disponible, motivo}`, `puede_cancelar` y `cancelacion` (con la devolución) |
 | GET | `/api/polizas?estado=cancelada` y `/resumen` | Chip y conteo `cancelada` |
 
-Migración `polizas/0015_cancelacion_de_poliza`: `fecha_cancelacion`, `motivo_cancelacion`,
-`observacion_cancelacion`, `cancelada_por` y `cancelada_en` en `Poliza`.
+Migraciones: `polizas/0015_cancelacion_de_poliza` (campos en la póliza) y
+`polizas/0016_historial_de_cancelaciones`, que los pasa a `CancelacionPoliza` (historial con la
+devolución y la reactivación) y los quita de la póliza; ambas reversibles.
 
 ## Notas de diseño
 
-Ver `openspec/changes/archive/*-hu-045-cancelar-poliza/design.md`. La cancelación se guarda en la
-póliza (es única y no se revierte), la operación es atómica con bloqueo de la fila y escribe un
-evento `cambiar_estado` que el historial muestra como «Cambio de estado» (Vigente → Cancelada). La
-acción vive en el detalle (no en el listado) porque exige leer la póliza y escribir la observación.
+Ver `openspec/changes/archive/*-hu-045-cancelar-poliza/design.md` y
+`openspec/changes/archive/*-hu-044-045-respuestas-amer/design.md`. La cancelación vive en un
+historial para poder reactivar sin perder la anterior; la vigente es la que no está reactivada. La
+operación es atómica con bloqueo de la fila y escribe eventos `cambiar_estado` (Vigente ↔
+Cancelada) que el historial muestra como «Cambio de estado», con la devolución. La acción vive en
+el detalle (no en el listado) porque exige leer la póliza y escribir la observación.
+
+## Respuestas de AMER (30-nov)
+
+1. ¿Quién cancela? **Administrador y «perfil técnico»** → por ahora sólo Administrador (RN-1).
+2. ¿Revertir? **Sí** (cancelada por no pago, el cliente paga y se reactiva) → CA-8.
+3. ¿Devolución? **Sí, a prorrata** de la prima no causada; la agencia suele devolver la comisión de
+   esa prima → CA-7.
 
 ## Preguntas abiertas para AMER
 
-1. ¿Quién puede cancelar? Hoy sólo el Administrador. ¿También el Asesor comercial sus pólizas?
-2. ¿Se necesita **revertir** una cancelación hecha por error? Hoy no se puede desde la aplicación.
-3. ¿La cancelación genera devolución de prima o ajuste de comisión con la aseguradora? Hoy la
-   fecha es informativa y la liquidación no cambia.
-4. ¿Se puede cancelar una póliza ya vencida (p. ej. para registrar el motivo)? Hoy no: para eso
-   está el motivo de no renovación.
-5. ¿El tablero debe contar la póliza como vigente hasta su fecha de cancelación en los periodos
+1. ¿Qué hace el «perfil técnico» y qué más puede hacer además de cancelar y reactivar?
+2. ¿Los gastos de expedición se devuelven alguna vez? Hoy no se incluyen en la devolución.
+3. ¿El ajuste de comisión debe descontarse de las comisiones por cobrar a la aseguradora (HU-036)?
+   Hoy se calcula y se guarda, pero no toca esa cartera.
+4. ¿La devolución al cliente se debe registrar como un pago/egreso en caja? Hoy es sólo un valor de
+   la cancelación.
+5. ¿Se puede cancelar una póliza ya vencida? Hoy no: para eso está el motivo de no renovación.
+6. ¿El tablero debe contar la póliza como vigente hasta su fecha de cancelación en los periodos
    anteriores? Hoy las canceladas se excluyen siempre.
 
 ## Hecho cuando
 
-- [x] Unitarias: cancelación, validaciones, disponibilidad, permisos, efectos, chip y API
-  (`apps/polizas/tests/test_cancelacion.py`, matriz de permisos).
-- [x] Vitest: diálogo, aviso, chip y validaciones de fecha.
+- [x] Unitarias: cancelación, validaciones, disponibilidad, permisos, efectos, chip, devolución a
+  prorrata (con el ejemplo de AMER), reactivación, migración al historial y API
+  (`apps/polizas/tests/test_cancelacion.py`, `test_migracion_cancelaciones.py`, matriz de permisos).
+- [x] Vitest: diálogos de cancelar (con la devolución) y reactivar, aviso, chip y validaciones.
 - [x] E2E `e2e/specs/hu-045-cancelar-poliza.spec.ts`, un test por escenario.

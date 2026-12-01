@@ -211,11 +211,24 @@ export function emitirPoliza(f: FormularioPoliza, archivos: ArchivosDocumentos =
 
 /** HU-044 D2: la póliza que ya usa el número (en cualquier aseguradora). */
 export type PolizaExistente = { id: number; numero: string; aseguradora: string; cliente: string };
-export type NumeroDisponible = { disponible: boolean; mensaje: string; poliza?: PolizaExistente | null };
+export type NumeroDisponible = {
+  disponible: boolean;
+  mensaje: string;
+  poliza?: PolizaExistente | null;
+  /** La existente es de la misma aseguradora: bloquea. */
+  misma_aseguradora?: boolean;
+};
 
-/** `GET /api/polizas/validar-numero?num=`: el número es único en toda la agencia (HU-044 D2). */
-export function validarNumero(numero: string, signal?: AbortSignal): Promise<NumeroDisponible> {
-  return pedir('/polizas/validar-numero', { query: { num: numero }, signal });
+/**
+ * `GET /api/polizas/validar-numero?num=&aseguradora=` (HU-044 D2): el mismo número en la misma
+ * aseguradora no está disponible; en otra (o sin aseguradora) sólo se avisa con la existente.
+ */
+export function validarNumero(
+  numero: string,
+  aseguradora: number | null = null,
+  signal?: AbortSignal,
+): Promise<NumeroDisponible> {
+  return pedir('/polizas/validar-numero', { query: { num: numero, aseguradora: aseguradora ?? undefined }, signal });
 }
 
 /** Vendedor del paso 4 (HU-017 D1): el Administrador ve todos los activos; el Asesor, el suyo. */

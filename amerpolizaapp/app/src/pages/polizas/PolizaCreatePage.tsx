@@ -33,6 +33,7 @@ import {
   type Borrador,
   type Errores,
   type FormularioPoliza,
+  type NumeroDisponible,
   type PolizaExistente,
   type TipoPoliza,
 } from '../../api/emision';
@@ -225,21 +226,27 @@ export default function PolizaCreatePage() {
     return () => control.abort();
   }, [clienteInicial]);
 
-  // --- número único en toda la agencia (HU-044 D2) --------------------------------------------
+  // --- número de póliza (HU-044 D2) -----------------------------------------------------------
+  // Mismo número en la misma aseguradora: bloquea. En otra (o sin aseguradora aún): sólo avisa,
+  // y se vuelve a consultar al elegir la aseguradora.
   const [numeroExistente, setNumeroExistente] = useState<PolizaExistente | null>(null);
   const [mensajeExistente, setMensajeExistente] = useState('');
+  const [numeroBloquea, setNumeroBloquea] = useState(false);
+  const mostrarExistente = (r: NumeroDisponible) => {
+    setNumeroExistente(r.poliza ?? null);
+    setMensajeExistente(r.mensaje);
+    setNumeroBloquea(!r.disponible && !!r.poliza);
+  };
   useEffect(() => {
     const numero = form.numero.trim();
     setNumeroExistente(null);
+    setNumeroBloquea(false);
     if (numero === '') return;
     const control = new AbortController();
     const temporizador = window.setTimeout(() => {
-      validarNumero(numero, control.signal)
+      validarNumero(numero, form.aseguradora_id, control.signal)
         .then((r) => {
-          if (!r.disponible && r.poliza) {
-            setNumeroExistente(r.poliza);
-            setMensajeExistente(r.mensaje);
-          }
+          if (r.poliza) mostrarExistente(r);
         })
         .catch(() => undefined); // Sin respuesta no se bloquea: el guardado vuelve a validar.
     }, RETARDO_NUMERO_MS);
@@ -247,7 +254,7 @@ export default function PolizaCreatePage() {
       window.clearTimeout(temporizador);
       control.abort();
     };
-  }, [form.numero]);
+  }, [form.numero, form.aseguradora_id]);
 
   // --- edición --------------------------------------------------------------------------------
   const cambiar = <C extends Campo>(campo: C, valor: FormularioPoliza[C]) => {
@@ -368,17 +375,13 @@ export default function PolizaCreatePage() {
     }
     if (step === 1) {
       // CA-5 y HU-044 D2: aviso temprano; el backend lo vuelve a exigir al emitir.
-      if (numeroExistente !== null) return;
+      if (numeroBloquea) return;
       setValidando(true);
       try {
-        const r = await validarNumero(form.numero.trim());
+        const r = await validarNumero(form.numero.trim(), form.aseguradora_id);
+        if (r.poliza) mostrarExistente(r);
         if (!r.disponible) {
-          if (r.poliza) {
-            setNumeroExistente(r.poliza);
-            setMensajeExistente(r.mensaje);
-          } else {
-            setErrores((e) => ({ ...e, numero: r.mensaje }));
-          }
+          if (!r.poliza) setErrores((e) => ({ ...e, numero: r.mensaje }));
           return;
         }
       } catch {
@@ -592,21 +595,28 @@ export default function PolizaCreatePage() {
                       id="numero"
                       label="Número de póliza"
                       requerido
-                      error={numeroExistente === null ? errores.numero : undefined}
+                      error={numeroBloquea ? undefined : errores.numero}
                     >
                       <input
                         id="numero"
-                        className={`inp${errores.numero || numeroExistente !== null ? ' err' : ''}`}
+                        className={`inp${errores.numero || numeroBloquea ? ' err' : ''}`}
                         placeholder="Ej. 994-0031-88"
                         value={form.numero}
                         onChange={(e) => cambiar('numero', e.target.value)}
-                        aria-invalid={numeroExistente !== null || undefined}
+                        aria-invalid={numeroBloquea || undefined}
                         aria-describedby={numeroExistente !== null ? 'numero-existente' : undefined}
                         data-testid="campo-numero"
                       />
                       {/* HU-044 D2: el número ya existe (en cualquier aseguradora): ir a esa póliza. */}
                       {numeroExistente !== null && (
-                        <span className="hint err" role="alert" id="numero-existente" data-testid="numero-existente">
+                        <span
+                          className={`hint${numeroBloquea ? ' err' : ''}`}
+                          role={numeroBloquea ? 'alert' : 'status'}
+                          id="numero-existente"
+                          data-testid="numero-existente"
+                          data-bloquea={numeroBloquea ? 'si' : 'no'}
+                          style={numeroBloquea ? undefined : { color: 'var(--amb)', fontWeight: 600 }}
+                        >
                           {mensajeExistente}.{' '}
                           <Link to={`/polizas/${numeroExistente.id}?tab=archivos`} data-testid="link-poliza-existente">
                             Ir a la póliza para subir los anexos
@@ -972,6 +982,7 @@ export default function PolizaCreatePage() {
                     onElegir={elegirDocumento}
                     onReintentar={docs.recargar}
                     adicionales={adicionales}
+                    renovacion={renovando}
                   />
                   <div className="sum" data-testid="resumen">
                     <Fila etiqueta="Tipo de póliza" dato="tipo">{form.tipo}</Fila>

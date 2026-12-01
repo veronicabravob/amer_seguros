@@ -245,16 +245,12 @@ def test_hu014_ca5_numero_repetido_en_la_misma_aseguradora(admin, datos):
     assert Poliza.objects.count() == 1
 
 
-def test_hu044_el_mismo_numero_en_otra_aseguradora_se_rechaza(
-    admin, datos, config, crear_aseguradora, prospecto
-):
-    ramo, aseguradora = config
-    otra = crear_aseguradora(nombre="Otra")
-    ComisionRamo.objects.create(ramo=ramo, aseguradora=otra, pct=D("10"))
+def test_hu044_el_mismo_numero_en_la_misma_aseguradora_se_rechaza(admin, datos, config, prospecto):
+    _, aseguradora = config
     emision.crear_poliza(admin, datos())
 
     with pytest.raises(ReglaDeNegocio) as error:
-        emision.crear_poliza(admin, datos(aseguradora_id=otra.pk, numero=" aut-0001-26 "))
+        emision.crear_poliza(admin, datos(numero=" aut-0001-26 "))
 
     assert (error.value.codigo, error.value.campo) == ("numero_duplicado", "numero")
     assert str(error.value.mensaje) == (
@@ -263,22 +259,54 @@ def test_hu044_el_mismo_numero_en_otra_aseguradora_se_rechaza(
     assert Poliza.objects.count() == 1
 
 
-def test_validar_numero(admin, datos, config):
+def test_hu044_el_mismo_numero_en_otra_aseguradora_se_permite(
+    admin, datos, config, crear_aseguradora
+):
+    ramo, _ = config
+    otra = crear_aseguradora(nombre="Otra")
+    ComisionRamo.objects.create(ramo=ramo, aseguradora=otra, pct=D("10"))
+    emision.crear_poliza(admin, datos())
+
+    assert emision.crear_poliza(admin, datos(aseguradora_id=otra.pk, numero="aut-0001-26")).pk
+    assert Poliza.objects.count() == 2
+
+
+def test_validar_numero(admin, datos, config, crear_aseguradora, prospecto):
     _, aseguradora = config
     assert emision.validar_numero("AUT-0001-26", aseguradora.pk) == {
         "disponible": True,
         "mensaje": "",
         "poliza": None,
+        "misma_aseguradora": False,
     }
     poliza = emision.crear_poliza(admin, datos())
+    ref = {
+        "id": poliza.pk,
+        "numero": "AUT-0001-26",
+        "aseguradora": aseguradora.nombre,
+        "cliente": prospecto.nombre,
+    }
 
-    resultado = emision.validar_numero("aut-0001-26")
-    assert resultado["disponible"] is False
-    assert resultado["poliza"]["id"] == poliza.pk
+    # Misma aseguradora: bloquea.
+    assert emision.validar_numero("aut-0001-26", aseguradora.pk) == {
+        "disponible": False,
+        "mensaje": f"Ya existe la póliza Nº AUT-0001-26 ({aseguradora.nombre}, {prospecto.nombre})",
+        "poliza": ref,
+        "misma_aseguradora": True,
+    }
+    # Otra aseguradora: sólo advierte.
+    otra = emision.validar_numero("aut-0001-26", crear_aseguradora(nombre="Otra").pk)
+    assert (otra["disponible"], otra["misma_aseguradora"], otra["poliza"]) == (True, False, ref)
+    assert "en otra aseguradora" in otra["mensaje"]
+    # Sin aseguradora: avisa sin bloquear.
+    sin = emision.validar_numero("aut-0001-26")
+    assert (sin["disponible"], sin["poliza"]) == (True, ref)
+    assert "si es de la misma aseguradora" in sin["mensaje"]
     assert emision.validar_numero(" ", aseguradora.pk) == {
         "disponible": False,
         "mensaje": emision.MENSAJE_OBLIGATORIO,
         "poliza": None,
+        "misma_aseguradora": False,
     }
 
 

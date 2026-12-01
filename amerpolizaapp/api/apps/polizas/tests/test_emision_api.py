@@ -136,7 +136,12 @@ def test_hu017_el_detalle_trae_el_vendedor(cliente_admin, usuario_asesor, cuerpo
 def test_validar_numero_endpoint(cliente_admin, cuerpo, config):
     _, aseguradora = config
     url = f"{URL}/validar-numero?num=AUT-0002-26&aseguradora={aseguradora.pk}"
-    assert cliente_admin.get(url).json() == {"disponible": True, "mensaje": "", "poliza": None}
+    assert cliente_admin.get(url).json() == {
+        "disponible": True,
+        "mensaje": "",
+        "poliza": None,
+        "misma_aseguradora": False,
+    }
     cliente_admin.post(URL, cuerpo())
 
     assert cliente_admin.get(url).json()["disponible"] is False
@@ -145,29 +150,36 @@ def test_validar_numero_endpoint(cliente_admin, cuerpo, config):
 # --- HU-044 ---------------------------------------------------------------------------------
 
 
-def test_hu044_validar_numero_sin_aseguradora_trae_la_poliza_existente(cliente_admin, cuerpo):
+def test_hu044_validar_numero_trae_la_poliza_existente(cliente_admin, cuerpo, config):
+    _, aseguradora = config
     poliza_id = cliente_admin.post(URL, cuerpo()).json()["id"]
     poliza = Poliza.objects.select_related("aseguradora", "cliente").get(pk=poliza_id)
+    ref = {
+        "id": poliza_id,
+        "numero": "AUT-0002-26",
+        "aseguradora": poliza.aseguradora.nombre,
+        "cliente": poliza.cliente.nombre,
+    }
 
-    r = cliente_admin.get(f"{URL}/validar-numero?num=aut-0002-26")
+    misma = cliente_admin.get(f"{URL}/validar-numero?num=aut-0002-26&aseguradora={aseguradora.pk}")
+    sin = cliente_admin.get(f"{URL}/validar-numero?num=aut-0002-26")
 
-    assert r.status_code == 200
-    assert r.json() == {
+    assert misma.json() == {
         "disponible": False,
         "mensaje": (
             f"Ya existe la póliza Nº AUT-0002-26 ({poliza.aseguradora.nombre}, "
             f"{poliza.cliente.nombre})"
         ),
-        "poliza": {
-            "id": poliza_id,
-            "numero": "AUT-0002-26",
-            "aseguradora": poliza.aseguradora.nombre,
-            "cliente": poliza.cliente.nombre,
-        },
+        "poliza": ref,
+        "misma_aseguradora": True,
     }
+    assert sin.json()["disponible"] is True
+    assert sin.json()["poliza"] == ref
 
 
-def test_hu044_numero_de_otra_aseguradora_409(cliente_admin, cuerpo, config, crear_aseguradora):
+def test_hu044_numero_de_otra_aseguradora_se_permite(
+    cliente_admin, cuerpo, config, crear_aseguradora
+):
     ramo, _ = config
     otra = crear_aseguradora(nombre="Otra Aseguradora")
     ComisionRamo.objects.create(ramo=ramo, aseguradora=otra, pct=D("10"))
@@ -175,9 +187,9 @@ def test_hu044_numero_de_otra_aseguradora_409(cliente_admin, cuerpo, config, cre
 
     r = cliente_admin.post(URL, cuerpo(aseguradora_id=otra.pk))
 
-    assert r.status_code == 409
-    assert r.json()["codigo"] == "numero_duplicado"
-    assert Poliza.objects.count() == 1
+    assert r.status_code == 201, r.content
+    assert Poliza.objects.count() == 2
+    assert cliente_admin.post(URL, cuerpo(aseguradora_id=otra.pk)).status_code == 409
 
 
 def test_hu044_observaciones_al_emitir_y_editarlas(cliente_admin, cuerpo):

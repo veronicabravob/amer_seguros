@@ -275,6 +275,8 @@ export type PolizaDetalle = PolizaFila & {
   puede_cancelar: boolean;
   /** HU-045: la cancelación, si está cancelada (`importada`: vino del sistema anterior, sin datos). */
   cancelacion: Cancelacion | null;
+  /** HU-045 D8: ¿se puede reactivar? (sólo las canceladas). */
+  reactivar: { disponible: boolean; motivo: string };
 };
 
 export type Cancelacion = {
@@ -284,10 +286,46 @@ export type Cancelacion = {
   usuario: string | null;
   registrada_en: string | null;
   importada: boolean;
+  /** HU-045 D7: devolución de prima a prorrata (sugerida y registrada) y ajuste de comisión. */
+  dias_vigencia: number | null;
+  dias_no_causados: number | null;
+  devolucion_sugerida: string | null;
+  valor_devolucion: string | null;
+  /** Sólo con `comisiones.ver`. */
+  ajuste_comision: string | null;
 };
 
-/** HU-045: lo que pide el diálogo «Cancelar póliza». */
-export type EntradaCancelacion = { fecha: string; motivo_id: number | null; observacion: string };
+/** HU-045: lo que pide el diálogo «Cancelar póliza». Valores vacíos = los sugeridos. */
+export type EntradaCancelacion = {
+  fecha: string;
+  motivo_id: number | null;
+  observacion: string;
+  valor_devolucion?: string | null;
+  ajuste_comision?: string | null;
+};
+
+/** HU-045 D7: `GET /api/polizas/{id}/cancelacion/propuesta?fecha=`. */
+export type PropuestaCancelacion = {
+  dias_vigencia: number;
+  dias_causados: number;
+  dias_no_causados: number;
+  prima_neta_no_causada: string;
+  iva_no_causado: string;
+  total_devolver: string;
+  /** Sólo con `comisiones.ver`. */
+  ajuste_comision: string | null;
+};
+
+export function propuestaCancelacion(id: number, fecha: string, signal?: AbortSignal): Promise<PropuestaCancelacion> {
+  return pedir<PropuestaCancelacion>(`/polizas/${id}/cancelacion/propuesta`, { query: { fecha }, signal });
+}
+
+/** HU-045 D8: `POST /api/polizas/{id}/reactivar` (mismo permiso que cancelar). */
+export type EntradaReactivacion = { fecha: string; observacion: string };
+
+export function reactivarPoliza(id: number, entrada: EntradaReactivacion): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/reactivar`, { metodo: 'POST', cuerpo: entrada });
+}
 
 /** HU-045: `POST /api/polizas/{id}/cancelar` (sólo con `polizas.cancelar`). */
 export function cancelarPoliza(id: number, entrada: EntradaCancelacion): Promise<PolizaDetalle> {
