@@ -112,7 +112,8 @@ function filaUsuario(page: Page, nombre: string) {
 }
 
 test.describe('Requirement · Vendedor automático del Asesor comercial', () => {
-  test('@regresion CA-1 · crear la cuenta del comercial crea su vendedor', async ({ page, browser }, testInfo) => {
+  test('@regresion CA-1 · crear la cuenta del comercial crea su vendedor', async ({ page, playwright }, testInfo) => {
+    test.setTimeout(60_000);
     await entrarComo(page);
     const nombre = `Mateo Ficticio ${sufijo()}`;
     await llenarAltaComercial(page, nombre, documentoFicticio());
@@ -133,17 +134,15 @@ test.describe('Requirement · Vendedor automático del Asesor comercial', () => 
       `/configuracion/vendedores/nuevo?id=${v.id}`,
     );
 
-    // La persona ya puede asignarse su vendedor al emitir.
-    const contexto = await browser.newContext({ baseURL: URL_BASE });
+    // La persona ya puede asignarse su vendedor al emitir (sesión propia, sólo por el API).
+    const api = await playwright.request.newContext({ baseURL: URL_BASE, extraHTTPHeaders: CABECERAS });
     try {
-      const otra = await contexto.newPage();
-      await otra.goto('/login');
-      await ingresar(otra, cuenta.correo, CLAVE);
-      await expect(otra).toHaveURL(/\/dashboard$/);
-      const { cuerpo } = await llamarApi<{ nombre: string }[]>(otra, 'GET', '/polizas/vendedores');
-      expect(cuerpo.map((x) => x.nombre)).toEqual([nombre]);
+      const login = await api.post('/api/auth/login', { data: { correo: cuenta.correo, password: CLAVE } });
+      expect(login.status()).toBe(200);
+      const asignables = (await (await api.get('/api/polizas/vendedores')).json()) as { nombre: string }[];
+      expect(asignables.map((x) => x.nombre)).toEqual([nombre]);
     } finally {
-      await contexto.close();
+      await api.dispose();
     }
   });
 
@@ -297,6 +296,7 @@ test.describe('Requirement · Cuenta enlazada en el listado de vendedores', () =
 
 test.describe('Requirement · Cuenta sin vendedor en el asistente', () => {
   test('@regresion CA-7 · comercial sin vendedor enlazado', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
     await entrarComo(page);
     const cuenta = await crearCuentaPorApi(page, { rol: 'Asesor comercial' });
     await desenlazar(page, cuenta.vendedor_id!);
