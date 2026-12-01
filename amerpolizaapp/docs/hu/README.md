@@ -83,6 +83,16 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-037 — Liquidación de vendedores configurable](HU-037-liquidacion-vendedores-configurable.md) *(pendiente)*
 - [HU-039 — Importar la cartera por cobrar del sistema anterior](HU-039-importar-cartera.md)
 
+### E11 — Ajustes pedidos por AMER (30-nov)
+- [HU-041 — La cuenta del comercial queda enlazada a un vendedor](HU-041-comercial-vendedor.md)
+- [HU-042 — Exportar por rango de fechas con primas sin IVA y ramo principal](HU-042-exportar-por-fechas.md)
+- [HU-043 — Representante legal de la empresa](HU-043-representante-legal.md)
+- [HU-044 — Emisión: contrato, número único, cliente nuevo y observaciones](HU-044-emision-mejoras.md)
+- [HU-045 — Cancelar y reactivar una póliza](HU-045-cancelar-poliza.md)
+- HU-046 — Estabilidad del backend *(rama `fix/HU-046-estabilidad-backend`, en revisión)*
+- [HU-047 — Filtros múltiples iguales en toda la aplicación](HU-047-filtros-multiples.md)
+- [HU-048 — Validación de campos y límites de entrada](HU-048-validacion-campos.md)
+
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y
 > nombres de personas naturales son ficticios. Ver `docs/DATOS.md`.

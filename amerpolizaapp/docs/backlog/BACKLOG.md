@@ -38,7 +38,7 @@ Una épica se da por cerrada sólo cuando:
 | E8 | Operación masiva y comunicaciones | HU-024, HU-025, HU-026 | Selección múltiple con exportación a Excel y aviso automático de vencimiento | E4, E3 | M |
 | E9 | Expediente de la póliza y del cliente | HU-027 … HU-032 | Pestañas de anexos, archivos, bitácora de cobro, siniestros e historial con datos reales, y archivos del cliente en su ficha | E5, E3 | L |
 | E10 | Cobros | HU-033 … HU-037, HU-039 | Cuotas por póliza, pagos con quién los recibió, listado Por cobrar; luego recibos y caja, por pagar a aseguradoras, comisiones por cobrar y liquidación de vendedores por lo pagado | E9, E6 | XL |
-| E11 | Ajustes pedidos por AMER (30-nov) | HU-041 … HU-045 | Comercial enlazado a vendedor, exportación por fechas con prima sin IVA y ramo principal, representante legal, póliza con contrato, número único, cliente nuevo y observaciones, y cancelación con motivo | E2, E3, E5, E8 | L |
+| E11 | Ajustes pedidos por AMER (30-nov) | HU-041 … HU-048 | Comercial enlazado a vendedor, exportación por fechas con prima sin IVA y ramo principal, representante legal, póliza con contrato, número único, cliente nuevo y observaciones, y cancelación con motivo | E2, E3, E5, E8 | L |
 
 ## Orden de ejecución propuesto
 
@@ -120,15 +120,23 @@ con comprobante y anulación, sólo para el Administrador.
 
 ### E11 — Ajustes pedidos por AMER (30-nov) · *Must* (documento «Comentarios de app AMER» y audio)
 **Por qué:** AMER empezó a usar la app con sus cuentas y encontró bloqueos y faltantes del día a día.
-**HU-041 (Must, bloqueante):** una cuenta de Asesor comercial sin vendedor enlazado no puede emitir
+**HU-041 (Must, bloqueante, implementada):** una cuenta de Asesor comercial sin vendedor enlazado no puede emitir
 pólizas (el asistente exige vendedor y sólo ofrece el de su cuenta). Enlazar o crear el vendedor
 desde la cuenta del usuario y avisar con claridad en el asistente.
-**HU-042 (Must):** exportar pólizas por rango de fechas (desde/hasta) con prima neta antes de IVA,
+**HU-042 (Must, implementada):** exportar pólizas por rango de fechas (desde/hasta) con prima neta antes de IVA,
 IVA, prima con IVA y ramo principal.
-**HU-043 (Should):** representante legal de la empresa: nombre, cédula y fecha de nacimiento.
-**HU-044 (Must):** emisión de póliza: documento «Contrato», número de póliza único con enlace a la
+**HU-043 (Should, implementada):** representante legal de la empresa: nombre, cédula y fecha de nacimiento.
+**HU-044 (Must, implementada):** emisión de póliza: documento «Contrato», número de póliza único con enlace a la
 existente para subir allí los anexos, crear el cliente sin salir del asistente y observaciones.
-**HU-045 (Must):** cancelar una póliza vigente con motivo del catálogo y observación.
+**HU-045 (Must, implementada):** cancelar una póliza vigente con motivo del catálogo y observación,
+devolución de prima a prorrata y reactivación.
+
+**HU-046 (Must, en revisión del desarrollador, rama aparte sin fusionar):** estabilidad del
+backend: tiempos límite de BD, S3 y correo, correo fuera de la petición, chequeo de salud.
+**HU-047 (Must, implementada):** filtros de selección múltiple con búsqueda y exclusión, iguales
+en toda la aplicación (también en el tablero y en la exportación).
+**HU-048 (Must, implementada):** validación de campos y límites de entrada (422 en vez de 500,
+importaciones que no se caen por una fila, límites en los formularios).
 
 ## Qué queda fuera de este backlog (por ahora)
 
