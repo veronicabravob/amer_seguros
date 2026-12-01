@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
   filtrarOpciones,
   normalizarSeleccion,
@@ -8,6 +8,7 @@ import {
   type Seleccion,
   type Textos,
 } from './seleccion';
+import { MOVIL, ubicarPanel } from './ubicarPanel';
 
 /**
  * HU-047 — El único filtro de selección múltiple de la aplicación.
@@ -61,6 +62,7 @@ export default function FiltroMultiple<T extends string | number>({
   const panel = useRef<HTMLDivElement>(null);
   const buscador = useRef<HTMLInputElement>(null);
   const lista = useRef<HTMLDivElement>(null);
+  const [posicion, setPosicion] = useState<CSSProperties | undefined>(undefined);
 
   const visibles = useMemo(() => filtrarOpciones(opciones, buscado), [opciones, buscado]);
   const textos = { todos: textoTodos, plural };
@@ -86,6 +88,32 @@ export default function FiltroMultiple<T extends string | number>({
     }
     if (enfocar) boton.current?.focus();
   }
+
+  // Ubica el panel al abrir y lo sigue al hacer scroll o cambiar el tamaño de la ventana.
+  useLayoutEffect(() => {
+    if (!abierto) return;
+    function ubicar() {
+      if (boton.current === null || panel.current === null) return;
+      if (window.matchMedia?.(MOVIL).matches) {
+        setPosicion(undefined);
+        return;
+      }
+      const r = boton.current.getBoundingClientRect();
+      const p = ubicarPanel(
+        r,
+        { ancho: panel.current.offsetWidth, alto: panel.current.scrollHeight },
+        { ancho: window.innerWidth, alto: window.innerHeight },
+      );
+      setPosicion({ position: 'fixed', right: 'auto', left: p.left, top: p.top, maxHeight: p.maxHeight });
+    }
+    ubicar();
+    window.addEventListener('resize', ubicar);
+    window.addEventListener('scroll', ubicar, true);
+    return () => {
+      window.removeEventListener('resize', ubicar);
+      window.removeEventListener('scroll', ubicar, true);
+    };
+  }, [abierto]);
 
   // Foco en la búsqueda al abrir.
   useEffect(() => {
@@ -202,6 +230,7 @@ export default function FiltroMultiple<T extends string | number>({
           <div
             ref={panel}
             className="fm-panel"
+            style={posicion}
             role="dialog"
             aria-modal="true"
             aria-label={`Filtrar por ${etiqueta.toLowerCase()}`}
