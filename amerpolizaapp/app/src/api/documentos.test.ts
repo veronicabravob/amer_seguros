@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   alternarDocumento,
   campoDocumento,
+  DOCUMENTOS_EXIGIBLES,
+  documentosAdicionales,
   documentosFaltantes,
   documentosRequeridos,
   etiquetaDocumento,
@@ -36,6 +38,13 @@ describe('api/documentos', () => {
     expect(alternarDocumento([], 'cedula')).toEqual(['cedula']);
     expect(alternarDocumento(['cedula'], 'poliza')).toEqual(['poliza', 'cedula']);
     expect(alternarDocumento(['poliza', 'cedula'], 'poliza')).toEqual(['cedula']);
+  });
+
+  it('HU-044 · el contrato es adicional salvo que la línea lo exija', () => {
+    expect(documentosAdicionales(REQUERIDOS)).toEqual([{ tipo: 'contrato', etiqueta: 'Contrato', origen: 'cargar' }]);
+    expect(documentosAdicionales([{ tipo: 'contrato', etiqueta: 'Contrato', origen: 'cargar' }])).toEqual([]);
+    expect(DOCUMENTOS_EXIGIBLES.map((d) => d.valor)).toEqual(['poliza', 'tarjeta_propiedad', 'cedula', 'contrato']);
+    expect(alternarDocumento(['contrato'], 'poliza')).toEqual(['poliza', 'contrato']);
   });
 
   it('etiquetas y campos del multipart', () => {

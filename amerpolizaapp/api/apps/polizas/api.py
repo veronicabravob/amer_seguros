@@ -29,6 +29,7 @@ from .schemas import (
     LiquidacionCalculadaOut,
     LiquidarIn,
     NumeroDisponibleOut,
+    ObservacionesIn,
     PolizaDetalleOut,
     PolizaIn,
     PolizaPaginaOut,
@@ -105,16 +106,22 @@ def _datos_del_formulario(datos: str | None) -> dict:
         ) from error
 
 
-def _documentos(poliza, tarjeta, cedula) -> dict:
+def _documentos(poliza, tarjeta, cedula, contrato=None) -> dict:
     tipos = documentos.TIPOS
-    return {tipos.POLIZA: poliza, tipos.TARJETA_PROPIEDAD: tarjeta, tipos.CEDULA: cedula}
+    return {
+        tipos.POLIZA: poliza,
+        tipos.TARJETA_PROPIEDAD: tarjeta,
+        tipos.CEDULA: cedula,
+        tipos.CONTRATO: contrato,
+    }
 
 
 DESCRIPCION_MULTIPART = (
     "`multipart/form-data`: `datos` lleva el mismo JSON de la emisión; `documento_poliza`, "
-    "`documento_tarjeta_propiedad` y `documento_cedula`, los archivos (PDF, JPG o PNG de hasta "
-    "10 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
-    "`documento_<tipo>`. Atómico: si falla, no quedan ni la póliza ni archivos."
+    "`documento_tarjeta_propiedad`, `documento_cedula` y `documento_contrato` (HU-044: opcional si "
+    "la línea no lo exige), los archivos (PDF, JPG o PNG de hasta 10 MB). Falta un documento "
+    "obligatorio de la línea o no es válido → 422 en `documento_<tipo>`. Atómico: si falla, no "
+    "quedan ni la póliza ni archivos."
 )
 
 
@@ -131,12 +138,15 @@ def crear_con_documentos(
     documento_poliza: UploadedFile | None = File(None),
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
+    documento_contrato: UploadedFile | None = File(None),
 ):
     poliza = emision.crear_poliza(
         request.auth,
         _datos_del_formulario(datos),
         request,
-        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+        documentos=_documentos(
+            documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
+        ),
     )
     return Status(201, services.detalle(request.auth, poliza.pk))
 
@@ -163,17 +173,18 @@ def documentos_requeridos(request, filtros: Query[DocumentosRequeridosIn]):
 
 class ValidarNumeroIn(Schema):
     num: str = ""
-    aseguradora: int | None = None
+    aseguradora: int | None = Field(None, description="Ya no cuenta (HU-044): se ignora")
 
 
 @router.get(
     "/validar-numero",
     response={200: NumeroDisponibleOut, **ERRORES_LECTURA},
-    summary="¿Está libre el número en la aseguradora?",
+    summary="¿Está libre el número de póliza? (en toda la agencia)",
 )
 @requiere_permiso("polizas.crear")
 def validar_numero(request, filtros: Query[ValidarNumeroIn]):
-    return emision.validar_numero(filtros.num, filtros.aseguradora)
+    """HU-044 D2: el número es único sin importar la aseguradora; si ya existe, trae la póliza."""
+    return emision.validar_numero(filtros.num)
 
 
 @router.get(
@@ -261,6 +272,18 @@ def detalle(request, poliza_id: int):
     return services.detalle(request.auth, poliza_id)
 
 
+@router.patch(
+    "/{poliza_id}/observaciones",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Editar las observaciones de la póliza (HU-044)",
+)
+@requiere_permiso("polizas.editar")
+def editar_observaciones(request, poliza_id: int, data: ObservacionesIn):
+    """Quien puede editar la póliza (el Asesor, sólo las suyas → 403). Queda en el historial."""
+    services.editar_observaciones(request.auth, poliza_id, data.observaciones, request)
+    return services.detalle(request.auth, poliza_id)
+
+
 @router.get(
     "/{poliza_id}/actividad",
     response={200: list[EventoOut], **ERRORES_LECTURA},
@@ -323,12 +346,15 @@ def renovar_con_documentos(
     documento_poliza: UploadedFile | None = File(None),
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
+    documento_contrato: UploadedFile | None = File(None),
 ):
     nueva = renovacion.renovar(
         request.auth,
         poliza_id,
         _datos_del_formulario(datos),
         request,
-        documentos=_documentos(documento_poliza, documento_tarjeta_propiedad, documento_cedula),
+        documentos=_documentos(
+            documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
+        ),
     )
     return Status(201, services.detalle(request.auth, nueva.pk))

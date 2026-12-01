@@ -4,6 +4,7 @@ import { listarAseguradoras } from '../../api/aseguradoras';
 import { ApiError } from '../../api/client';
 import { listarClientes, obtenerCliente } from '../../api/clientes';
 import {
+  documentosAdicionales,
   documentosFaltantes,
   documentosRequeridos,
   type DocumentoExigible,
@@ -20,6 +21,7 @@ import {
   guardarBorrador,
   hoyIso,
   listarVendedoresAsignables,
+  MAX_OBSERVACIONES,
   obtenerBorrador,
   obtenerRenovacion,
   porcentajeDe,
@@ -31,6 +33,7 @@ import {
   type Borrador,
   type Errores,
   type FormularioPoliza,
+  type PolizaExistente,
   type TipoPoliza,
 } from '../../api/emision';
 import { PERIODICIDADES, validarArchivo, type Periodicidad } from '../../api/expediente';
@@ -40,6 +43,7 @@ import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
 import Switch from '../../components/ui/Switch';
 import { pesos } from '../../data/helpers';
+import ClienteRapidoDialogo from './ClienteRapidoDialogo';
 import DocumentosObligatorios, { type ErroresDocumentos } from './DocumentosObligatorios';
 
 type Campo = keyof FormularioPoliza;
@@ -55,6 +59,8 @@ const STEP_DEFS = [
 const RETARDO_LIQUIDAR_MS = 300;
 /** D5: retardo del autoguardado del borrador. */
 const RETARDO_BORRADOR_MS = 1000;
+/** HU-044 D2: retardo antes de consultar si el número de póliza ya existe. */
+const RETARDO_NUMERO_MS = 400;
 
 /** "1234567" → "1.234.567" para mostrar en el campo. */
 const miles = (digitos: string) => (digitos === '' ? '' : new Intl.NumberFormat('es-CO').format(Number(digitos)));
@@ -86,6 +92,9 @@ export default function PolizaCreatePage() {
   const renovando = renovarDe !== null;
   const puede = usePuede();
   const veComisiones = puede('comisiones.ver');
+  // HU-044 D3: alta rápida del tomador sólo para quien puede crear clientes.
+  const creaClientes = puede('clientes.crear');
+  const [creandoCliente, setCreandoCliente] = useState(false);
 
   const [form, setForm] = useState<FormularioPoliza>(formularioVacio);
   const [step, setStep] = useState(1);
@@ -128,6 +137,8 @@ export default function PolizaCreatePage() {
     { activa: form.ramo_id !== null },
   );
   const requeridos = form.ramo_id !== null ? (docs.datos ?? []) : [];
+  // HU-044 D1: el contrato como documento adicional cuando la línea no lo exige.
+  const adicionales = form.ramo_id !== null && docs.datos !== null ? documentosAdicionales(requeridos) : [];
 
   const elegirDocumento = (tipo: DocumentoExigible, archivo: File | null) => {
     // La validación de la pantalla es una ayuda: la que cuenta es la del backend.
@@ -213,6 +224,30 @@ export default function PolizaCreatePage() {
       .catch(() => undefined);
     return () => control.abort();
   }, [clienteInicial]);
+
+  // --- número único en toda la agencia (HU-044 D2) --------------------------------------------
+  const [numeroExistente, setNumeroExistente] = useState<PolizaExistente | null>(null);
+  const [mensajeExistente, setMensajeExistente] = useState('');
+  useEffect(() => {
+    const numero = form.numero.trim();
+    setNumeroExistente(null);
+    if (numero === '') return;
+    const control = new AbortController();
+    const temporizador = window.setTimeout(() => {
+      validarNumero(numero, control.signal)
+        .then((r) => {
+          if (!r.disponible && r.poliza) {
+            setNumeroExistente(r.poliza);
+            setMensajeExistente(r.mensaje);
+          }
+        })
+        .catch(() => undefined); // Sin respuesta no se bloquea: el guardado vuelve a validar.
+    }, RETARDO_NUMERO_MS);
+    return () => {
+      window.clearTimeout(temporizador);
+      control.abort();
+    };
+  }, [form.numero]);
 
   // --- edición --------------------------------------------------------------------------------
   const cambiar = <C extends Campo>(campo: C, valor: FormularioPoliza[C]) => {
@@ -332,12 +367,18 @@ export default function PolizaCreatePage() {
       return;
     }
     if (step === 1) {
-      // CA-5: aviso temprano; el backend lo vuelve a exigir al emitir.
+      // CA-5 y HU-044 D2: aviso temprano; el backend lo vuelve a exigir al emitir.
+      if (numeroExistente !== null) return;
       setValidando(true);
       try {
-        const r = await validarNumero(form.numero.trim(), form.aseguradora_id!);
+        const r = await validarNumero(form.numero.trim());
         if (!r.disponible) {
-          setErrores((e) => ({ ...e, numero: r.mensaje }));
+          if (r.poliza) {
+            setNumeroExistente(r.poliza);
+            setMensajeExistente(r.mensaje);
+          } else {
+            setErrores((e) => ({ ...e, numero: r.mensaje }));
+          }
           return;
         }
       } catch {
@@ -379,9 +420,9 @@ export default function PolizaCreatePage() {
       setStep(4);
       return;
     }
-    // Sólo viajan los documentos que exige la línea.
+    // Sólo viajan los documentos que exige la línea y los adicionales elegidos (HU-044).
     const enviar: ArchivosDocumentos = Object.fromEntries(
-      requeridos.filter((d) => archivosDocs[d.tipo]).map((d) => [d.tipo, archivosDocs[d.tipo]]),
+      [...requeridos, ...adicionales].filter((d) => archivosDocs[d.tipo]).map((d) => [d.tipo, archivosDocs[d.tipo]]),
     );
     setEnviando(true);
     try {
@@ -547,15 +588,31 @@ export default function PolizaCreatePage() {
                     ))}
                   </div>
                   <div className="fgrid">
-                    <Campo id="numero" label="Número de póliza" requerido error={errores.numero}>
+                    <Campo
+                      id="numero"
+                      label="Número de póliza"
+                      requerido
+                      error={numeroExistente === null ? errores.numero : undefined}
+                    >
                       <input
                         id="numero"
-                        className={`inp${errores.numero ? ' err' : ''}`}
+                        className={`inp${errores.numero || numeroExistente !== null ? ' err' : ''}`}
                         placeholder="Ej. 994-0031-88"
                         value={form.numero}
                         onChange={(e) => cambiar('numero', e.target.value)}
+                        aria-invalid={numeroExistente !== null || undefined}
+                        aria-describedby={numeroExistente !== null ? 'numero-existente' : undefined}
                         data-testid="campo-numero"
                       />
+                      {/* HU-044 D2: el número ya existe (en cualquier aseguradora): ir a esa póliza. */}
+                      {numeroExistente !== null && (
+                        <span className="hint err" role="alert" id="numero-existente" data-testid="numero-existente">
+                          {mensajeExistente}.{' '}
+                          <Link to={`/polizas/${numeroExistente.id}?tab=archivos`} data-testid="link-poliza-existente">
+                            Ir a la póliza para subir los anexos
+                          </Link>
+                        </span>
+                      )}
                     </Campo>
                     <Campo id="cliente" label="Cliente" requerido error={errores.cliente_id} testError="cliente_id">
                       <BuscadorCliente
@@ -571,6 +628,20 @@ export default function PolizaCreatePage() {
                           setSucio(true);
                         }}
                       />
+                      {/* HU-044 D3: el tomador aún no está registrado: crearlo sin salir. */}
+                      {creaClientes && form.cliente_id === null && (
+                        <span className="hint">
+                          ¿No está registrado?{' '}
+                          <button
+                            className="btn btn-sm"
+                            type="button"
+                            onClick={() => setCreandoCliente(true)}
+                            data-testid="btn-crear-cliente-rapido"
+                          >
+                            Crear cliente
+                          </button>
+                        </span>
+                      )}
                     </Campo>
                     <Campo id="aseguradora" label="Aseguradora" requerido error={errores.aseguradora_id} testError="aseguradora_id">
                       <select
@@ -737,6 +808,23 @@ export default function PolizaCreatePage() {
                       />
                       {errores.riesgo && <span className="hint err" role="alert" data-testid="error-riesgo">{errores.riesgo}</span>}
                     </div>
+                    {/* HU-044 D4: notas libres de la póliza (opcional). */}
+                    <div className="field full">
+                      <label className="lbl" htmlFor="observaciones">Observaciones</label>
+                      <textarea
+                        id="observaciones"
+                        className="inp"
+                        rows={3}
+                        maxLength={MAX_OBSERVACIONES}
+                        placeholder="Notas internas sobre la póliza (opcional)"
+                        value={form.observaciones}
+                        onChange={(e) => cambiar('observaciones', e.target.value)}
+                        data-testid="campo-observaciones"
+                      />
+                      {errores.observaciones && (
+                        <span className="hint err" role="alert" data-testid="error-observaciones">{errores.observaciones}</span>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
@@ -875,6 +963,7 @@ export default function PolizaCreatePage() {
                     error={form.ramo_id !== null && docs.error !== null ? docs.error.message : null}
                     onElegir={elegirDocumento}
                     onReintentar={docs.recargar}
+                    adicionales={adicionales}
                   />
                   <div className="sum" data-testid="resumen">
                     <Fila etiqueta="Tipo de póliza" dato="tipo">{form.tipo}</Fila>
@@ -895,6 +984,7 @@ export default function PolizaCreatePage() {
                     )}
                     <Fila etiqueta="Total a pagar" dato="total">{pesos(liquidacion?.total_pagar)}</Fila>
                     <Fila etiqueta="Vendedor" dato="vendedor">{vendedorElegido?.nombre ?? ''}</Fila>
+                    <Fila etiqueta="Observaciones" dato="observaciones">{form.observaciones.trim() || '—'}</Fila>
                   </div>
                 </>
               )}
@@ -934,6 +1024,18 @@ export default function PolizaCreatePage() {
           </div>
         </div>
       </div>
+
+      {creandoCliente && (
+        <ClienteRapidoDialogo
+          texto={form.cliente_nombre}
+          onCerrar={() => setCreandoCliente(false)}
+          onElegir={(id, nombre) => {
+            cambiar('cliente_id', id);
+            setForm((f) => ({ ...f, cliente_nombre: nombre }));
+            setCreandoCliente(false);
+          }}
+        />
+      )}
     </>
   );
 }

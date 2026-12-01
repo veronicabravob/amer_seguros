@@ -21,6 +21,7 @@ vi.mock('../../api/polizas', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/polizas')>()),
   obtenerPoliza: vi.fn(),
   actividadDePoliza: vi.fn(),
+  editarObservaciones: vi.fn(),
 }));
 
 const parte = (extra: Partial<api.ParteApi> = {}): api.ParteApi => ({
@@ -58,6 +59,7 @@ function detalle(extra: Partial<api.PolizaDetalle> = {}): api.PolizaDetalle {
     asesor: 'Laura Gómez',
     documentos_pendientes: [],
     documentos: { exigidos: [], pendientes: [] },
+    observaciones: '',
     fecha_expedicion: '2026-11-09',
     renovable: true,
     forma_pago: 'Financiado',
@@ -478,5 +480,53 @@ describe('HU-032 · documentos pendientes en el detalle', () => {
     montar();
     await screen.findByTestId('poliza-numero');
     expect(screen.queryByTestId('poliza-documentos-pendientes')).toBeNull();
+  });
+});
+
+describe('HU-044 · observaciones de la póliza', () => {
+  it('se muestran y quien puede editar la póliza las cambia', async () => {
+    vi.mocked(api.obtenerPoliza)
+      .mockResolvedValueOnce(detalle({ observaciones: 'Factura a nombre de la empresa' }))
+      .mockResolvedValue(detalle({ observaciones: 'Renovar con el mismo valor' }));
+    vi.mocked(api.editarObservaciones).mockReset().mockResolvedValue(detalle());
+    const usuario = userEvent.setup();
+    montar();
+
+    expect(await screen.findByTestId('poliza-observaciones-texto')).toHaveTextContent(
+      'Factura a nombre de la empresa',
+    );
+    await usuario.click(screen.getByTestId('btn-editar-observaciones'));
+    const campo = screen.getByTestId('campo-observaciones-poliza');
+    expect(campo).toHaveValue('Factura a nombre de la empresa');
+    await usuario.clear(campo);
+    await usuario.type(campo, 'Renovar con el mismo valor');
+    await usuario.click(screen.getByTestId('btn-guardar-observaciones'));
+
+    expect(api.editarObservaciones).toHaveBeenCalledWith(7, 'Renovar con el mismo valor');
+    await waitFor(() =>
+      expect(screen.getByTestId('poliza-observaciones-texto')).toHaveTextContent('Renovar con el mismo valor'),
+    );
+  });
+
+  it('un error del API se muestra y el texto se conserva', async () => {
+    vi.mocked(api.editarObservaciones)
+      .mockReset()
+      .mockRejectedValue(new ApiError(403, { codigo: 'sin_permiso', mensaje: 'No tienes permiso' }));
+    const usuario = userEvent.setup();
+    montar();
+    await usuario.click(await screen.findByTestId('btn-editar-observaciones'));
+    await usuario.type(screen.getByTestId('campo-observaciones-poliza'), 'Nota');
+    await usuario.click(screen.getByTestId('btn-guardar-observaciones'));
+
+    expect(await screen.findByTestId('observaciones-error')).toHaveTextContent('No tienes permiso');
+    expect(screen.getByTestId('campo-observaciones-poliza')).toHaveValue('Nota');
+  });
+
+  it('sin observaciones lo dice, y quien no edita la póliza no ve Editar', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(detalle({ puede_editar: false }));
+    montar();
+
+    expect(await screen.findByTestId('poliza-observaciones-texto')).toHaveTextContent('Sin observaciones');
+    expect(screen.queryByTestId('btn-editar-observaciones')).toBeNull();
   });
 });

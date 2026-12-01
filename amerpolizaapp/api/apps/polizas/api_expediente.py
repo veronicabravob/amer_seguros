@@ -91,8 +91,8 @@ def cargar_archivo(
 ):
     """PDF, JPG o PNG de hasta 10 MB, validado por contenido → 201; si no, 422 en `archivo`.
 
-    `tipo_documento` (opcional, HU-032): `poliza`, `tarjeta_propiedad`, `cedula` u `otro`; otro
-    valor → 422 en `tipo_documento`.
+    `tipo_documento` (opcional, HU-032): `poliza`, `tarjeta_propiedad`, `cedula`, `contrato`
+    (HU-044) u `otro`; otro valor → 422 en `tipo_documento`.
     """
     registro = archivos.subir(request.auth, poliza_id, archivo, request, tipo_documento)
     return Status(201, registro)

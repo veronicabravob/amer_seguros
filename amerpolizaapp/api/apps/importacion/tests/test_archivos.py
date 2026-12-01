@@ -166,6 +166,9 @@ def test_comando_origen_inexistente(tmp_path, usuario_admin):
         ("Cédula tomador.pdf", "AUT-4451-08", "cedula"),
         ("caratula.pdf", "AUT-4451-08", "otro"),
         ("caratula.pdf", "", "otro"),
+        # HU-044 D1: el contrato.
+        ("Contrato de obra.pdf", "AUT-4451-08", "contrato"),
+        ("CONTRATO_ARRENDAMIENTO.PDF", "", "contrato"),
     ],
 )
 def test_hu032_tipo_documento_poliza_por_nombre(nombre, numero, tipo):

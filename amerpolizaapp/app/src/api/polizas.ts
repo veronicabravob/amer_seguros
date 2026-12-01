@@ -267,7 +267,17 @@ export type PolizaDetalle = PolizaFila & {
   renovaciones: { id: number; numero: string }[];
   /** HU-032 D6: los que exige su línea y los que le faltan. */
   documentos: { exigidos: DocumentoPoliza[]; pendientes: DocumentoPoliza[] };
+  /** HU-044 D4: notas libres de la póliza. */
+  observaciones: string;
 };
+
+/** HU-044 D4: `PATCH /api/polizas/{id}/observaciones` (quien puede editar la póliza). */
+export function editarObservaciones(id: number, observaciones: string): Promise<PolizaDetalle> {
+  return pedir<PolizaDetalle>(`/polizas/${id}/observaciones`, {
+    metodo: 'PATCH',
+    cuerpo: { observaciones },
+  });
+}
 
 export type EventoPoliza = {
   id: number;

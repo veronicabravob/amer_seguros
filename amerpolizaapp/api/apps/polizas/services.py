@@ -390,7 +390,35 @@ def detalle(usuario, poliza_id: int) -> dict:
             "exigidos": [documentos.como_dict(t) for t in documentos.exigidos(poliza.ramo)],
             "pendientes": base["documentos_pendientes"],
         },
+        "observaciones": poliza.observaciones,
     }
+
+
+# --- HU-044 D4: observaciones ---------------------------------------------------------------
+
+
+@transaction.atomic
+def editar_observaciones(usuario, poliza_id: int, observaciones: str, request=None) -> Poliza:
+    """Cambia las observaciones de la póliza (quien puede editarla) y deja la edición en la
+    bitácora con el texto anterior y el nuevo. Sin cambio real no escribe nada."""
+    poliza = obtener_poliza(usuario, poliza_id)
+    exigir_edicion(usuario, poliza, request)
+    antes = poliza.observaciones
+    poliza.observaciones = (observaciones or "").strip()
+    if poliza.observaciones == antes:
+        return poliza
+    # Sólo este campo: una póliza importada con datos que hoy no pasarían `full_clean` (p. ej.
+    # prima en cero) también admite notas. El largo lo limita el esquema de entrada.
+    poliza.actualizado_por = usuario
+    poliza.save(update_fields=["observaciones", "actualizado_por", "actualizado_en"])
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        poliza,
+        resumen="Editó las observaciones",
+        datos={"cambios": {"observaciones": {"antes": antes, "despues": poliza.observaciones}}},
+    )
+    return poliza
 
 
 def documentos_requeridos(

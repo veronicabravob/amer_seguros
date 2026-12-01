@@ -2,7 +2,7 @@
 
 import { pedir } from './client';
 
-export type TipoDocumentoPoliza = 'poliza' | 'tarjeta_propiedad' | 'cedula' | 'otro';
+export type TipoDocumentoPoliza = 'poliza' | 'tarjeta_propiedad' | 'cedula' | 'contrato' | 'otro';
 /** Los que un ramo principal puede exigir (design D1). */
 export type DocumentoExigible = Exclude<TipoDocumentoPoliza, 'otro'>;
 
@@ -11,6 +11,8 @@ export const TIPOS_DOCUMENTO_POLIZA: readonly { valor: TipoDocumentoPoliza; etiq
   { valor: 'poliza', etiqueta: 'Póliza' },
   { valor: 'tarjeta_propiedad', etiqueta: 'Tarjeta de propiedad' },
   { valor: 'cedula', etiqueta: 'Cédula' },
+  // HU-044 D1: exigible por la línea; si no lo exige, se adjunta como documento adicional.
+  { valor: 'contrato', etiqueta: 'Contrato' },
   { valor: 'otro', etiqueta: 'Otro' },
 ];
 
@@ -55,6 +57,20 @@ export function documentosFaltantes(
   archivos: Partial<Record<DocumentoExigible, File | null>>,
 ): DocumentoRequerido[] {
   return requeridos.filter((d) => d.origen === 'cargar' && !archivos[d.tipo]);
+}
+
+/**
+ * HU-044 D1: documentos que el paso 4 ofrece como adicionales (opcionales): hoy, el Contrato,
+ * salvo que la línea ya lo exija.
+ */
+export const DOCUMENTOS_ADICIONALES: readonly DocumentoExigible[] = ['contrato'];
+
+export function documentosAdicionales(requeridos: readonly DocumentoRequerido[]): DocumentoRequerido[] {
+  return DOCUMENTOS_ADICIONALES.filter((tipo) => !requeridos.some((d) => d.tipo === tipo)).map((tipo) => ({
+    tipo,
+    etiqueta: etiquetaDocumento(tipo),
+    origen: 'cargar' as const,
+  }));
 }
 
 /** Marca o desmarca un documento obligatorio, conservando el orden de la lista fija. */

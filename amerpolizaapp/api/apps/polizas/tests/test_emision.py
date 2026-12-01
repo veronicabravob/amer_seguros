@@ -245,15 +245,22 @@ def test_hu014_ca5_numero_repetido_en_la_misma_aseguradora(admin, datos):
     assert Poliza.objects.count() == 1
 
 
-def test_hu014_ca5_el_mismo_numero_en_otra_aseguradora_se_permite(
-    admin, datos, config, crear_aseguradora
+def test_hu044_el_mismo_numero_en_otra_aseguradora_se_rechaza(
+    admin, datos, config, crear_aseguradora, prospecto
 ):
-    ramo, _ = config
+    ramo, aseguradora = config
     otra = crear_aseguradora(nombre="Otra")
     ComisionRamo.objects.create(ramo=ramo, aseguradora=otra, pct=D("10"))
     emision.crear_poliza(admin, datos())
 
-    assert emision.crear_poliza(admin, datos(aseguradora_id=otra.pk)).pk
+    with pytest.raises(ReglaDeNegocio) as error:
+        emision.crear_poliza(admin, datos(aseguradora_id=otra.pk, numero=" aut-0001-26 "))
+
+    assert (error.value.codigo, error.value.campo) == ("numero_duplicado", "numero")
+    assert str(error.value.mensaje) == (
+        f"Ya existe la póliza Nº AUT-0001-26 ({aseguradora.nombre}, {prospecto.nombre})"
+    )
+    assert Poliza.objects.count() == 1
 
 
 def test_validar_numero(admin, datos, config):
@@ -261,15 +268,24 @@ def test_validar_numero(admin, datos, config):
     assert emision.validar_numero("AUT-0001-26", aseguradora.pk) == {
         "disponible": True,
         "mensaje": "",
+        "poliza": None,
     }
-    emision.crear_poliza(admin, datos())
+    poliza = emision.crear_poliza(admin, datos())
 
-    assert emision.validar_numero("aut-0001-26", aseguradora.pk)["disponible"] is False
-    assert emision.validar_numero("AUT-1", None)["disponible"] is False
+    resultado = emision.validar_numero("aut-0001-26")
+    assert resultado["disponible"] is False
+    assert resultado["poliza"]["id"] == poliza.pk
     assert emision.validar_numero(" ", aseguradora.pk) == {
         "disponible": False,
         "mensaje": emision.MENSAJE_OBLIGATORIO,
+        "poliza": None,
     }
+
+
+def test_hu044_observaciones_al_emitir(admin, datos):
+    poliza = emision.crear_poliza(admin, datos(observaciones="  Entregar original en sede  "))
+
+    assert poliza.observaciones == "Entregar original en sede"
 
 
 # --- RN-3: referencias ----------------------------------------------------------------------

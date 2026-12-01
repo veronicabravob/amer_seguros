@@ -61,6 +61,7 @@ PALABRAS_TIPO_POLIZA = [
     ("tarjeta", TIPOS_POLIZA.TARJETA_PROPIEDAD),
     ("propiedad", TIPOS_POLIZA.TARJETA_PROPIEDAD),
     ("cedula", TIPOS_POLIZA.CEDULA),
+    ("contrato", TIPOS_POLIZA.CONTRATO),  # HU-044 D1
 ]
 
 

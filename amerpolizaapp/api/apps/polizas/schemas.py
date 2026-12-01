@@ -187,6 +187,7 @@ class PolizaDetalleOut(PolizaFilaOut):
     poliza_origen: "PolizaRefOut | None" = None
     renovaciones: list["PolizaRefOut"] = []
     documentos: DocumentosPolizaOut = Field(..., description="HU-032 D6")
+    observaciones: str = Field("", description="HU-044: notas libres de la póliza")
 
 
 class RenovacionDisponibleOut(Schema):
@@ -236,11 +237,32 @@ class PolizaIn(Schema):
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",
     )
+    observaciones: str = Field(
+        "", max_length=2000, description="HU-044: notas libres de la póliza (opcional)"
+    )
+
+
+class PolizaExistenteOut(Schema):
+    """HU-044 D2: la póliza que ya tiene el número, para enlazar a ella."""
+
+    id: int
+    numero: str
+    aseguradora: str
+    cliente: str
 
 
 class NumeroDisponibleOut(Schema):
     disponible: bool
     mensaje: str
+    poliza: PolizaExistenteOut | None = Field(
+        None, description="HU-044: la póliza que ya usa el número (en cualquier aseguradora)"
+    )
+
+
+class ObservacionesIn(Schema):
+    """`PATCH /api/polizas/{id}/observaciones` (HU-044 D4)."""
+
+    observaciones: str = Field("", max_length=2000)
 
 
 class VendedorAsignableOut(Schema):

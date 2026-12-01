@@ -15,6 +15,7 @@ import {
 import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
 import ComisionVendedorCard from './ComisionVendedorCard';
+import ObservacionesPoliza from './ObservacionesPoliza';
 import { pesos } from '../../data/helpers';
 import Tabs, { type TabDef } from '../../components/ui/Tabs';
 import AnexosTab from './expediente/AnexosTab';
@@ -215,6 +216,7 @@ export default function PolizaDetailPage() {
 
       {tab === 'resumen' && (
         <div className="det-grid">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card">
             <div className="sc-hd">Detalles de la póliza</div>
             <div className="info-grid">
@@ -243,6 +245,15 @@ export default function PolizaDetailPage() {
                 <EnlacePoliza key={r.id} campo="renovada-por" label="Renovada por" poliza={r} />
               ))}
             </div>
+          </div>
+          {/* HU-044 D4: notas libres, editables por quien puede editar la póliza. */}
+          <ObservacionesPoliza
+            key={d.observaciones}
+            polizaId={d.id}
+            observaciones={d.observaciones ?? ''}
+            puedeEditar={d.puede_editar}
+            alCambiar={recargar}
+          />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div className="card side-card" data-testid="poliza-valores">

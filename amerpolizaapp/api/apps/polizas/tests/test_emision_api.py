@@ -7,6 +7,7 @@ import pytest
 
 from apps.catalogos.models import ComisionRamo
 from apps.clientes.models import Cliente
+from apps.core.models import Bitacora
 from apps.polizas.models import BorradorPoliza, Poliza
 from apps.usuarios.models import Usuario
 
@@ -78,15 +79,17 @@ def test_hu014_el_asesor_emite_sin_ver_la_comision(cliente_asesor, cuerpo):
     assert r.json()["puede_editar"] is True
 
 
-def test_hu014_ca5_duplicado_409(cliente_admin, cuerpo):
+def test_hu014_ca5_duplicado_409(cliente_admin, cuerpo, config):
     assert cliente_admin.post(URL, cuerpo()).status_code == 201
+    _, aseguradora = config
+    cliente = Poliza.objects.get().cliente
 
     r = cliente_admin.post(URL, cuerpo(numero="aut-0002-26"))
 
     assert r.status_code == 409
     assert r.json() == {
         "codigo": "numero_duplicado",
-        "mensaje": "Ya existe una póliza con este número en la aseguradora",
+        "mensaje": f"Ya existe la póliza Nº AUT-0002-26 ({aseguradora.nombre}, {cliente.nombre})",
         "campo": "numero",
     }
 
@@ -133,10 +136,104 @@ def test_hu017_el_detalle_trae_el_vendedor(cliente_admin, usuario_asesor, cuerpo
 def test_validar_numero_endpoint(cliente_admin, cuerpo, config):
     _, aseguradora = config
     url = f"{URL}/validar-numero?num=AUT-0002-26&aseguradora={aseguradora.pk}"
-    assert cliente_admin.get(url).json() == {"disponible": True, "mensaje": ""}
+    assert cliente_admin.get(url).json() == {"disponible": True, "mensaje": "", "poliza": None}
     cliente_admin.post(URL, cuerpo())
 
     assert cliente_admin.get(url).json()["disponible"] is False
+
+
+# --- HU-044 ---------------------------------------------------------------------------------
+
+
+def test_hu044_validar_numero_sin_aseguradora_trae_la_poliza_existente(cliente_admin, cuerpo):
+    poliza_id = cliente_admin.post(URL, cuerpo()).json()["id"]
+    poliza = Poliza.objects.select_related("aseguradora", "cliente").get(pk=poliza_id)
+
+    r = cliente_admin.get(f"{URL}/validar-numero?num=aut-0002-26")
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "disponible": False,
+        "mensaje": (
+            f"Ya existe la póliza Nº AUT-0002-26 ({poliza.aseguradora.nombre}, "
+            f"{poliza.cliente.nombre})"
+        ),
+        "poliza": {
+            "id": poliza_id,
+            "numero": "AUT-0002-26",
+            "aseguradora": poliza.aseguradora.nombre,
+            "cliente": poliza.cliente.nombre,
+        },
+    }
+
+
+def test_hu044_numero_de_otra_aseguradora_409(cliente_admin, cuerpo, config, crear_aseguradora):
+    ramo, _ = config
+    otra = crear_aseguradora(nombre="Otra Aseguradora")
+    ComisionRamo.objects.create(ramo=ramo, aseguradora=otra, pct=D("10"))
+    assert cliente_admin.post(URL, cuerpo()).status_code == 201
+
+    r = cliente_admin.post(URL, cuerpo(aseguradora_id=otra.pk))
+
+    assert r.status_code == 409
+    assert r.json()["codigo"] == "numero_duplicado"
+    assert Poliza.objects.count() == 1
+
+
+def test_hu044_observaciones_al_emitir_y_editarlas(cliente_admin, cuerpo):
+    r = cliente_admin.post(URL, cuerpo(observaciones="  Factura a nombre de la empresa "))
+    assert r.status_code == 201, r.content
+    poliza_id = r.json()["id"]
+    assert r.json()["observaciones"] == "Factura a nombre de la empresa"
+
+    r = cliente_admin.patch(
+        f"{URL}/{poliza_id}/observaciones", {"observaciones": "Renovar con el mismo valor"}
+    )
+
+    assert r.status_code == 200, r.content
+    assert r.json()["observaciones"] == "Renovar con el mismo valor"
+    edicion = cliente_admin.get(f"{URL}/{poliza_id}/historial").json()[0]
+    assert edicion["tipo"] == "edicion"
+    assert edicion["resumen"] == "Editó las observaciones"
+    assert edicion["cambios"] == [
+        {
+            "campo": "observaciones",
+            "antes": "Factura a nombre de la empresa",
+            "despues": "Renovar con el mismo valor",
+        }
+    ]
+
+
+def test_hu044_observaciones_sin_cambio_no_escriben(cliente_admin, cuerpo):
+    poliza_id = cliente_admin.post(URL, cuerpo(observaciones="Nota")).json()["id"]
+    eventos = Bitacora.objects.count()
+
+    r = cliente_admin.patch(f"{URL}/{poliza_id}/observaciones", {"observaciones": " Nota "})
+
+    assert r.status_code == 200
+    assert Bitacora.objects.count() == eventos
+
+
+def test_hu044_observaciones_largas_422(cliente_admin, cuerpo):
+    assert cliente_admin.post(URL, cuerpo(observaciones="x" * 2001)).status_code == 422
+    poliza_id = cliente_admin.post(URL, cuerpo()).json()["id"]
+
+    r = cliente_admin.patch(f"{URL}/{poliza_id}/observaciones", {"observaciones": "x" * 2001})
+
+    assert r.status_code == 422
+
+
+def test_hu044_observaciones_sin_permiso_403(
+    cliente_admin, cliente_asesor, cliente_de, crear_usuario, cuerpo
+):
+    poliza_id = cliente_admin.post(URL, cuerpo()).json()["id"]
+    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
+    nota = {"observaciones": "Ajena"}
+
+    # La póliza es de la administradora: el Asesor no la edita y Cobros no edita pólizas.
+    assert cliente_asesor.patch(f"{URL}/{poliza_id}/observaciones", nota).status_code == 403
+    assert cliente_de(cobros).patch(f"{URL}/{poliza_id}/observaciones", nota).status_code == 403
+    assert Poliza.objects.get(pk=poliza_id).observaciones == ""
 
 
 def test_hu017_vendedores_endpoint(cliente_admin, cliente_asesor, usuario_asesor):
