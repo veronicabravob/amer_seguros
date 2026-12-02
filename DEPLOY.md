@@ -7,33 +7,29 @@ adjuntos del expediente a un bucket de Amazon S3.
 
 - Docker y Docker Compose.
 - Un bucket S3 privado y un usuario IAM (sección 4).
-- PostgreSQL: se levanta en un contenedor con `docker-compose.db.yml` (incluye respaldos
-  diarios). Sin ese archivo, la API intenta conectarse a un PostgreSQL instalado en el host
-  (`host.docker.internal`) y falla con `Connection refused` si no existe.
+- PostgreSQL: se levanta en un contenedor (`db`) definido en `docker-compose.yml`, junto con
+  los respaldos diarios (`backup`). La API se conecta a él por el nombre `db`.
 
 ## 2. Recrear el proyecto completo
 
 Desde la raíz del repositorio (API + SPA + PostgreSQL en contenedor):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.db.yml down
-docker compose -f docker-compose.yml -f docker-compose.db.yml up -d --build --force-recreate
+docker compose down
+docker compose up -d --build --force-recreate
 ```
 
 Verificar (`db` debe estar `healthy` y `api` en `Up`):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.db.yml ps
-docker compose -f docker-compose.yml -f docker-compose.db.yml logs -f api
+docker compose ps
+docker compose logs -f api
 ```
 
 La aplicación queda en `http://localhost:8080` (puerto configurable con `WEB_PORT`).
 
 > **Advertencia:** no agregar `-v` a `down`. Eso elimina los volúmenes `pgdata` (base de datos),
 > `backups` y `media`. Los datos de la base y los respaldos se perderían.
-
-Siempre se deben pasar **ambos** archivos `-f`. Si se omite `docker-compose.db.yml`, la API deja
-de apuntar al contenedor `db`.
 
 ## 3. Variables de entorno (`.env`)
 
