@@ -49,13 +49,27 @@ export type ValoresAnexo = {
   valor_asegurado: string;
 };
 
+/** HU-054: cobro adicional o devolución (exclusión o retiro). */
+export type TipoMovimiento = 'cobro' | 'devolucion';
+
 export type Anexo = {
   id: number;
   numero: number;
   motivo_id: number;
   motivo: string;
+  /** La fecha de inicio (nombre anterior a HU-054). */
   fecha: string;
+  fecha_inicio: string;
+  fecha_expedicion: string | null;
   descripcion: string;
+  /** `null` si el anexo no mueve la prima. */
+  tipo_movimiento: TipoMovimiento | null;
+  /** Prima neta del anexo, con signo (`null` sin prima). */
+  prima_neta: string | null;
+  valor_iva: string;
+  prima_total: string;
+  total_pagar: string;
+  valor_asegurado: string | null;
   cambia_valores: boolean;
   anterior: ValoresAnexo | null;
   nueva: ValoresAnexo | null;
@@ -65,12 +79,32 @@ export type Anexo = {
 
 export type EntradaAnexo = {
   motivo_id: number | null;
-  fecha: string;
+  fecha_expedicion: string;
+  fecha_inicio: string;
   descripcion: string;
-  /** `null` = sin cambio. */
+  tipo_movimiento: TipoMovimiento;
+  /** Prima neta del anexo, sin signo; `null` = sin movimiento de prima. */
   prima_neta: string | null;
+  /** `null` = sin cambio. */
   valor_asegurado: string | null;
 };
+
+/** HU-054: «+$ 380.000» o «−$ 100.000». */
+export function pesosConSigno(valor: string | number): string {
+  const n = Number(valor);
+  return `${n < 0 ? '−' : '+'}${pesos(Math.abs(n))}`;
+}
+
+/**
+ * HU-054: vista previa del IVA y el total de la prima del anexo con el % de la póliza (el backend
+ * liquida; aquí sólo se muestra). Redondeo al peso, 0,5 hacia arriba, como `al_peso`.
+ */
+export function previsualizarAnexo(prima: string | null, pctIva: string | number): { iva: number; total: number } | null {
+  const neta = Number(prima);
+  if (prima === null || !Number.isFinite(neta) || neta <= 0) return null;
+  const iva = Math.round((neta * Number(pctIva)) / 100);
+  return { iva, total: neta + iva };
+}
 
 export function listarAnexos(polizaId: number, signal?: AbortSignal): Promise<Anexo[]> {
   return pedir<Anexo[]>(`/polizas/${polizaId}/anexos`, { signal });

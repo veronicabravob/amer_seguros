@@ -254,6 +254,15 @@ export type ParteApi = {
   tipo_persona: 'Natural' | 'Jurídica';
 };
 
+/** HU-054 CA-7: la póliza guarda el total; esto separa la emisión de los anexos (con signo). */
+export type AnexosValores = {
+  cantidad: number;
+  prima_neta_inicial: string;
+  prima_neta_anexos: string;
+  prima_total_inicial: string;
+  prima_total_anexos: string;
+};
+
 /** `GET /api/polizas/{id}`. Comisión en `null` para quien no tiene `comisiones.ver`. */
 export type PolizaDetalle = PolizaFila & {
   fecha_expedicion: string | null;
@@ -268,6 +277,8 @@ export type PolizaDetalle = PolizaFila & {
   relacion: string;
   beneficiario: { aplica: boolean; nombre: string; documento: string; en_remision: boolean };
   liquidacion: Liquidacion;
+  /** HU-054 CA-7: prima inicial y de los anexos; `null` sin anexos con prima. */
+  anexos_valores?: AnexosValores | null;
   /** HU-050: `riesgos` son los activos de la colectiva. */
   contadores: { anexos: number; archivos: number; siniestros: number; riesgos?: number };
   /** HU-020 CA-2: ¿puede este usuario editar esta póliza? */

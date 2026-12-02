@@ -1,4 +1,4 @@
-/** HU-027 — pestaña "Anexos" del detalle de la póliza. */
+/** HU-027 — pestaña "Anexos" del detalle de la póliza; HU-054 — prima adicional y fechas. */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -20,7 +20,15 @@ const anexo = (extra: Partial<api.Anexo> = {}): api.Anexo => ({
   motivo_id: 2,
   motivo: 'Cambio valor asegurado',
   fecha: '2026-06-15',
+  fecha_inicio: '2026-06-15',
+  fecha_expedicion: '2026-06-12',
   descripcion: 'Sube el valor',
+  tipo_movimiento: null,
+  prima_neta: null,
+  valor_iva: '0.00',
+  prima_total: '0.00',
+  total_pagar: '0.00',
+  valor_asegurado: null,
   cambia_valores: false,
   anterior: null,
   nueva: null,
@@ -74,18 +82,22 @@ describe('HU-027 · anexos', () => {
     await usuario.click(screen.getByTestId('btn-crear-anexo'));
     await screen.findByRole('option', { name: 'Prórroga' });
     await usuario.selectOptions(screen.getByTestId('anexo-motivo'), '2');
-    await usuario.clear(screen.getByTestId('anexo-fecha'));
-    await usuario.type(screen.getByTestId('anexo-fecha'), '2026-06-15');
+    await usuario.clear(screen.getByTestId('anexo-fecha-expedicion'));
+    await usuario.type(screen.getByTestId('anexo-fecha-expedicion'), '2026-06-12');
+    await usuario.clear(screen.getByTestId('anexo-fecha-inicio'));
+    await usuario.type(screen.getByTestId('anexo-fecha-inicio'), '2026-06-15');
     await usuario.type(screen.getByTestId('anexo-descripcion'), 'Sube el valor');
-    await usuario.type(screen.getByTestId('anexo-prima'), '1.200.000');
+    await usuario.type(screen.getByTestId('anexo-prima'), '200.000');
     await usuario.click(screen.getByTestId('btn-guardar-anexo'));
 
     await waitFor(() =>
       expect(api.registrarAnexo).toHaveBeenCalledWith(7, {
         motivo_id: 2,
-        fecha: '2026-06-15',
+        fecha_expedicion: '2026-06-12',
+        fecha_inicio: '2026-06-15',
         descripcion: 'Sube el valor',
-        prima_neta: '1200000',
+        tipo_movimiento: 'cobro',
+        prima_neta: '200000',
         valor_asegurado: null,
       }),
     );
@@ -129,13 +141,83 @@ describe('HU-027 · anexos', () => {
   it('CA-5 · el error del campo fecha se muestra junto al campo', async () => {
     const usuario = userEvent.setup();
     vi.mocked(api.registrarAnexo).mockRejectedValue(
-      new ApiError(422, { codigo: 'entrada_invalida', mensaje: 'La fecha del anexo debe estar dentro de la vigencia', campo: 'fecha' }),
+      new ApiError(422, {
+        codigo: 'entrada_invalida',
+        mensaje: 'La fecha de inicio del anexo debe estar dentro de la vigencia',
+        campo: 'fecha_inicio',
+      }),
     );
     montar();
     await usuario.click(await screen.findByTestId('btn-crear-anexo'));
     await usuario.click(screen.getByTestId('btn-guardar-anexo'));
-    expect(await screen.findByTestId('anexo-fecha-error')).toHaveTextContent('dentro de la vigencia');
-    expect(screen.getByTestId('anexo-fecha')).toHaveAttribute('aria-invalid', 'true');
+    expect(await screen.findByTestId('anexo-fecha-inicio-error')).toHaveTextContent('dentro de la vigencia');
+    expect(screen.getByTestId('anexo-fecha-inicio')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('anexo-fecha-expedicion')).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('HU-054 CA-3 · el error de la fecha de expedición va en su campo', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.registrarAnexo).mockRejectedValue(
+      new ApiError(422, {
+        codigo: 'entrada_invalida',
+        mensaje: 'La fecha de expedición no puede ser posterior a la de inicio',
+        campo: 'fecha_expedicion',
+      }),
+    );
+    montar();
+    await usuario.click(await screen.findByTestId('btn-crear-anexo'));
+    await usuario.click(screen.getByTestId('btn-guardar-anexo'));
+    expect(await screen.findByTestId('anexo-fecha-expedicion-error')).toHaveTextContent('posterior a la de inicio');
+  });
+
+  it('HU-054 CA-1 · la vista previa liquida el IVA con el % de la póliza', async () => {
+    const usuario = userEvent.setup();
+    montar({ pctIva: '19.00' });
+    await usuario.click(await screen.findByTestId('btn-crear-anexo'));
+    expect(screen.getByTestId('anexo-tipo')).toHaveValue('cobro');
+    expect(screen.queryByTestId('anexo-vista-previa')).not.toBeInTheDocument();
+    await usuario.type(screen.getByTestId('anexo-prima'), '380.000');
+    expect(screen.getByTestId('anexo-vista-previa')).toHaveTextContent('IVA +$ 72.200 · Total +$ 452.200');
+    expect(screen.getByText(/es un valor adicional a la póliza/)).toBeInTheDocument();
+  });
+
+  it('HU-054 CA-2 · devolución: envía el tipo y la vista previa resta', async () => {
+    const usuario = userEvent.setup();
+    montar({ pctIva: '19' });
+    await usuario.click(await screen.findByTestId('btn-crear-anexo'));
+    await screen.findByRole('option', { name: 'Prórroga' });
+    await usuario.selectOptions(screen.getByTestId('anexo-motivo'), '2');
+    await usuario.selectOptions(screen.getByTestId('anexo-tipo'), 'devolucion');
+    expect(screen.getByLabelText(/Prima neta que se devuelve/)).toBeInTheDocument();
+    await usuario.type(screen.getByTestId('anexo-descripcion'), 'Retiro de un riesgo');
+    await usuario.type(screen.getByTestId('anexo-prima'), '100.000');
+    expect(screen.getByTestId('anexo-vista-previa')).toHaveTextContent('IVA −$ 19.000 · Total −$ 119.000');
+    await usuario.click(screen.getByTestId('btn-guardar-anexo'));
+    await waitFor(() =>
+      expect(api.registrarAnexo).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ tipo_movimiento: 'devolucion', prima_neta: '100000' }),
+      ),
+    );
+  });
+
+  it('HU-054 CA-7 · la tabla muestra las fechas y la prima del anexo con signo', async () => {
+    vi.mocked(api.listarAnexos).mockResolvedValue([
+      anexo({ id: 2, numero: 2, tipo_movimiento: 'devolucion', prima_neta: '-100000.00', prima_total: '-119000.00' }),
+      anexo({ tipo_movimiento: 'cobro', prima_neta: '380000.00', prima_total: '452200.00' }),
+    ]);
+    montar();
+    const [devolucion, cobro] = await screen.findAllByTestId('anexo-fila');
+    expect(within(cobro).getByTestId('anexo-expedicion')).toHaveTextContent('12/06/2026');
+    expect(within(cobro).getByTestId('anexo-inicio')).toHaveTextContent('15/06/2026');
+    expect(within(cobro).getByTestId('anexo-prima-fila')).toHaveTextContent('Cobro adicional+$ 380.000Con IVA: +$ 452.200');
+    expect(within(devolucion).getByTestId('anexo-prima-fila')).toHaveTextContent('Devolución−$ 100.000Con IVA: −$ 119.000');
+  });
+
+  it('HU-054 · un anexo sin prima dice «Sin prima»', async () => {
+    vi.mocked(api.listarAnexos).mockResolvedValue([anexo()]);
+    montar();
+    expect(await screen.findByTestId('anexo-prima-fila')).toHaveTextContent('Sin prima');
   });
 
   it('un 409 sin campo se muestra arriba del formulario', async () => {
@@ -153,6 +235,21 @@ describe('HU-027 · anexos', () => {
     vi.mocked(api.listarAnexos).mockRejectedValue(new ApiError(500, { mensaje: 'Falló el servidor' }));
     montar();
     expect(await screen.findByText('Falló el servidor')).toBeInTheDocument();
+  });
+});
+
+describe('api.previsualizarAnexo y pesosConSigno', () => {
+  it('redondea el IVA al peso y no previsualiza sin prima', () => {
+    expect(api.previsualizarAnexo('380000', '19')).toEqual({ iva: 72200, total: 452200 });
+    expect(api.previsualizarAnexo('1000.50', '19')).toEqual({ iva: 190, total: 1190.5 });
+    expect(api.previsualizarAnexo(null, '19')).toBeNull();
+    expect(api.previsualizarAnexo('0', '19')).toBeNull();
+    expect(api.previsualizarAnexo('abc', '19')).toBeNull();
+  });
+
+  it('pone el signo', () => {
+    expect(api.pesosConSigno('380000')).toBe('+$ 380.000');
+    expect(api.pesosConSigno(-119000)).toBe('−$ 119.000');
   });
 });
 

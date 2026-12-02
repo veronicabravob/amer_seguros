@@ -141,6 +141,16 @@ class LiquidacionOut(Schema):
     comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
 
 
+class AnexosValoresOut(Schema):
+    """HU-054 CA-7: la prima de la emisión y el neto de los anexos (la póliza guarda el total)."""
+
+    cantidad: int = Field(..., description="Anexos con prima (cobro o devolución)")
+    prima_neta_inicial: Decimal
+    prima_neta_anexos: Decimal = Field(..., description="Con signo: las devoluciones restan")
+    prima_total_inicial: Decimal
+    prima_total_anexos: Decimal
+
+
 Dinero = limites.Dinero
 Porcentaje = limites.Porcentaje
 
@@ -186,6 +196,9 @@ class PolizaDetalleOut(PolizaFilaOut):
     relacion: str
     beneficiario: BeneficiarioOut
     liquidacion: LiquidacionOut
+    anexos_valores: AnexosValoresOut | None = Field(
+        None, description="HU-054: prima inicial y de los anexos (null sin anexos con prima)"
+    )
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
     renovar: "RenovacionDisponibleOut"

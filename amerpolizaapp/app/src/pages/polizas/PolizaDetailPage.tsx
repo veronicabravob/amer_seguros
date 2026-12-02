@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { haceCuanto } from '../../api/clientes';
 import { listaLegible } from '../../api/documentos';
+import { pesosConSigno } from '../../api/expediente';
 import {
   actividadDePoliza,
   claseDeVigencia,
@@ -332,9 +333,26 @@ export default function PolizaDetailPage() {
               <div className="prima-num money" data-testid="poliza-prima-anual">{dinero(liq.prima_total)}</div>
               <div className="prima-lbl">Prima anual · IVA incluido</div>
             </div>
-            <div className="kv" data-testid="poliza-prima-neta">
-              <span className="k">Prima neta</span><span className="v money">{dinero(liq.prima_neta)}</span>
-            </div>
+            {/* HU-054 CA-7: con anexos con prima, la prima neta se abre en inicial, anexos y total. */}
+            {d.anexos_valores ? (
+              <>
+                <div className="kv" data-testid="poliza-prima-inicial">
+                  <span className="k">Prima inicial</span>
+                  <span className="v money">{dinero(d.anexos_valores.prima_neta_inicial)}</span>
+                </div>
+                <div className="kv" data-testid="poliza-prima-anexos">
+                  <span className="k">Anexos (+/−)</span>
+                  <span className="v money">{pesosConSigno(d.anexos_valores.prima_neta_anexos)}</span>
+                </div>
+                <div className="kv" data-testid="poliza-prima-neta">
+                  <span className="k">Prima total</span><span className="v money">{dinero(liq.prima_neta)}</span>
+                </div>
+              </>
+            ) : (
+              <div className="kv" data-testid="poliza-prima-neta">
+                <span className="k">Prima neta</span><span className="v money">{dinero(liq.prima_neta)}</span>
+              </div>
+            )}
             <div className="kv" data-testid="poliza-gastos">
               <span className="k">Gastos</span><span className="v money">{dinero(liq.gastos_expedicion)}</span>
             </div>
@@ -458,6 +476,7 @@ export default function PolizaDetailPage() {
           polizaId={d.id}
           puedeEditar={d.puede_editar}
           disponibilidad={d.anexos}
+          pctIva={liq.pct_iva}
           alCambiar={recargar}
         />
       )}

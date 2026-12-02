@@ -1,4 +1,7 @@
-/** HU-027 — pestaña "Anexos" del detalle de la póliza. */
+/**
+ * HU-027 — pestaña "Anexos" del detalle de la póliza.
+ * HU-054 — la prima del anexo es adicional (o una devolución) y lleva fecha de expedición e inicio.
+ */
 
 import { useState } from 'react';
 import {
@@ -8,12 +11,15 @@ import {
   listarAnexos,
   montoDeEntrada,
   motivosDeAnexo,
+  pesosConSigno,
+  previsualizarAnexo,
   SIN_ERRORES,
   registrarAnexo,
   type Anexo,
   type Disponibilidad,
   type EntradaAnexo,
   type ErroresFormulario,
+  type TipoMovimiento,
   type ValoresAnexo,
 } from '../../../api/expediente';
 import { useConsulta } from '../../../api/useConsulta';
@@ -27,21 +33,30 @@ type Props = {
   puedeEditar: boolean;
   /** HU-027 CA-4: el backend dice si la póliza admite anexos y por qué no. */
   disponibilidad: Disponibilidad;
+  /** HU-054: % de IVA congelado en la póliza, para la vista previa del anexo. */
+  pctIva?: string;
   /** Tras registrar: recargar el detalle (contador y valores). */
   alCambiar: () => void;
   /** HU-050 CA-9: abrir el diálogo al entrar (desde «Registrar anexo» de la pestaña Riesgos). */
   abrirAlEntrar?: boolean;
 };
 
+const TIPOS: { valor: TipoMovimiento; texto: string }[] = [
+  { valor: 'cobro', texto: 'Cobro adicional' },
+  { valor: 'devolucion', texto: 'Devolución' },
+];
+
 const entradaVacia = (): EntradaAnexo => ({
   motivo_id: null,
-  fecha: hoyIso(),
+  fecha_expedicion: hoyIso(),
+  fecha_inicio: hoyIso(),
   descripcion: '',
+  tipo_movimiento: 'cobro',
   prima_neta: null,
   valor_asegurado: null,
 });
 
-export default function AnexosTab({ polizaId, puedeEditar, disponibilidad, alCambiar, abrirAlEntrar = false }: Props) {
+export default function AnexosTab({ polizaId, puedeEditar, disponibilidad, pctIva = '0', alCambiar, abrirAlEntrar = false }: Props) {
   const anexos = useConsulta((signal) => listarAnexos(polizaId, signal), [polizaId]);
   const [abierto, setAbierto] = useState(abrirAlEntrar && puedeEditar && disponibilidad.disponible);
 
@@ -79,6 +94,7 @@ export default function AnexosTab({ polizaId, puedeEditar, disponibilidad, alCam
       {abierto && (
         <ModalAnexo
           polizaId={polizaId}
+          pctIva={pctIva}
           onCerrar={() => setAbierto(false)}
           onRegistrado={() => {
             setAbierto(false);
@@ -98,10 +114,12 @@ function TablaAnexos({ anexos }: { anexos: Anexo[] }) {
         <thead>
           <tr>
             <th>N.º</th>
-            <th>Fecha</th>
+            <th>Expedición</th>
+            <th>Inicio</th>
             <th>Motivo</th>
             <th>Descripción</th>
-            <th>Valores</th>
+            <th>Prima del anexo</th>
+            <th>Valores de la póliza</th>
             <th>Registró</th>
           </tr>
         </thead>
@@ -109,9 +127,23 @@ function TablaAnexos({ anexos }: { anexos: Anexo[] }) {
           {anexos.map((a) => (
             <tr key={a.id} className="prow" data-testid="anexo-fila">
               <td className="mono" data-testid="anexo-numero">{a.numero}</td>
-              <td>{fechaIso(a.fecha)}</td>
+              <td data-testid="anexo-expedicion">{a.fecha_expedicion ? fechaIso(a.fecha_expedicion) : '—'}</td>
+              <td data-testid="anexo-inicio">{fechaIso(a.fecha_inicio)}</td>
               <td data-testid="anexo-motivo">{a.motivo}</td>
               <td>{a.descripcion}</td>
+              <td data-testid="anexo-prima-fila" style={{ whiteSpace: 'nowrap' }}>
+                {a.prima_neta !== null && a.tipo_movimiento !== null ? (
+                  <>
+                    <div className="hint">{a.tipo_movimiento === 'devolucion' ? 'Devolución' : 'Cobro adicional'}</div>
+                    <b className="money">{pesosConSigno(a.prima_neta)}</b>
+                    <div className="hint">
+                      Con IVA: <span className="money">{pesosConSigno(a.prima_total)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <span className="hint">Sin prima</span>
+                )}
+              </td>
               <td data-testid="anexo-valores">
                 {a.anterior !== null && a.nueva !== null ? (
                   <CambioDeValores anterior={a.anterior} nueva={a.nueva} />
@@ -147,12 +179,49 @@ function CambioDeValores({ anterior, nueva }: { anterior: ValoresAnexo; nueva: V
   );
 }
 
+function CampoFecha({
+  id,
+  etiqueta,
+  valor,
+  error,
+  onCambiar,
+}: {
+  id: string;
+  etiqueta: string;
+  valor: string;
+  error: string | undefined;
+  onCambiar: (valor: string) => void;
+}) {
+  return (
+    <div className="field">
+      <label className="lbl" htmlFor={id}>
+        {etiqueta} <span className="req">*</span>
+      </label>
+      <input
+        id={id}
+        className="inp"
+        type="date"
+        min="1900-01-01"
+        max="2100-12-31"
+        value={valor}
+        onChange={(ev) => onCambiar(ev.target.value)}
+        aria-invalid={error !== undefined}
+        aria-describedby={error !== undefined ? `${id}-error` : undefined}
+        data-testid={id}
+      />
+      <ErrorCampo id={id} mensaje={error} />
+    </div>
+  );
+}
+
 function ModalAnexo({
   polizaId,
+  pctIva,
   onCerrar,
   onRegistrado,
 }: {
   polizaId: number;
+  pctIva: string;
   onCerrar: () => void;
   onRegistrado: () => void;
 }) {
@@ -164,6 +233,9 @@ function ModalAnexo({
   const [guardando, setGuardando] = useState(false);
 
   const cambiar = (parcial: Partial<EntradaAnexo>) => setEntrada((e) => ({ ...e, ...parcial }));
+  const devolucion = entrada.tipo_movimiento === 'devolucion';
+  const vista = previsualizarAnexo(montoDeEntrada(prima), pctIva);
+  const signo = devolucion ? -1 : 1;
 
   async function guardar() {
     setGuardando(true);
@@ -208,21 +280,38 @@ function ModalAnexo({
           <ErrorCampo id="anexo-motivo" mensaje={e.motivo_id} />
         </div>
         <div className="field">
-          <label className="lbl" htmlFor="anexo-fecha">
-            Fecha del anexo <span className="req">*</span>
+          <label className="lbl" htmlFor="anexo-tipo">
+            Tipo de movimiento <span className="req">*</span>
           </label>
-          <input
-            id="anexo-fecha"
-            className="inp"
-            type="date"
-            value={entrada.fecha}
-            onChange={(ev) => cambiar({ fecha: ev.target.value })}
-            aria-invalid={e.fecha !== undefined}
-            aria-describedby={e.fecha !== undefined ? 'anexo-fecha-error' : undefined}
-            data-testid="anexo-fecha"
-          />
-          <ErrorCampo id="anexo-fecha" mensaje={e.fecha} />
+          <select
+            id="anexo-tipo"
+            className="sel"
+            value={entrada.tipo_movimiento}
+            onChange={(ev) => cambiar({ tipo_movimiento: ev.target.value as TipoMovimiento })}
+            aria-invalid={e.tipo_movimiento !== undefined}
+            aria-describedby={e.tipo_movimiento !== undefined ? 'anexo-tipo-error' : undefined}
+            data-testid="anexo-tipo"
+          >
+            {TIPOS.map((t) => (
+              <option key={t.valor} value={t.valor}>{t.texto}</option>
+            ))}
+          </select>
+          <ErrorCampo id="anexo-tipo" mensaje={e.tipo_movimiento} />
         </div>
+        <CampoFecha
+          id="anexo-fecha-expedicion"
+          etiqueta="Fecha de expedición"
+          valor={entrada.fecha_expedicion}
+          error={e.fecha_expedicion}
+          onCambiar={(v) => cambiar({ fecha_expedicion: v })}
+        />
+        <CampoFecha
+          id="anexo-fecha-inicio"
+          etiqueta="Fecha de inicio"
+          valor={entrada.fecha_inicio}
+          error={e.fecha_inicio}
+          onCambiar={(v) => cambiar({ fecha_inicio: v })}
+        />
         <div className="field full">
           <label className="lbl" htmlFor="anexo-descripcion">
             Descripción <span className="req">*</span>
@@ -241,12 +330,15 @@ function ModalAnexo({
           <ErrorCampo id="anexo-descripcion" mensaje={e.descripcion} />
         </div>
         <div className="field">
-          <label className="lbl" htmlFor="anexo-prima">Nueva prima neta</label>
+          <label className="lbl" htmlFor="anexo-prima">
+            {devolucion ? 'Prima neta que se devuelve' : 'Prima neta del anexo'}
+            {devolucion && <span className="req"> *</span>}
+          </label>
           <input
             id="anexo-prima"
             className="inp money"
             inputMode="decimal"
-            placeholder="Sin cambio"
+            placeholder={devolucion ? '' : 'Sin prima'}
             value={prima}
             onChange={(ev) => setPrima(ev.target.value)}
             aria-invalid={e.prima_neta !== undefined}
@@ -254,6 +346,11 @@ function ModalAnexo({
             data-testid="anexo-prima"
           />
           <ErrorCampo id="anexo-prima" mensaje={e.prima_neta} />
+          {vista !== null && (
+            <span className="hint" data-testid="anexo-vista-previa">
+              IVA {pesosConSigno(signo * vista.iva)} · Total {pesosConSigno(signo * vista.total)}
+            </span>
+          )}
         </div>
         <div className="field">
           <label className="lbl" htmlFor="anexo-valor-asegurado">Nuevo valor asegurado</label>
@@ -272,8 +369,10 @@ function ModalAnexo({
         </div>
       </div>
       <p className="hint" id="anexo-prima-ayuda" style={{ marginTop: 10 }}>
-        Si cambias la prima o el valor asegurado, la póliza se liquida de nuevo y los valores
-        anteriores quedan en el historial.
+        La prima neta del anexo es un valor adicional a la póliza: se liquida con su mismo IVA y
+        comisión (sin gastos de expedición), se suma a la prima de la póliza —o se resta, si es una
+        devolución— y cuenta en la producción del mes de su fecha de expedición. El nuevo valor
+        asegurado reemplaza al actual. Los valores anteriores quedan en el historial.
       </p>
       <PieModal
         onCancelar={onCerrar}
