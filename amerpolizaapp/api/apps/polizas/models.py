@@ -434,12 +434,16 @@ def ruta_archivo(instancia, nombre: str) -> str:
     return f"polizas/{instancia.poliza_id}/{nombre}"
 
 
+LARGO_DESCRIPCION_ARCHIVO = 120
+
+
 class ArchivoPoliza(ModeloAuditable):
     """Soporte del expediente de la póliza (HU-028, design D2).
 
     El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
     se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
-    `tipo_documento` (HU-032 D1) es opcional: vacío en los archivos anteriores.
+    `tipo_documento` (HU-032 D1) es opcional: vacío en los archivos anteriores. `descripcion`
+    (HU-052) dice qué es el documento y, si está, es lo que se muestra y nombra la descarga.
     """
 
     TipoDocumento = TipoDocumentoPoliza
@@ -456,6 +460,10 @@ class ArchivoPoliza(ModeloAuditable):
     )
     archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
     nombre = models.CharField("nombre original", max_length=255)
+    # HU-052: qué es el documento («Cámara de comercio», «Pagaré»…); obligatorio en tipo Otro.
+    descripcion = models.CharField(
+        "nombre del documento", max_length=LARGO_DESCRIPCION_ARCHIVO, blank=True, default=""
+    )
     tamano = models.PositiveIntegerField("tamaño en bytes")
     tipo_contenido = models.CharField("tipo de contenido", max_length=100)
     sha256 = models.CharField("huella SHA-256", max_length=64)

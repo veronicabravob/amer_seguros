@@ -118,6 +118,7 @@ def renovar(
     datos: dict,
     request=None,
     documentos: dict[str, UploadedFile | None] | None = None,
+    otros: list[tuple[UploadedFile | None, str | None]] | None = None,
 ) -> Poliza:
     """Emite la renovación enlazada y cierra la póliza de origen como Renovada.
 
@@ -128,7 +129,9 @@ def renovar(
     estado = disponibilidad(origen)
     if not estado.disponible:
         raise ReglaDeNegocio("no_renovable", estado.motivo)
-    nueva = emision.crear_poliza(usuario, datos, request, origen=origen, documentos=documentos)
+    nueva = emision.crear_poliza(
+        usuario, datos, request, origen=origen, documentos=documentos, otros=otros
+    )
     origen.estado = Poliza.Estado.RENOVADA
     origen.save(update_fields=["estado", "actualizado_en"])
     registrar_evento(

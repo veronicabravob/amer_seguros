@@ -230,6 +230,7 @@ def crear_poliza(
     request=None,
     origen: Poliza | None = None,
     documentos: dict[str, UploadedFile | None] | None = None,
+    otros: list[tuple[UploadedFile | None, str | None]] | None = None,
 ) -> Poliza:
     """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario.
 
@@ -238,6 +239,9 @@ def crear_poliza(
 
     HU-032: `documentos` (`{tipo: archivo}`) son los obligatorios de la línea; sin ellos → 422
     en `documento_<tipo>`. En una renovación cuentan la tarjeta y la cédula de `origen`.
+
+    HU-052: `otros` son documentos adicionales `[(archivo, nombre)]` (tipo «Otro»); cada uno
+    exige su nombre y un archivo válido (422 en `otro_documento_<i>`).
     """
     documentos = {tipo: archivo for tipo, archivo in (documentos or {}).items() if archivo}
     faltantes = campos_faltantes(datos)
@@ -310,8 +314,10 @@ def crear_poliza(
     services.exigir_edicion(usuario, poliza, request)
     # HU-032: los documentos se validan todos antes de escribir la póliza o un archivo.
     requisitos = docs.verificar(ramo, cliente, documentos, origen)
+    adicionales = docs.verificar_otros(otros or [])
     services.registrar_alta(usuario, poliza)
     docs.adjuntar(usuario, poliza, documentos, requisitos, origen)
+    docs.adjuntar_otros(usuario, poliza, adicionales)
     if origen is None:
         BorradorPoliza.objects.filter(usuario=usuario).delete()
     return poliza

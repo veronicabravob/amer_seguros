@@ -98,6 +98,8 @@ export type ArchivoPoliza = {
   /** HU-032 D1: Póliza, Tarjeta de propiedad, Cédula u Otro; `null` en los anteriores. */
   tipo_documento: string | null;
   tipo_documento_texto: string | null;
+  /** HU-052: nombre del documento («Cámara de comercio»); `null` si no se le dio. */
+  descripcion: string | null;
   subido_por: string | null;
   subido_en: string;
 };
@@ -138,12 +140,23 @@ export function listarArchivos(polizaId: number, signal?: AbortSignal): Promise<
   return pedir<ArchivoPoliza[]>(`/polizas/${polizaId}/archivos`, { signal });
 }
 
-/** Multipart con `archivo` y, si se eligió, `tipo_documento` (HU-032). */
-export function subirArchivo(polizaId: number, archivo: File, tipoDocumento = ''): Promise<ArchivoPoliza> {
+/** Multipart con `archivo` y, si se eligieron, `tipo_documento` (HU-032) y `descripcion` (HU-052). */
+export function subirArchivo(
+  polizaId: number,
+  archivo: File,
+  tipoDocumento = '',
+  descripcion = '',
+): Promise<ArchivoPoliza> {
   const formulario = new FormData();
   formulario.append('archivo', archivo);
   if (tipoDocumento !== '') formulario.append('tipo_documento', tipoDocumento);
+  if (descripcion.trim() !== '') formulario.append('descripcion', descripcion.trim());
   return pedir<ArchivoPoliza>(`/polizas/${polizaId}/archivos`, { metodo: 'POST', cuerpo: formulario });
+}
+
+/** HU-052: cambia el nombre del documento (vacío lo quita, salvo en el tipo «Otro»). */
+export function renombrarArchivo(id: number, descripcion: string): Promise<ArchivoPoliza> {
+  return pedir<ArchivoPoliza>(`/archivos/${id}`, { metodo: 'PATCH', cuerpo: { descripcion: descripcion.trim() } });
 }
 
 export function eliminarArchivo(id: number): Promise<void> {

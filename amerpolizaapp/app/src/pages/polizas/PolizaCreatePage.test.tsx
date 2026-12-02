@@ -1046,9 +1046,102 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
     await hastaElPasoCuatro(usuario);
 
     expect(await screen.findByTestId('documentos-obligatorios')).toHaveTextContent('Contrato');
-    expect(screen.queryByTestId('documentos-adicionales')).not.toBeInTheDocument();
+    // HU-052: la sección de adicionales queda sólo con «Cargar otro documento».
+    expect(screen.getByTestId('documentos-adicionales')).not.toHaveTextContent('Contrato');
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
     expect(screen.getByTestId('error-documento_contrato')).toHaveTextContent('Carga contrato: es obligatorio');
     expect(emision.emitirPoliza).not.toHaveBeenCalled();
+  });
+});
+
+describe('HU-052 · otros documentos con nombre en el paso 4', () => {
+  const pdf = (nombre: string) => new File(['%PDF-1.4'], nombre, { type: 'application/pdf' });
+
+  async function hastaElPasoCuatro(usuario: ReturnType<typeof userEvent.setup>) {
+    montar();
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+    expedicion();
+    await screen.findByTestId('btn-cargar-otro-documento');
+  }
+
+  it('CA-1 · carga varios documentos, cada uno con su nombre, y viajan con la póliza', async () => {
+    vi.mocked(emision.emitirPoliza).mockResolvedValue({ id: 9 } as polizas.PolizaDetalle);
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('scan001.pdf'));
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('scan002.pdf'));
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('borrar.pdf'));
+    expect(screen.getAllByTestId('otro-documento')).toHaveLength(3);
+    const nombres = screen.getAllByTestId('otro-documento-nombre');
+    await usuario.type(nombres[0], 'Cámara de comercio');
+    await usuario.type(nombres[1], 'Pagaré');
+    await usuario.click(screen.getAllByTestId('otro-documento-quitar')[2]);
+    expect(screen.getAllByTestId('otro-documento')).toHaveLength(2);
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(await screen.findByText('listado')).toBeInTheDocument();
+    const [, , otros] = vi.mocked(emision.emitirPoliza).mock.calls[0];
+    expect((otros ?? []).map((o) => [o.archivo.name, o.nombre])).toEqual([
+      ['scan001.pdf', 'Cámara de comercio'],
+      ['scan002.pdf', 'Pagaré'],
+    ]);
+  });
+
+  it('CA-2 · sin nombre no se guarda y se marca la fila', async () => {
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('scan.pdf'));
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    expect(screen.getByTestId('error-otro-documento-fila')).toHaveTextContent('Escribe el nombre del documento');
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
+    await usuario.type(screen.getByTestId('otro-documento-nombre'), 'Factura');
+    expect(screen.queryByTestId('error-otro-documento-fila')).not.toBeInTheDocument();
+  });
+
+  it('CA-2 · un formato no permitido no se agrega', async () => {
+    const usuario = userEvent.setup({ applyAccept: false });
+    await hastaElPasoCuatro(usuario);
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), new File(['MZ'], 'programa.exe'));
+
+    expect(screen.getByTestId('error-otro-documento')).toHaveTextContent('Formato no permitido');
+    expect(screen.queryByTestId('otro-documento')).not.toBeInTheDocument();
+  });
+
+  it('un 422 del API en un otro documento se muestra en su fila', async () => {
+    vi.mocked(emision.emitirPoliza).mockRejectedValue(
+      new ApiError(422, { mensaje: 'El archivo no es un PDF válido', campo: 'otro_documento_1' }),
+    );
+    const usuario = userEvent.setup();
+    await hastaElPasoCuatro(usuario);
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('a.pdf'));
+    await usuario.upload(screen.getByTestId('otro-documento-archivo'), pdf('b.pdf'));
+    const nombres = screen.getAllByTestId('otro-documento-nombre');
+    await usuario.type(nombres[0], 'Pagaré');
+    await usuario.type(nombres[1], 'Factura');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+
+    const filas = await screen.findAllByTestId('otro-documento');
+    await waitFor(() => expect(filas[1]).toHaveTextContent('El archivo no es un PDF válido'));
+    expect(filas[0]).not.toHaveTextContent('no es un PDF');
+  });
+
+  it('el multipart lleva cada archivo en otros_documentos y los nombres en JSON', async () => {
+    const real = await vi.importActual<typeof import('../../api/emision')>('../../api/emision');
+    const formulario = real.formularioConDocumentos(real.formularioVacio(), {}, [
+      { clave: 1, archivo: pdf('a.pdf'), nombre: ' Pagaré ' },
+      { clave: 2, archivo: pdf('b.pdf'), nombre: 'Factura' },
+    ]);
+    expect(formulario.getAll('otros_documentos').map((f) => (f as File).name)).toEqual(['a.pdf', 'b.pdf']);
+    expect(JSON.parse(formulario.get('otros_nombres') as string)).toEqual(['Pagaré', 'Factura']);
+    expect(real.formularioConDocumentos(real.formularioVacio(), {}).has('otros_nombres')).toBe(false);
   });
 });

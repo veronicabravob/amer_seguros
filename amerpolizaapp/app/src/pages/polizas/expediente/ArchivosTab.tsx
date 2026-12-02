@@ -1,11 +1,19 @@
 /**
  * HU-028 — pestaña "Archivos" del detalle de la póliza (tabla común en `ArchivosAdjuntos`).
  * HU-032: con el tipo de documento (Póliza, Tarjeta de propiedad, Cédula u Otro).
+ * HU-052: con el nombre del documento (obligatorio en «Otro»), que se puede cambiar después.
  */
 
 import ArchivosAdjuntos, { type FuenteAdjuntos } from '../../../components/archivos/ArchivosAdjuntos';
 import { TIPOS_DOCUMENTO_POLIZA } from '../../../api/documentos';
-import { eliminarArchivo, listarArchivos, subirArchivo, urlDescarga, type ArchivoPoliza } from '../../../api/expediente';
+import {
+  eliminarArchivo,
+  listarArchivos,
+  renombrarArchivo,
+  subirArchivo,
+  urlDescarga,
+  type ArchivoPoliza,
+} from '../../../api/expediente';
 
 type Props = {
   polizaId: number;
@@ -19,9 +27,10 @@ export default function ArchivosTab({ polizaId, puedeEditar, alCambiar }: Props)
   const fuente: FuenteAdjuntos<ArchivoPoliza> = {
     clave: `poliza-${polizaId}`,
     listar: (signal) => listarArchivos(polizaId, signal),
-    subir: (archivo, tipoDocumento) => subirArchivo(polizaId, archivo, tipoDocumento),
+    subir: (archivo, tipoDocumento, descripcion) => subirArchivo(polizaId, archivo, tipoDocumento, descripcion),
     eliminar: (archivo) => eliminarArchivo(archivo.id),
     urlDescarga: (archivo) => urlDescarga(archivo.id),
+    renombrar: (archivo, descripcion) => renombrarArchivo(archivo.id, descripcion),
   };
   return (
     <ArchivosAdjuntos
@@ -32,6 +41,7 @@ export default function ArchivosTab({ polizaId, puedeEditar, alCambiar }: Props)
       puedeEditar={puedeEditar}
       alCambiar={alCambiar}
       tipos={TIPOS_DOCUMENTO_POLIZA}
+      conDescripcion
     />
   );
 }

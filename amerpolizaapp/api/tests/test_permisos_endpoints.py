@@ -106,6 +106,7 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("POST", "/polizas/{poliza_id}/archivos"): "polizas.editar",
     ("GET", "/archivos/{archivo_id}/descarga"): "polizas.ver",
     ("DELETE", "/archivos/{archivo_id}"): "polizas.editar",
+    ("PATCH", "/archivos/{archivo_id}"): "polizas.editar",  # HU-052
     ("GET", "/polizas/{poliza_id}/cobros"): "cobros.ver",
     ("POST", "/polizas/{poliza_id}/cobros"): "cobros.registrar",
     ("POST", "/polizas/{poliza_id}/pagos"): "cobros.registrar",
@@ -184,6 +185,7 @@ CUERPOS_PATCH = {
     "/clientes/{cliente_id}/notificaciones": {"notif_cumpleanos": True},
     "/clientes/{cliente_id}/estado": {"estado": "Cliente"},
     "/siniestros/{siniestro_id}/estado": {"estado_id": 1},
+    "/archivos/{archivo_id}": {"descripcion": "Pagaré"},  # HU-052
 }
 
 # Parámetros obligatorios de algunos GET: sin ellos responderían 422 antes del permiso.

@@ -10,7 +10,9 @@ import {
   type DocumentoExigible,
 } from '../../api/documentos';
 import {
+  campoOtroDocumento,
   CRITERIOS_AGRUPACION,
+  MENSAJE_NOMBRE_DOCUMENTO,
   PASO_DE_CAMPO,
   TIPOS_COLECTIVO,
   descartarBorrador,
@@ -33,6 +35,7 @@ import {
   type Errores,
   type FormularioPoliza,
   type NumeroDisponible,
+  type OtroDocumento,
   type PolizaExistente,
   type TipoPoliza,
 } from '../../api/emision';
@@ -83,6 +86,8 @@ function idDe(valor: string | null): number | null {
  *
  * HU-032: el paso 4 pide los documentos obligatorios de la línea del ramo y no guarda sin ellos.
  * Los archivos viajan con la póliza (multipart) y no se guardan en el borrador.
+ *
+ * HU-052: en el paso 4 también se cargan otros documentos soporte, cada uno con su nombre.
  */
 export default function PolizaCreatePage() {
   const navigate = useNavigate();
@@ -113,6 +118,11 @@ export default function PolizaCreatePage() {
   // HU-032: archivos de los documentos obligatorios y sus errores (paso 4).
   const [archivosDocs, setArchivosDocs] = useState<ArchivosDocumentos>({});
   const [erroresDocs, setErroresDocs] = useState<ErroresDocumentos>({});
+  // HU-052: otros documentos con nombre (por `clave`) y sus errores.
+  const [otrosDocs, setOtrosDocs] = useState<OtroDocumento[]>([]);
+  const [erroresOtros, setErroresOtros] = useState<Record<number, string>>({});
+  const [errorOtro, setErrorOtro] = useState<string | null>(null);
+  const [siguienteClave, setSiguienteClave] = useState(1);
 
   // --- catálogos ------------------------------------------------------------------------------
   const aseguradoras = useConsulta((signal) => listarAseguradoras({ activa: true }, signal), []);
@@ -151,6 +161,23 @@ export default function PolizaCreatePage() {
       return siguientes;
     });
     if (aviso === null) setArchivosDocs((a) => ({ ...a, [tipo]: archivo }));
+  };
+
+  // --- HU-052: otros documentos con nombre ---------------------------------------------------
+  const agregarOtro = (archivo: File) => {
+    const aviso = validarArchivo(archivo);
+    setErrorOtro(aviso);
+    if (aviso !== null) return;
+    setOtrosDocs((o) => [...o, { clave: siguienteClave, archivo, nombre: '' }]);
+    setSiguienteClave((c) => c + 1);
+  };
+  const nombrarOtro = (clave: number, nombre: string) => {
+    setOtrosDocs((o) => o.map((d) => (d.clave === clave ? { ...d, nombre } : d)));
+    setErroresOtros(({ [clave]: _quitado, ...resto }) => resto);
+  };
+  const quitarOtro = (clave: number) => {
+    setOtrosDocs((o) => o.filter((d) => d.clave !== clave));
+    setErroresOtros(({ [clave]: _quitado, ...resto }) => resto);
   };
 
   // HU-017 D1: el vendedor por defecto es el primero que puede asignar (el Asesor, el suyo).
@@ -419,6 +446,13 @@ export default function PolizaCreatePage() {
       setStep(4);
       return;
     }
+    // HU-052: cada otro documento necesita su nombre.
+    const sinNombre = otrosDocs.filter((o) => o.nombre.trim() === '');
+    if (sinNombre.length > 0) {
+      setErroresOtros(Object.fromEntries(sinNombre.map((o) => [o.clave, MENSAJE_NOMBRE_DOCUMENTO])));
+      setStep(4);
+      return;
+    }
     // Sólo viajan los documentos que exige la línea y los adicionales elegidos (HU-044).
     const enviar: ArchivosDocumentos = Object.fromEntries(
       [...requeridos, ...adicionales].filter((d) => archivosDocs[d.tipo]).map((d) => [d.tipo, archivosDocs[d.tipo]]),
@@ -426,10 +460,10 @@ export default function PolizaCreatePage() {
     setEnviando(true);
     try {
       if (renovarDe !== null) {
-        const nueva = await renovarPoliza(renovarDe, form, enviar);
+        const nueva = await renovarPoliza(renovarDe, form, enviar, otrosDocs);
         navigate(`/polizas/${nueva.id}`);
       } else {
-        await emitirPoliza(form, enviar);
+        await emitirPoliza(form, enviar, otrosDocs);
         navigate('/polizas');
       }
     } catch (fallo) {
@@ -440,6 +474,18 @@ export default function PolizaCreatePage() {
         setStep(4);
         // Otro documento pudo cambiar (p. ej. la cédula ya no está en la ficha del cliente).
         docs.recargar();
+        return;
+      }
+      // HU-052: el error de un otro documento va a su fila (`otro_documento_<i>`, en orden).
+      const fila = otrosDocs.findIndex((_, i) => fallo instanceof ApiError && fallo.campo === campoOtroDocumento(i));
+      if (fila >= 0 && fallo instanceof ApiError) {
+        setErroresOtros({ [otrosDocs[fila].clave]: fallo.message });
+        setStep(4);
+        return;
+      }
+      if (fallo instanceof ApiError && (fallo.campo === 'otros_documentos' || fallo.campo === 'otros_nombres')) {
+        setErrorOtro(fallo.message);
+        setStep(4);
         return;
       }
       if (fallo instanceof ApiError && fallo.campo) {
@@ -987,6 +1033,12 @@ export default function PolizaCreatePage() {
                     onReintentar={docs.recargar}
                     adicionales={adicionales}
                     renovacion={renovando}
+                    otros={otrosDocs}
+                    erroresOtros={erroresOtros}
+                    errorOtro={errorOtro}
+                    onAgregarOtro={agregarOtro}
+                    onNombreOtro={nombrarOtro}
+                    onQuitarOtro={quitarOtro}
                   />
                   <div className="sum" data-testid="resumen">
                     <Fila etiqueta="Tipo de póliza" dato="tipo">{form.tipo}</Fila>

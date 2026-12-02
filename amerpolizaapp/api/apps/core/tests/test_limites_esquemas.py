@@ -36,9 +36,15 @@ from apps.comisiones.models import ComisionAnualVendedor, Vendedor
 from apps.comisiones.schemas import ComisionAnualIn, VendedorIn
 from apps.parametros.models import Cobertura, EstadoSiniestro, MotivoPoliza
 from apps.parametros.schemas import CatalogoIn, EstadoSiniestroIn, MotivoIn
-from apps.polizas.models import Anexo, GestionCobro, PagoCobro, Poliza, Siniestro
+from apps.polizas.models import Anexo, ArchivoPoliza, GestionCobro, PagoCobro, Poliza, Siniestro
 from apps.polizas.schemas import PolizaIn
-from apps.polizas.schemas_expediente import AnexoIn, GestionIn, PagoIn, SiniestroIn
+from apps.polizas.schemas_expediente import (
+    AnexoIn,
+    ArchivoDescripcionIn,
+    GestionIn,
+    PagoIn,
+    SiniestroIn,
+)
 from apps.sedes.models import Sede
 from apps.sedes.schemas import SedeIn
 from apps.usuarios.models import Usuario
@@ -65,6 +71,7 @@ PARES = [
     (GestionIn, GestionCobro),
     (PagoIn, PagoCobro),
     (SiniestroIn, Siniestro),
+    (ArchivoDescripcionIn, ArchivoPoliza),  # HU-052
     (SedeIn, Sede),
     (UsuarioCrearIn, Usuario),
     (UsuarioEditarIn, Usuario),

@@ -64,6 +64,12 @@ class AnexoOut(Schema):
 # --- HU-028: archivos -----------------------------------------------------------------------
 
 
+class ArchivoDescripcionIn(Schema):
+    """HU-052: el nuevo nombre del documento (vacío lo quita, salvo en el tipo «Otro»)."""
+
+    descripcion: str = Field("", max_length=120)
+
+
 class ArchivoOut(Schema):
     """Sin la ruta interna ni la huella: el contenido sólo sale por la descarga autenticada."""
 
@@ -75,6 +81,9 @@ class ArchivoOut(Schema):
         None, description="HU-032: poliza, tarjeta_propiedad, cedula u otro (vacío: sin tipo)"
     )
     tipo_documento_texto: str | None = None
+    descripcion: str | None = Field(
+        None, description="HU-052: nombre del documento («Cámara de comercio»); vacío: sin nombre"
+    )
     subido_por: str | None
     subido_en: datetime
 
@@ -85,6 +94,10 @@ class ArchivoOut(Schema):
     @staticmethod
     def resolve_tipo_documento_texto(obj) -> str | None:
         return obj.get_tipo_documento_display() if obj.tipo_documento else None
+
+    @staticmethod
+    def resolve_descripcion(obj) -> str | None:
+        return obj.descripcion or None
 
     @staticmethod
     def resolve_subido_por(obj) -> str | None:
