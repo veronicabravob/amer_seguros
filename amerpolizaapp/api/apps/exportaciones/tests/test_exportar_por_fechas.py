@@ -284,11 +284,14 @@ def test_hu042_ca5_el_nombre_indica_el_rango(hoy_fijo, rango, nombre):
 
 def test_hu042_ca6_las_columnas_de_cifras_van_despues_del_ramo(usuario_asesor):
     titulos = [c.titulo for c in columnas("polizas", usuario_asesor)]
-    assert titulos[5 : 5 + len(CIFRAS) + 1] == [
+    # HU-054: «Tipo de registro» va después del número; HU-055: «Subramo» en lugar de «Ramo».
+    assert titulos[:2] == ["Nº de póliza", "Tipo de registro"]
+    assert titulos[6 : 6 + len(CIFRAS) + 1] == [
         "Ramo principal",
-        "Ramo",
+        "Subramo",
         *CIFRAS[1:],
     ]
+    assert "Ramo" not in titulos
     assert "Prima anual (IVA incluido)" not in titulos
 
 
@@ -321,7 +324,9 @@ def test_hu042_ca6_cifras_de_la_liquidacion_guardada(
     (fila,) = leer_csv(services.exportar(usuario_asesor, "polizas", "csv").contenido)
 
     assert fila["Ramo principal"] == ramo.ramo_principal.nombre
-    assert fila["Ramo"] == f"{ramo.ramo_principal.nombre} · Pesados"
+    assert fila["Subramo"] == "Pesados"
+    assert fila["Tipo de registro"] == "Póliza"
+    assert fila["Motivo del anexo"] == ""
     assert fila["Fecha de expedición"] == "2026-11-03"
     assert fila["Prima neta (antes de IVA)"] == "1000000.00"
     assert fila["Gastos de expedición"] == "20000.00"
@@ -373,7 +378,7 @@ def test_hu042_el_rango_queda_en_la_auditoria(usuario_asesor, noviembre):
     evento = Bitacora.objects.get(accion=Bitacora.Accion.EXPORTAR)
     assert evento.datos["filtros"] == {**NOVIEMBRE, "fecha": "inicio"}
     assert evento.datos["archivo"] == "polizas-inicio-2026-11-01-a-2026-11-30.csv"
-    assert evento.datos["columnas"][5] == "Ramo principal"
+    assert evento.datos["columnas"][6] == "Ramo principal"
 
 
 def test_hu042_la_fecha_sola_no_es_un_rango(usuario_asesor, noviembre):
