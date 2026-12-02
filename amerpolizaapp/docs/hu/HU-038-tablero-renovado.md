@@ -27,18 +27,18 @@ Pantalla: `/dashboard` (Inicio). Diseño en
 
 ## Qué se ve, por perfil
 
-| Bloque | Administrador | Asesor comercial | Cobros | Recepción |
+| Bloque | Administrador | Asesor comercial | Cobros | Técnico (HU-049) |
 |---|---|---|---|---|
 | Pólizas vigentes, primas del mes, por renovar en 30 días | agencia | su cartera | agencia | agencia |
 | Comisiones del mes | sí | — | — | — |
-| Cartera por cobrar y cartera por edades | sí | su cartera | sí | — |
+| Cartera por cobrar y cartera por edades | sí | su cartera | sí | sí |
 | Producción de 12 meses | primas y comisiones | primas | primas | primas |
 | Renovaciones (30/60/90 días y resultado de 90 días) | sí | su cartera | sí | sí |
 | Cartera vigente por aseguradora y ramo | sí | su cartera | sí | sí |
 | Cartera vigente por vendedor | sí | — | sí | sí |
 | Para hoy: vencidas y por vencer | sí | su cartera | sí | sí |
-| Para hoy: cuotas vencidas | sí | — | sí | — |
-| Para hoy: compromisos de cobro (máx. 3) | sí | su cartera | sí | — |
+| Para hoy: cuotas vencidas | sí | — | sí | sí |
+| Para hoy: compromisos de cobro (máx. 3) | sí | su cartera | sí | sí |
 
 ## Criterios de aceptación
 

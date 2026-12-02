@@ -42,7 +42,7 @@ export default function ClienteDetailPage() {
   const navigate = useNavigate();
   const { id: idTexto } = useParams<{ id: string }>();
   const id = idTexto !== undefined && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
-  // HU-020: editar datos, preferencias y estado exige `clientes.editar` (Recepción sólo crea y consulta).
+  // HU-020: editar datos, preferencias y estado exige `clientes.editar` (HU-049: el asesor comercial sólo consulta).
   const puede = usePuede();
   const puedeEditar = puede('clientes.editar');
 
@@ -297,7 +297,7 @@ export default function ClienteDetailPage() {
         )}
       </div>
 
-      {/* HU-031: documentos del cliente. Cargar y eliminar exigen `clientes.editar` (Recepción sólo consulta). */}
+      {/* HU-031: documentos del cliente. Cargar y eliminar exigen `clientes.editar` (el asesor comercial sólo consulta). */}
       <div style={{ marginTop: 18 }}>
         <ArchivosAdjuntos
           fuente={fuenteArchivos(cliente.id)}

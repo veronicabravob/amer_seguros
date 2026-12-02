@@ -27,7 +27,7 @@ export type Accion =
   | 'comisiones.anular'
   | 'notificaciones.enviar'
   | 'notificaciones.procesar'
-  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'usuarios' | 'vendedores'}.${'ver' | 'gestionar'}`;
+  | `${'aseguradoras' | 'ramos' | 'sedes' | 'parametros' | 'afiliacion' | 'usuarios' | 'vendedores'}.${'ver' | 'gestionar'}`;
 
 export type UsuarioSesion = {
   nombre: string;

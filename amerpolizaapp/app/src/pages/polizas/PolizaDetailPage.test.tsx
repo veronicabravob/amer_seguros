@@ -285,7 +285,7 @@ describe('HU-013 · detalle de la póliza', () => {
   });
 
   it('HU-029 CA-4 · la bitácora de cobro sólo para quien tiene `cobros.ver`', async () => {
-    montar('/polizas/7', 'Recepción');
+    montar('/polizas/7', 'Perfil desconocido');
     await screen.findByTestId('poliza-numero');
     expect(screen.queryByTestId('tab-cobros')).not.toBeInTheDocument();
   });
@@ -305,7 +305,7 @@ describe('HU-013 · detalle de la póliza', () => {
   });
 
   it('HU-029 CA-4 · sin `cobros.ver` `?tab=cobros` abre el resumen', async () => {
-    montar('/polizas/7?tab=cobros', 'Recepción');
+    montar('/polizas/7?tab=cobros', 'Perfil desconocido');
     await screen.findByTestId('poliza-numero');
     expect(screen.getByTestId('tab-resumen')).toHaveClass('on');
     expect(screen.queryByTestId('cobros')).not.toBeInTheDocument();

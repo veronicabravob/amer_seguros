@@ -186,7 +186,7 @@ describe('HU-038 · indicadores', () => {
       produccion: { ...base.produccion, serie: serie(undefined, false) },
       para_hoy: { ...base.para_hoy, cuotas_vencidas: null, compromisos: null },
     });
-    montar('Recepción');
+    montar('Asesor comercial');
     await screen.findByTestId('kpi-vigentes');
     expect(screen.queryByTestId('kpi-comisiones')).not.toBeInTheDocument();
     expect(screen.queryByTestId('kpi-cartera')).not.toBeInTheDocument();

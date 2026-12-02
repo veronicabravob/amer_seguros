@@ -54,7 +54,8 @@ function Detalle() {
   return <div>detalle {useParams().id}</div>;
 }
 
-function montar(rol = 'Asesor comercial', ruta = '/clientes') {
+// HU-049: el Técnico es el perfil que crea clientes sin ser Administrador.
+function montar(rol = 'Técnico', ruta = '/clientes') {
   return render(
     <ConSesion usuario={usuarioDePrueba(rol)}>
       <MemoryRouter initialEntries={[ruta]}>
@@ -218,8 +219,8 @@ describe('ClientesListPage', () => {
     expect(screen.getByText('detalle 1')).toBeInTheDocument();
   });
 
-  it('el botón Crear cliente sólo aparece a quien tiene `clientes.crear`', async () => {
-    montar('Cobros');
+  it('HU-049 · el botón Crear cliente sólo aparece a quien tiene `clientes.crear` (no el asesor)', async () => {
+    montar('Asesor comercial');
     await screen.findAllByTestId('cliente-fila');
 
     expect(screen.queryByTestId('btn-crear-cliente')).toBeNull();
@@ -249,19 +250,19 @@ describe('ClientesListPage', () => {
     expect(screen.getByText('formulario')).toBeInTheDocument();
   });
 
-  it('HU-020 CA-4 · Recepción crea clientes y retoma borradores', async () => {
+  it('HU-049 · Cobros crea clientes y retoma borradores', async () => {
     vi.mocked(api.listarBorradores).mockResolvedValue([
       { id: 9, tipo: 'Persona', nombre: 'Marina A medias', documento: '', actualizado_en: '' },
     ]);
-    montar('Recepción');
+    montar('Cobros');
     await screen.findAllByTestId('cliente-fila');
 
     expect(screen.getByTestId('btn-crear-cliente')).toBeInTheDocument();
     expect(await screen.findByTestId('btn-borradores')).toHaveTextContent('Borradores (1)');
   });
 
-  it('sin borradores no aparece el botón; Cobros ni los consulta', async () => {
-    montar('Cobros');
+  it('sin borradores no aparece el botón; el asesor ni los consulta', async () => {
+    montar('Asesor comercial');
     await screen.findAllByTestId('cliente-fila');
 
     expect(screen.queryByTestId('btn-borradores')).toBeNull();

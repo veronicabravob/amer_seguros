@@ -3,8 +3,9 @@
 import { enConsulta, todos, type Seleccion } from '../components/filtros/seleccion';
 import { pedir } from './client';
 
-/** Los cuatro perfiles fijos (RN-1). El texto es el valor que viaja al API. */
-export const PERFILES = ['Administrador', 'Asesor comercial', 'Cobros', 'Recepción'] as const;
+/** Los cuatro perfiles fijos (RN-1). El texto es el valor que viaja al API. HU-049: Recepción
+ * pasó a llamarse Técnico. */
+export const PERFILES = ['Administrador', 'Asesor comercial', 'Cobros', 'Técnico'] as const;
 export type Perfil = (typeof PERFILES)[number];
 
 /** Una cuenta tal como la devuelve el API: nunca trae la contraseña. */

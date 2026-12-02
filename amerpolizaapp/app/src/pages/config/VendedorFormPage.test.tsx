@@ -9,6 +9,8 @@ import * as sedes from '../../api/sedes';
 import * as api from '../../api/vendedores';
 import VendedorFormPage from './VendedorFormPage';
 import { VENDEDOR as EXISTENTE } from '../../test/vendedor';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
 
 vi.mock('../../api/sedes', () => ({ listarSedes: vi.fn() }));
 vi.mock('../../api/vendedores', async (original) => ({
@@ -31,14 +33,16 @@ const SEDE = {
   creado_en: '2026-11-10T10:00:00Z',
 };
 
-function montar(ruta = '/configuracion/vendedores/nuevo') {
+function montar(ruta = '/configuracion/vendedores/nuevo', rol = 'Administrador') {
   return render(
-    <MemoryRouter initialEntries={[ruta]}>
-      <Routes>
-        <Route path="/configuracion/vendedores/nuevo" element={<VendedorFormPage />} />
-        <Route path="/configuracion/vendedores" element={<div>listado</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <MemoryRouter initialEntries={[ruta]}>
+        <Routes>
+          <Route path="/configuracion/vendedores/nuevo" element={<VendedorFormPage />} />
+          <Route path="/configuracion/vendedores" element={<div>listado</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ConSesion>,
   );
 }
 
@@ -188,7 +192,34 @@ describe('edición', () => {
     await userEvent.click(screen.getByTestId('btn-guardar-vendedor'));
 
     await screen.findByText('listado');
-    expect(api.editarVendedor).toHaveBeenCalledWith(7, expect.objectContaining({ usuario_id: 4 }));
+    expect(api.editarVendedor).toHaveBeenCalledWith(7, expect.objectContaining({ usuario_id: 4 }), true);
+  });
+
+  it('HU-049 D5 · el Técnico edita sin ver el esquema de comisión y no lo envía', async () => {
+    vi.mocked(api.obtenerVendedor).mockResolvedValue({
+      ...EXISTENTE,
+      pct_comision: null,
+      base_comision: null,
+      base_comision_texto: null,
+      comisiones_por_anio: null,
+      comisiones_anuales: null,
+    });
+    montar('/configuracion/vendedores/nuevo?id=7', 'Técnico');
+
+    expect(await screen.findByDisplayValue('Jair Suescún')).toBeInTheDocument();
+    expect(screen.queryByTestId('campo-pct_comision')).toBeNull();
+    expect(screen.queryByTestId('campo-base_comision')).toBeNull();
+    expect(screen.queryByTestId('switch-comisiones-por-anio')).toBeNull();
+    expect(screen.getByTestId('campo-pct_retencion')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('btn-guardar-vendedor'));
+
+    await screen.findByText('listado');
+    const [, formulario, veComisiones] = vi.mocked(api.editarVendedor).mock.calls[0];
+    expect(veComisiones).toBe(false);
+    const cuerpo = api.cuerpoDe(formulario, false);
+    expect(cuerpo).not.toHaveProperty('pct_comision');
+    expect(cuerpo).not.toHaveProperty('comisiones_anuales');
+    expect(cuerpo).toMatchObject({ nombre: 'Jair Suescún', usuario_id: 4 });
   });
 
   it('HU-017 D6 · desactiva y reactiva', async () => {

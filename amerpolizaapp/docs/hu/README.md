@@ -93,6 +93,9 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-047 — Filtros múltiples iguales en toda la aplicación](HU-047-filtros-multiples.md)
 - [HU-048 — Validación de campos y límites de entrada](HU-048-validacion-campos.md)
 
+### E12 — Ajustes pedidos por AMER (02-dic)
+- [HU-049 — Perfil Técnico y nueva matriz de permisos](HU-049-perfil-tecnico.md)
+
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y
 > nombres de personas naturales son ficticios. Ver `docs/DATOS.md`.

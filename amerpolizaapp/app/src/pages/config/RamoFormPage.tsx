@@ -11,6 +11,7 @@ import {
   type RamoEntrada,
 } from '../../api/ramos';
 import { useConsulta } from '../../api/useConsulta';
+import { usePuede } from '../../components/auth/permisos';
 import Modal from '../../components/ui/Modal';
 import Switch from '../../components/ui/Switch';
 import { fmt } from '../../data/helpers';
@@ -46,6 +47,8 @@ export default function RamoFormPage() {
   const id = idTexto !== null && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
   const editando = id !== null;
   const back = () => navigate('/configuracion/ramos');
+  // HU-049 D5: el Técnico gestiona ramos sin ver comisiones; el API conserva las guardadas.
+  const veComisiones = usePuede()('comisiones.ver');
 
   /** Id del ramo principal elegido, como texto del `<select>` (`''` sin elegir). */
   const [ramoPrincipal, setRamoPrincipal] = useState('');
@@ -79,7 +82,7 @@ export default function RamoFormPage() {
       ramo.comisiones.map((c) => ({
         clave: siguienteClave.current++,
         aseguradora_id: String(c.aseguradora_id),
-        // Esta pantalla es sólo del Administrador, que siempre recibe los valores (HU-020).
+        // Sin `comisiones.ver` el API las entrega en `null` y no se muestran (HU-049 D5).
         pct: c.pct ?? '',
         gastos_defecto: sinCentavosVacios(c.gastos_defecto ?? '0'),
       })),
@@ -166,11 +169,15 @@ export default function RamoFormPage() {
       calcular_iva_gastos: ivaGastos,
       aplica_iva: aplicaIva,
       mostrar_mapa_oportunidad: mostrarMapa,
-      comisiones: filas.map((f) => ({
-        aseguradora_id: Number(f.aseguradora_id),
-        pct: decimal(f.pct),
-        gastos_defecto: decimal(f.gastos_defecto, true) || '0',
-      })),
+      comisiones: filas.map((f) =>
+        veComisiones
+          ? {
+              aseguradora_id: Number(f.aseguradora_id),
+              pct: decimal(f.pct),
+              gastos_defecto: decimal(f.gastos_defecto, true) || '0',
+            }
+          : { aseguradora_id: Number(f.aseguradora_id) },
+      ),
     };
     setEnviando(true);
     try {
@@ -381,8 +388,12 @@ export default function RamoFormPage() {
               </svg>
             </div>
             <div style={{ flex: 1 }}>
-              <div className="fsec-t">Comisiones por aseguradora</div>
-              <div className="fsec-d">Define IVA, comisión y gastos por defecto por cada compañía</div>
+              <div className="fsec-t">{veComisiones ? 'Comisiones por aseguradora' : 'Aseguradoras del ramo'}</div>
+              <div className="fsec-d">
+                {veComisiones
+                  ? 'Define IVA, comisión y gastos por defecto por cada compañía'
+                  : 'Las comisiones y los gastos por defecto los configura el Administrador'}
+              </div>
             </div>
             <button
               className="btn btn-sm"
@@ -406,7 +417,9 @@ export default function RamoFormPage() {
             )}
             {filas.length === 0 ? (
               <div className="empty" style={{ padding: 30 }}>
-                Sin aseguradoras asociadas. Usa “Agregar” para definir su comisión.
+                {veComisiones
+                  ? 'Sin aseguradoras asociadas. Usa “Agregar” para definir su comisión.'
+                  : 'Sin aseguradoras asociadas. Usa “Agregar” para asociarlas.'}
               </div>
             ) : (
               <table className="tbl">
@@ -414,8 +427,8 @@ export default function RamoFormPage() {
                   <tr>
                     <th>Aseguradora</th>
                     <th>% IVA</th>
-                    <th>% Comisión</th>
-                    <th>Gastos por defecto</th>
+                    {veComisiones && <th>% Comisión</th>}
+                    {veComisiones && <th>Gastos por defecto</th>}
                     <th style={{ width: 50 }} />
                   </tr>
                 </thead>
@@ -440,31 +453,35 @@ export default function RamoFormPage() {
                           </select>
                         </td>
                         <td className="money">{elegida ? `${elegida.pct_iva}%` : '—'}</td>
-                        <td>
-                          <input
-                            className="inp"
-                            style={{ height: 34, width: 90 }}
-                            inputMode="decimal"
-                            placeholder="0.00"
-                            aria-label={`% comisión de la fila ${i + 1}`}
-                            value={f.pct}
-                            onChange={(e) => cambiarFila(f.clave, { pct: e.target.value })}
-                            data-testid="comision-pct"
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="inp"
-                            style={{ height: 34, width: 120 }}
-                            inputMode="decimal"
-                            placeholder="0"
-                            aria-label={`Gastos por defecto de la fila ${i + 1}`}
-                            title={Number.isFinite(gastos) ? fmt(gastos) : undefined}
-                            value={f.gastos_defecto}
-                            onChange={(e) => cambiarFila(f.clave, { gastos_defecto: e.target.value })}
-                            data-testid="comision-gastos"
-                          />
-                        </td>
+                        {veComisiones && (
+                          <td>
+                            <input
+                              className="inp"
+                              style={{ height: 34, width: 90 }}
+                              inputMode="decimal"
+                              placeholder="0.00"
+                              aria-label={`% comisión de la fila ${i + 1}`}
+                              value={f.pct}
+                              onChange={(e) => cambiarFila(f.clave, { pct: e.target.value })}
+                              data-testid="comision-pct"
+                            />
+                          </td>
+                        )}
+                        {veComisiones && (
+                          <td>
+                            <input
+                              className="inp"
+                              style={{ height: 34, width: 120 }}
+                              inputMode="decimal"
+                              placeholder="0"
+                              aria-label={`Gastos por defecto de la fila ${i + 1}`}
+                              title={Number.isFinite(gastos) ? fmt(gastos) : undefined}
+                              value={f.gastos_defecto}
+                              onChange={(e) => cambiarFila(f.clave, { gastos_defecto: e.target.value })}
+                              data-testid="comision-gastos"
+                            />
+                          </td>
+                        )}
                         <td>
                           <button
                             className="actbtn"
