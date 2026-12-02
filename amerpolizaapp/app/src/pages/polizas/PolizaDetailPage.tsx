@@ -24,6 +24,7 @@ import AnexosTab from './expediente/AnexosTab';
 import ArchivosTab from './expediente/ArchivosTab';
 import CobrosTab from './expediente/CobrosTab';
 import HistorialTab from './expediente/HistorialTab';
+import RiesgosTab from './expediente/RiesgosTab';
 import SiniestrosTab from './expediente/SiniestrosTab';
 
 function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
@@ -35,16 +36,19 @@ function pestanas(d: PolizaDetalle, veCobros: boolean): TabDef[] {
     { key: 'cobros', label: 'Cartera y cobro' },
     { key: 'bitacora', label: 'Historial' },
     { key: 'siniestros', label: 'Siniestros', count: String(d.contadores.siniestros) },
+    // HU-050: los riesgos (vehículos o personas) sólo en las colectivas; el contador, los activos.
+    { key: 'riesgos', label: 'Riesgos', count: String(d.contadores.riesgos ?? 0) },
     { key: 'actividad', label: 'Actividad' },
   ]
     // HU-029 CA-4: la bitácora de cobro sólo para quien tiene `cobros.ver`.
     .filter((t) => t.key !== 'cobros' || veCobros)
+    .filter((t) => t.key !== 'riesgos' || d.tipo === 'Colectiva')
     .map((t) => ({ ...t, testId: `tab-${t.key}` }));
 }
 
 const dinero = (valor: string) => pesos(valor);
 
-const PESTANAS = ['resumen', 'tomador', 'anexos', 'archivos', 'cobros', 'bitacora', 'siniestros', 'actividad'];
+const PESTANAS = ['resumen', 'tomador', 'anexos', 'archivos', 'cobros', 'bitacora', 'siniestros', 'riesgos', 'actividad'];
 
 export default function PolizaDetailPage() {
   const navigate = useNavigate();
@@ -65,6 +69,8 @@ export default function PolizaDetailPage() {
   const [cancelando, setCancelando] = useState(false);
   // HU-045 D8: diálogo «Reactivar póliza».
   const [reactivando, setReactivando] = useState(false);
+  // HU-050 CA-9: «Registrar anexo» desde la pestaña Riesgos abre Anexos con su diálogo.
+  const [anexoDesdeRiesgos, setAnexoDesdeRiesgos] = useState(false);
   const { datos: d, error, cargando, recargar } = useConsulta(
     (signal) => obtenerPoliza(polizaId, signal),
     [polizaId],
@@ -270,7 +276,14 @@ export default function PolizaDetailPage() {
         </div>
       )}
 
-      <Tabs tabs={tabs} active={tab} onChange={setTab} />
+      <Tabs
+        tabs={tabs}
+        active={tab}
+        onChange={(t) => {
+          setAnexoDesdeRiesgos(false);
+          setTab(t);
+        }}
+      />
 
       {tab === 'resumen' && (
         <div className="det-grid">
@@ -441,6 +454,7 @@ export default function PolizaDetailPage() {
 
       {tab === 'anexos' && (
         <AnexosTab
+          abrirAlEntrar={anexoDesdeRiesgos}
           polizaId={d.id}
           puedeEditar={d.puede_editar}
           disponibilidad={d.anexos}
@@ -458,6 +472,21 @@ export default function PolizaDetailPage() {
 
       {tab === 'siniestros' && (
         <SiniestrosTab polizaId={d.id} puedeEditar={d.puede_editar} alCambiar={recargar} />
+      )}
+
+      {tab === 'riesgos' && d.tipo === 'Colectiva' && (
+        <RiesgosTab
+          polizaId={d.id}
+          puedeEditar={d.puede_editar}
+          vigente={d.estado === 'Vigente'}
+          fechaInicio={d.fecha_inicio}
+          fechaFin={d.fecha_fin}
+          alCambiar={recargar}
+          onRegistrarAnexo={() => {
+            setAnexoDesdeRiesgos(true);
+            setTab('anexos');
+          }}
+        />
       )}
 
       {cancelando && (

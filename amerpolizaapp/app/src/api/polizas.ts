@@ -268,7 +268,8 @@ export type PolizaDetalle = PolizaFila & {
   relacion: string;
   beneficiario: { aplica: boolean; nombre: string; documento: string; en_remision: boolean };
   liquidacion: Liquidacion;
-  contadores: { anexos: number; archivos: number; siniestros: number };
+  /** HU-050: `riesgos` son los activos de la colectiva. */
+  contadores: { anexos: number; archivos: number; siniestros: number; riesgos?: number };
   /** HU-020 CA-2: ¿puede este usuario editar esta póliza? */
   puede_editar: boolean;
   /** HU-016: ¿se puede renovar? y, si no, por qué. */

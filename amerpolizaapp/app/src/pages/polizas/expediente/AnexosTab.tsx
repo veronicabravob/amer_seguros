@@ -29,6 +29,8 @@ type Props = {
   disponibilidad: Disponibilidad;
   /** Tras registrar: recargar el detalle (contador y valores). */
   alCambiar: () => void;
+  /** HU-050 CA-9: abrir el diálogo al entrar (desde «Registrar anexo» de la pestaña Riesgos). */
+  abrirAlEntrar?: boolean;
 };
 
 const entradaVacia = (): EntradaAnexo => ({
@@ -39,9 +41,9 @@ const entradaVacia = (): EntradaAnexo => ({
   valor_asegurado: null,
 });
 
-export default function AnexosTab({ polizaId, puedeEditar, disponibilidad, alCambiar }: Props) {
+export default function AnexosTab({ polizaId, puedeEditar, disponibilidad, alCambiar, abrirAlEntrar = false }: Props) {
   const anexos = useConsulta((signal) => listarAnexos(polizaId, signal), [polizaId]);
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(abrirAlEntrar && puedeEditar && disponibilidad.disponible);
 
   return (
     <div className="card" data-testid="anexos">
