@@ -105,6 +105,7 @@ test.describe('Requirement · Regeneración sin tocar lo pagado', () => {
     const anexo = await llamarApi(page, 'POST', `/polizas/${id}/anexos`, {
       motivo_id: motivo?.id,
       fecha: masDias(0),
+      fecha_expedicion: masDias(0),
       descripcion: 'Aumento del valor asegurado',
       prima_neta: '2000000',
     });

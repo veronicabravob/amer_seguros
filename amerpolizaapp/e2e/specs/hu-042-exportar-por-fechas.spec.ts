@@ -188,7 +188,11 @@ test.describe('Requirement · Cifras de la póliza en la exportación', () => {
       const valor = (t: string) => Number(fila[encabezado.indexOf(t)]);
       expect(valor('Prima neta (antes de IVA)') + valor('IVA')).toBe(valor('Prima con IVA'));
       expect(fila[encabezado.indexOf('Ramo principal')]).toBe('Autos/Vehículos');
+      // HU-055: el subramo va en su propia columna, sin el principal.
+      expect(fila[encabezado.indexOf('Subramo')]).toBe('Vehículos livianos');
+      expect(fila[encabezado.indexOf('Tipo de registro')]).toBe('Póliza');
     }
+    expect(encabezado).not.toContain('Ramo');
   });
 });
 
