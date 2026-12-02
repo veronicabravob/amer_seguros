@@ -15,6 +15,7 @@ from apps.clientes.schemas import ClienteDatosIn
 from apps.comisiones.schemas import VendedorIn
 from apps.parametros.schemas import CatalogoIn, EstadoSiniestroIn
 from apps.polizas.schemas import MAXIMO_CONTEO, PolizaIn
+from apps.polizas.schemas_riesgos import RetiroRiesgoIn, RiesgoIn
 from apps.sedes.schemas import SedeIn
 from apps.usuarios.schemas import UsuarioCrearIn
 
@@ -61,6 +62,9 @@ FORMULARIOS = {
     "catalogo": (CatalogoIn, ("nombre",)),
     "estadoSiniestro": (EstadoSiniestroIn, ("nombre", "color")),
     "poliza": (PolizaIn, ("numero", "riesgo")),
+    # HU-050: los riesgos de la póliza colectiva y su retiro.
+    "riesgo": (RiesgoIn, ("placa", "nombre_asegurado", "numero_identificacion")),
+    "retiroRiesgo": (RetiroRiesgoIn, ("observacion",)),
 }
 
 

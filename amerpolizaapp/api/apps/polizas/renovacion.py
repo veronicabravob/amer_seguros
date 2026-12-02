@@ -17,7 +17,7 @@ from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
 
-from . import cuotas, emision, services
+from . import cuotas, emision, riesgos, services
 from .models import Poliza
 from .vigencia import meses_de_vigencia, sumar_meses
 
@@ -104,6 +104,8 @@ def propuesta(usuario, poliza_id: int, request=None) -> dict:
             "vendedor_id": vendedor.pk if vendedor else None,
             # HU-033 D1: la renovación hereda la periodicidad.
             "periodicidad": poliza.periodicidad or cuotas.periodicidad_inicial(poliza)[0],
+            # HU-050 D8: los riesgos activos entran a la renovación el día que empieza.
+            "riesgos": riesgos.propuesta_renovacion(poliza, inicio),
         },
     }
 

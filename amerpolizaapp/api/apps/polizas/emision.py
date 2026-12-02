@@ -22,7 +22,7 @@ from apps.comisiones import vendedores
 from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 
-from . import cuotas, services
+from . import cuotas, riesgos, services
 from . import documentos as docs
 from .models import BorradorPoliza, Poliza, numero_para_buscar
 
@@ -232,7 +232,11 @@ def crear_poliza(
     en `documento_<tipo>`. En una renovación cuentan la tarjeta y la cédula de `origen`.
     """
     documentos = {tipo: archivo for tipo, archivo in (documentos or {}).items() if archivo}
-    faltantes = campos_faltantes(datos)
+    # HU-050 D4: en la Colectiva, la prima neta y los asegurados salen de sus riesgos.
+    datos, sin_riesgos, lista_riesgos = riesgos.preparar_emision(datos)
+    faltantes = {**campos_faltantes(datos), **sin_riesgos}
+    if sin_riesgos:
+        faltantes.pop("numero_asegurados", None)
     if faltantes:
         raise ValidationError(faltantes)
     cliente, aseguradora, ramo, vendedor = _referencias(datos, usuario)
@@ -301,8 +305,9 @@ def crear_poliza(
     # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
     # HU-032: los documentos se validan todos antes de escribir la póliza o un archivo.
-    requisitos = docs.verificar(ramo, cliente, documentos, origen)
+    requisitos = docs.verificar(ramo, cliente, documentos, origen, tipo)
     services.registrar_alta(usuario, poliza)
+    riesgos.crear_en_emision(usuario, poliza, lista_riesgos, origen)
     docs.adjuntar(usuario, poliza, documentos, requisitos, origen)
     if origen is None:
         BorradorPoliza.objects.filter(usuario=usuario).delete()

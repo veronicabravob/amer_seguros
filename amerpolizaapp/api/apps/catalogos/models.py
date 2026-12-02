@@ -9,6 +9,7 @@ from django.db import models
 from django.db.models import Count, QuerySet
 from django.db.models.functions import Lower
 
+from apps.core.busqueda import normalizar
 from apps.core.models import ModeloAuditable
 from apps.parametros.models import CatalogoSimple
 
@@ -104,6 +105,10 @@ def ordenar_documentos(tipos) -> list[str]:
     return [str(t) for t in DOCUMENTOS_EXIGIBLES if t in elegidos]
 
 
+# HU-050 D2: palabras (normalizadas) del nombre de una línea de vehículos.
+PALABRAS_VEHICULOS = ("auto", "vehicul", "moto")
+
+
 class RamoPrincipal(CatalogoSimple):
     """Línea de negocio de los ramos: catálogo configurable (HU-005, design D13).
 
@@ -135,6 +140,15 @@ class RamoPrincipal(CatalogoSimple):
         super()._normalizar()
         if isinstance(self.documentos_obligatorios, list | tuple):
             self.documentos_obligatorios = ordenar_documentos(self.documentos_obligatorios)
+
+    @property
+    def riesgos_con_placa(self) -> bool:
+        """HU-050 D2: ¿es una línea de vehículos? Exige la tarjeta de propiedad o su nombre habla
+        de autos, vehículos o motos. En ella los riesgos de la colectiva llevan placa."""
+        if TipoDocumentoPoliza.TARJETA_PROPIEDAD in (self.documentos_obligatorios or []):
+            return True
+        nombre = self.nombre_normalizado or normalizar(self.nombre)
+        return any(palabra in nombre for palabra in PALABRAS_VEHICULOS)
 
     @classmethod
     def anotar_listado(cls, consulta: QuerySet) -> QuerySet:

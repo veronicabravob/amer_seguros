@@ -117,6 +117,7 @@ class Poliza(ModeloAuditable):
         DEUDORES = "Deudores", "Deudores"
         ESTUDIANTES = "Estudiantes", "Estudiantes"
         ASOCIADOS = "Asociados", "Asociados"
+        EMPRESARIAL = "Empresarial", "Empresarial"  # HU-050
 
     class CriterioAgrupacion(models.TextChoices):
         POR_CLIENTE = "Por cliente", "Por cliente"
@@ -453,6 +454,15 @@ class ArchivoPoliza(ModeloAuditable):
         choices=TipoDocumentoPoliza.choices,
         blank=True,
         default="",
+    )
+    # HU-050 D6: la tarjeta de propiedad de un riesgo de la colectiva (vacío en los demás).
+    riesgo = models.ForeignKey(
+        "RiesgoPoliza",
+        verbose_name="riesgo",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archivos",
     )
     archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
     nombre = models.CharField("nombre original", max_length=255)
@@ -805,3 +815,66 @@ class CancelacionPoliza(ModeloAuditable):
     @property
     def vigente(self) -> bool:
         return self.reactivada_en is None
+
+
+class RiesgoPoliza(ModeloAuditable):
+    """Riesgo de una póliza colectiva (HU-050, design D1): un vehículo o una persona asegurada.
+
+    No se borra: se retira con fecha (RN-7). La placa se guarda normalizada (mayúsculas, sólo letras
+    y números) y es única entre los riesgos activos de la póliza; vacía fuera de los ramos de
+    vehículos. Quién y cuándo ingresó son `creado_por` / `creado_en`.
+    """
+
+    class Estado(models.TextChoices):
+        ACTIVO = "Activo", "Activo"
+        RETIRADO = "Retirado", "Retirado"
+
+    poliza = models.ForeignKey(
+        Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="riesgos"
+    )
+    fecha_ingreso = models.DateField("fecha de ingreso", validators=[validar_anio_razonable])
+    placa = models.CharField("placa", max_length=10, blank=True, db_index=True)
+    nombre_asegurado = models.CharField("nombre del asegurado", max_length=160)
+    numero_identificacion = models.CharField("número de identificación", max_length=20)
+    prima_neta = models.DecimalField(
+        "prima neta",
+        max_digits=14,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"), "La prima debe ser mayor que cero")],
+    )
+    estado = models.CharField(
+        "estado", max_length=10, choices=Estado.choices, default=Estado.ACTIVO, db_index=True
+    )
+    fecha_retiro = models.DateField(
+        "fecha de retiro", null=True, blank=True, validators=[validar_anio_razonable]
+    )
+    observacion_retiro = models.CharField("observación del retiro", max_length=500, blank=True)
+    retirado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="retirado por",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="riesgos_retirados",
+    )
+    retirado_en = models.DateTimeField("retiro registrado en", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "riesgo de póliza"
+        verbose_name_plural = "riesgos de póliza"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["poliza", "placa"],
+                condition=Q(estado="Activo") & ~Q(placa=""),
+                name="polizas_riesgo_placa_activa_unica",
+                violation_error_message="La placa ya está activa en esta póliza",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.placa or self.nombre_asegurado} ({self.poliza})"
+
+    @property
+    def activo(self) -> bool:
+        return self.estado == self.Estado.ACTIVO

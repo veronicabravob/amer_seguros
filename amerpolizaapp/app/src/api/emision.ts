@@ -4,11 +4,18 @@ import { pedir } from './client';
 import { campoDocumento, type DocumentoExigible } from './documentos';
 import type { Periodicidad } from './expediente';
 import type { PolizaDetalle } from './polizas';
+import {
+  cuerpoDeRiesgo,
+  riesgosDeBorrador,
+  validarRiesgos,
+  type RiesgoFormulario,
+} from './riesgos';
 
 export type TipoPoliza = 'Individual' | 'Colectiva' | 'Agrupadora';
 
 export const TIPOS_POLIZA: TipoPoliza[] = ['Individual', 'Colectiva', 'Agrupadora'];
-export const TIPOS_COLECTIVO = ['Empleados', 'Deudores', 'Estudiantes', 'Asociados'];
+// HU-050 CA-1: «Empresarial» (p. ej. la empresa que asegura los carros de sus empleados).
+export const TIPOS_COLECTIVO = ['Empleados', 'Deudores', 'Estudiantes', 'Asociados', 'Empresarial'];
 export const CRITERIOS_AGRUPACION = ['Por cliente', 'Por ramo', 'Por aseguradora'];
 
 export const MENSAJE_OBLIGATORIO = 'Este campo es obligatorio';
@@ -46,6 +53,8 @@ export type FormularioPoliza = {
   periodicidad: Periodicidad;
   /** HU-044 D4: notas libres (opcional, hasta 2000 caracteres); la renovación no las hereda. */
   observaciones: string;
+  /** HU-050: riesgos de la Colectiva (vehículos o personas); en otro tipo no viajan. */
+  riesgos: RiesgoFormulario[];
 };
 
 /** HU-044 D4: largo máximo de las observaciones (el backend lo valida igual). */
@@ -76,15 +85,33 @@ export function formularioVacio(): FormularioPoliza {
     fecha_expedicion: '',
     periodicidad: 'Unica',
     observaciones: '',
+    riesgos: [],
   };
 }
 
-export type Errores = Partial<Record<keyof FormularioPoliza, string>>;
+/**
+ * Errores por campo del formulario. HU-050: los de los riesgos usan la ruta del API
+ * (`riesgos`, `riesgos[2].placa`).
+ */
+export type Errores = Partial<Record<keyof FormularioPoliza, string>> & { [ruta: `riesgos${string}`]: string | undefined };
+
+/** HU-050: lo que el asistente sabe del ramo elegido (¿los riesgos llevan placa?). */
+export type ContextoPaso = { conPlaca?: boolean };
+
+/** HU-050 D9: en la Colectiva de vehículos, o con riesgos, los asegurados son los riesgos. */
+export function aseguradosDerivados(f: FormularioPoliza, contexto: ContextoPaso = {}): boolean {
+  return f.tipo === 'Colectiva' && (!!contexto.conPlaca || f.riesgos.length > 0);
+}
+
+/** HU-050 CA-4: con riesgos, la prima neta de la Colectiva es su suma. */
+export function primaDeRiesgos(f: FormularioPoliza): boolean {
+  return f.tipo === 'Colectiva' && f.riesgos.length > 0;
+}
 
 const vacio = (texto: string) => texto.trim() === '';
 
 /** CA-2 / CA-3 / CA-4: lo que falta o no cuadra en un paso. El backend valida lo mismo. */
-export function validarPaso(paso: number, f: FormularioPoliza): Errores {
+export function validarPaso(paso: number, f: FormularioPoliza, contexto: ContextoPaso = {}): Errores {
   const e: Errores = {};
   if (paso === 1) {
     if (vacio(f.numero)) e.numero = MENSAJE_OBLIGATORIO;
@@ -93,7 +120,10 @@ export function validarPaso(paso: number, f: FormularioPoliza): Errores {
     if (f.ramo_id === null) e.ramo_id = MENSAJE_OBLIGATORIO;
     if (f.tipo === 'Colectiva') {
       if (vacio(f.tipo_colectivo)) e.tipo_colectivo = MENSAJE_OBLIGATORIO;
-      if (vacio(f.numero_asegurados)) e.numero_asegurados = MENSAJE_OBLIGATORIO;
+      // HU-050: con riesgos (o en vehículos) el número de asegurados sale de ellos.
+      if (aseguradosDerivados(f, contexto)) {
+        // Nada que escribir.
+      } else if (vacio(f.numero_asegurados)) e.numero_asegurados = MENSAJE_OBLIGATORIO;
       else if (Number(f.numero_asegurados) < 1) e.numero_asegurados = MENSAJE_ASEGURADOS;
     }
     if (f.tipo === 'Agrupadora' && vacio(f.criterio_agrupacion)) e.criterio_agrupacion = MENSAJE_OBLIGATORIO;
@@ -104,6 +134,10 @@ export function validarPaso(paso: number, f: FormularioPoliza): Errores {
     // Fechas ISO (aaaa-mm-dd): se comparan como texto.
     if (!e.fecha_inicio && !e.fecha_fin && f.fecha_fin <= f.fecha_inicio) e.fecha_fin = MENSAJE_FIN;
     if (f.tipo === 'Individual' && vacio(f.riesgo)) e.riesgo = MENSAJE_OBLIGATORIO;
+    if (f.tipo === 'Colectiva') {
+      const fechas = !e.fecha_inicio && !e.fecha_fin ? { inicio: f.fecha_inicio, fin: f.fecha_fin } : {};
+      Object.assign(e, validarRiesgos(f.riesgos, { conPlaca: !!contexto.conPlaca, ...fechas }));
+    }
   }
   if (paso === 3) {
     if (vacio(f.prima_neta)) e.prima_neta = MENSAJE_OBLIGATORIO;
@@ -145,6 +179,12 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   fecha_expedicion: 4,
 };
 
+/** Paso de un campo del API; los de los riesgos (`riesgos[2].placa`) viven en el paso 2. */
+export function pasoDeCampo(campo: string): number | undefined {
+  if (campo === 'riesgos' || campo.startsWith('riesgos[')) return 2;
+  return PASO_DE_CAMPO[campo];
+}
+
 /** "1.234.567" o "$ 1.234.567" → "1234567". */
 export const soloDigitos = (texto: string) => texto.replace(/\D/g, '');
 
@@ -182,6 +222,8 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     fecha_expedicion: opcional(f.fecha_expedicion),
     periodicidad: f.periodicidad,
     observaciones: f.observaciones.trim(),
+    // HU-050: la placa sólo si el ramo es de vehículos; el backend lo vuelve a decidir.
+    riesgos: f.tipo === 'Colectiva' ? f.riesgos.map((r) => cuerpoDeRiesgo(r, true)) : [],
   };
 }
 
@@ -259,6 +301,11 @@ export function formularioDeBorrador(datos: Partial<FormularioPoliza>): Formular
   const base = formularioVacio();
   const resultado = { ...base } as Record<string, unknown>;
   for (const clave of Object.keys(base)) {
+    if (clave === 'riesgos') {
+      // HU-050 CA-5: los riesgos del borrador, sólo con sus textos.
+      resultado.riesgos = riesgosDeBorrador((datos as Record<string, unknown>).riesgos);
+      continue;
+    }
     const valor = (datos as Record<string, unknown>)[clave];
     if (valor !== undefined && (valor === null || typeof valor === typeof (base as Record<string, unknown>)[clave] || (base as Record<string, unknown>)[clave] === null)) {
       resultado[clave] = valor;
@@ -300,6 +347,14 @@ export type PropuestaRenovacion = {
     valor_asegurado: string;
     vendedor_id: number | null;
     periodicidad: Periodicidad;
+    /** HU-050 D8: los riesgos activos, con la fecha de ingreso de la renovación. */
+    riesgos?: {
+      fecha_ingreso: string;
+      placa: string;
+      nombre_asegurado: string;
+      numero_identificacion: string;
+      prima_neta: string;
+    }[];
   };
 };
 
@@ -332,6 +387,13 @@ export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza
     valor_asegurado: pesosEnteros(d.valor_asegurado),
     vendedor_id: d.vendedor_id,
     periodicidad: d.periodicidad,
+    riesgos: (d.riesgos ?? []).map((r) => ({
+      fecha_ingreso: r.fecha_ingreso,
+      placa: r.placa,
+      nombre_asegurado: r.nombre_asegurado,
+      numero_identificacion: r.numero_identificacion,
+      prima_neta: pesosEnteros(r.prima_neta),
+    })),
   };
 }
 
