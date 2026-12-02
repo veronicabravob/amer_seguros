@@ -314,6 +314,8 @@ def contadores(poliza: Poliza) -> dict:
         "anexos": poliza.anexos.count(),
         "archivos": poliza.archivos.filter(eliminado=False).count(),
         "siniestros": poliza.siniestros.count(),
+        # HU-050: riesgos activos de la colectiva.
+        "riesgos": poliza.riesgos.filter(estado="Activo").count(),
     }
 
 
@@ -457,7 +459,11 @@ def editar_observaciones(usuario, poliza_id: int, observaciones: str, request=No
 
 
 def documentos_requeridos(
-    usuario, ramo_id: int, cliente_id: int | None = None, origen_id: int | None = None
+    usuario,
+    ramo_id: int,
+    cliente_id: int | None = None,
+    origen_id: int | None = None,
+    tipo: str | None = None,
 ) -> list[dict]:
     """`GET /api/polizas/documentos-requeridos` (HU-032 D4): lo que pedirá la emisión."""
     from apps.clientes.models import Cliente
@@ -465,7 +471,7 @@ def documentos_requeridos(
     ramo = Ramo.objects.select_related("ramo_principal").get(pk=ramo_id)
     cliente = Cliente.objects.filter(pk=cliente_id).first() if cliente_id else None
     origen = obtener_poliza(usuario, origen_id) if origen_id else None
-    return documentos.requeridos(ramo, cliente, origen)
+    return documentos.requeridos(ramo, cliente, origen, tipo)
 
 
 def _disponibilidad_anexos(poliza: Poliza) -> dict:

@@ -167,10 +167,17 @@ class RamoOut(Schema):
     comisiones: list[ComisionOut]
     aseguradora_principal: str | None
     adicionales: int
+    riesgos_con_placa: bool = Field(
+        False, description="HU-050: línea de vehículos (los riesgos de la colectiva llevan placa)"
+    )
 
     @staticmethod
     def resolve_ramo_principal(obj):
         return obj.ramo_principal.nombre
+
+    @staticmethod
+    def resolve_riesgos_con_placa(obj):
+        return obj.ramo_principal.riesgos_con_placa
 
     @staticmethod
     def resolve_comisiones(obj):

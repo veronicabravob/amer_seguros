@@ -38,6 +38,8 @@ from apps.parametros.api import router as parametros_router
 from apps.polizas.api import router as polizas_router
 from apps.polizas.api_expediente import archivos_router, siniestros_router
 from apps.polizas.api_expediente import router as expediente_router
+from apps.polizas.api_riesgos import riesgos_router
+from apps.polizas.api_riesgos import router as riesgos_poliza_router
 from apps.sedes.api import router as sedes_router
 from apps.tablero.api import router as tablero_router
 from apps.usuarios.api import router as auth_router
@@ -71,6 +73,8 @@ api.add_router("/notificaciones", notificaciones_router)
 api.add_router("/polizas", expediente_router)
 api.add_router("/archivos", archivos_router)
 api.add_router("/siniestros", siniestros_router)
+api.add_router("/polizas", riesgos_poliza_router)  # HU-050
+api.add_router("/riesgos", riesgos_router)
 api.add_router("/vendedores", vendedores_router)
 api.add_router("/comisiones", comisiones_router)
 # HU-033: módulo Cobros de la agencia (Por cobrar; HU-034 a HU-037 agregan sus rutas).

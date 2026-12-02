@@ -36,9 +36,10 @@ from apps.comisiones.models import ComisionAnualVendedor, Vendedor
 from apps.comisiones.schemas import ComisionAnualIn, VendedorIn
 from apps.parametros.models import Cobertura, EstadoSiniestro, MotivoPoliza
 from apps.parametros.schemas import CatalogoIn, EstadoSiniestroIn, MotivoIn
-from apps.polizas.models import Anexo, GestionCobro, PagoCobro, Poliza, Siniestro
+from apps.polizas.models import Anexo, GestionCobro, PagoCobro, Poliza, RiesgoPoliza, Siniestro
 from apps.polizas.schemas import PolizaIn
 from apps.polizas.schemas_expediente import AnexoIn, GestionIn, PagoIn, SiniestroIn
+from apps.polizas.schemas_riesgos import RetiroRiesgoIn, RiesgoIn
 from apps.sedes.models import Sede
 from apps.sedes.schemas import SedeIn
 from apps.usuarios.models import Usuario
@@ -65,6 +66,8 @@ PARES = [
     (GestionIn, GestionCobro),
     (PagoIn, PagoCobro),
     (SiniestroIn, Siniestro),
+    (RiesgoIn, RiesgoPoliza),  # HU-050
+    (RetiroRiesgoIn, RiesgoPoliza),
     (SedeIn, Sede),
     (UsuarioCrearIn, Usuario),
     (UsuarioEditarIn, Usuario),
@@ -75,6 +78,7 @@ RENOMBRADOS = {
     (AnularReciboIn, "motivo"): "motivo_anulacion",
     (AnularGiroIn, "motivo"): "motivo_anulacion",
     (RamoIn, "ramo_principal"): None,  # nombre de la línea (se busca), no una columna
+    (RetiroRiesgoIn, "observacion"): "observacion_retiro",  # HU-050
 }
 
 # Entradas que el servicio normaliza antes de guardar: se admite más texto que la columna

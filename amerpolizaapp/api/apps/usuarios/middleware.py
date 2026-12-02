@@ -25,6 +25,8 @@ RUTAS_MULTIPART = (
     re.compile(r"^/api/clientes/\d+/archivos/?$"),
     re.compile(r"^/api/polizas/con-documentos/?$"),
     re.compile(r"^/api/polizas/\d+/renovar/con-documentos/?$"),
+    # HU-050 D6: la tarjeta de propiedad de un riesgo de la colectiva.
+    re.compile(r"^/api/riesgos/\d+/tarjeta/?$"),
 )
 
 
