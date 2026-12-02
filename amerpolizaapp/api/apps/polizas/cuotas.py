@@ -257,15 +257,32 @@ def _fijar_periodicidad(poliza: Poliza) -> str:
     return origen
 
 
+def _vence_anexo(poliza: Poliza) -> date | None:
+    """HU-054 D4: 30 días después del inicio del último anexo con prima (o `None`)."""
+    ultimo = (
+        poliza.anexos.exclude(prima_neta__isnull=True)
+        .exclude(prima_neta=0)
+        .order_by("-fecha_inicio")
+        .values_list("fecha_inicio", flat=True)
+        .first()
+    )
+    return ultimo + timedelta(days=DIAS_PLAZO_PAGO) if ultimo else None
+
+
 def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> list[tuple]:
-    """D5.2 y D5.4: el pendiente repartido en las fechas del plan que no ocupa una conservada."""
+    """D5.2 y D5.4: el pendiente repartido en las fechas del plan que no ocupa una conservada.
+
+    Si todas las fechas están ocupadas (póliza pagada), una cuota que vence 30 días después del
+    inicio del último anexo con prima (HU-054 D4) o, sin anexos, en la última fecha del plan.
+    """
     if pendiente <= CERO:
         return []
     ideales = fechas_de_vencimiento(poliza.periodicidad, poliza.fecha_inicio, poliza.fecha_fin)
     ocupadas = {c.fecha_vencimiento for c in conservadas}
     fechas = [f for f in ideales if f not in ocupadas]
     if not fechas:
-        fechas = [max([ideales[-1], *ocupadas])]
+        anexo = _vence_anexo(poliza) if poliza.pk else None
+        fechas = [anexo] if anexo else [max([ideales[-1], *ocupadas])]
     valores = repartir(pendiente, len(fechas))
     return list(zip(fechas, valores, strict=False))
 

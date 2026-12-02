@@ -34,6 +34,11 @@ def numero_para_buscar(numero: str | None) -> str:
     return normalizar(numero)
 
 
+def _monto(nombre: str) -> models.DecimalField:
+    """Monto con signo (HU-054: los de un anexo de devolución son negativos)."""
+    return models.DecimalField(nombre, max_digits=14, decimal_places=2, default=Decimal("0"))
+
+
 def _dinero(nombre: str, **extra) -> models.DecimalField:
     return models.DecimalField(
         nombre,
@@ -380,12 +385,19 @@ class BorradorPoliza(models.Model):
 
 
 class Anexo(ModeloAuditable):
-    """Anexo que modifica una póliza en vigor (HU-027, design D1).
+    """Anexo que modifica una póliza en vigor (HU-027 design D1; HU-054 design D2).
 
     Pertenece siempre a una póliza y nunca cambia su número (RN-1). `numero` es el consecutivo de
-    la póliza (RN-2). Si cambia prima o valor asegurado, guarda la liquidación anterior y la nueva
-    (RN-3, D6); si no, ambas quedan vacías.
+    la póliza (RN-2). HU-054: la prima del anexo es un valor **adicional** (o una devolución, con
+    signo negativo) liquidado con los porcentajes congelados de la póliza; sus montos se suman a
+    los de la póliza. `prima_neta` en `None` = anexo sin movimiento de prima. El valor asegurado
+    sigue siendo un reemplazo. `liquidacion_anterior/nueva` guardan la liquidación de la póliza
+    antes y después del anexo (vacías si el anexo no cambió valores).
     """
+
+    class TipoMovimiento(models.TextChoices):
+        COBRO = "cobro", "Cobro adicional"
+        DEVOLUCION = "devolucion", "Devolución"
 
     poliza = models.ForeignKey(
         Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="anexos"
@@ -398,11 +410,27 @@ class Anexo(ModeloAuditable):
         limit_choices_to={"anexo": True},
         related_name="anexos",
     )
-    fecha = models.DateField("fecha del anexo")
+    fecha_inicio = models.DateField("fecha de inicio del anexo")
+    # HU-054 D7: nula sólo en la base (los anexos anteriores la toman de su fecha en la migración);
+    # el servicio y la importación siempre la escriben.
+    fecha_expedicion = models.DateField(
+        "fecha de expedición del anexo",
+        null=True,
+        blank=True,
+        validators=[validar_anio_razonable],
+    )
     descripcion = models.CharField("descripción", max_length=500)
     prima_neta = models.DecimalField(
-        "nueva prima neta", max_digits=14, decimal_places=2, null=True, blank=True
+        "prima neta del anexo", max_digits=14, decimal_places=2, null=True, blank=True
     )
+    valor_iva = _monto("IVA del anexo")
+    prima_total = _monto("prima del anexo con IVA")
+    total_pagar = _monto("total a pagar del anexo")
+    valor_comision = _monto("comisión del anexo")
+    valor_retencion = _monto("retención del anexo")
+    valor_retencion_iva = _monto("ReteIVA del anexo")
+    valor_retencion_ica = _monto("ReteICA del anexo")
+    comision_neta = _monto("comisión neta del anexo")
     valor_asegurado = models.DecimalField(
         "nuevo valor asegurado", max_digits=14, decimal_places=2, null=True, blank=True
     )
@@ -427,6 +455,33 @@ class Anexo(ModeloAuditable):
     @property
     def cambia_valores(self) -> bool:
         return bool(self.liquidacion_nueva)
+
+    @property
+    def tiene_prima(self) -> bool:
+        return bool(self.prima_neta)
+
+    @property
+    def tipo_movimiento(self) -> str | None:
+        """`cobro`, `devolucion` o `None` (sin prima), según el signo de la prima."""
+        if not self.prima_neta:
+            return None
+        if self.prima_neta < 0:
+            return self.TipoMovimiento.DEVOLUCION
+        return self.TipoMovimiento.COBRO
+
+
+# HU-054 D2: los montos del anexo que se suman a la liquidación de la póliza.
+MONTOS_ANEXO = (
+    "prima_neta",
+    "valor_iva",
+    "prima_total",
+    "total_pagar",
+    "valor_comision",
+    "valor_retencion",
+    "valor_retencion_iva",
+    "valor_retencion_ica",
+    "comision_neta",
+)
 
 
 def ruta_archivo(instancia, nombre: str) -> str:

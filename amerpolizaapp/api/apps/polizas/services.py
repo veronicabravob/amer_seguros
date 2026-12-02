@@ -377,6 +377,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         },
         # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
         "liquidacion": liquidacion_guardada(poliza, ve_comision),
+        # HU-054 CA-7: la póliza guarda el total; aquí, la prima inicial y la de los anexos.
+        "anexos_valores": _valores_de_anexos(poliza),
         "contadores": contadores(poliza),
         "puede_editar": puede_editar(usuario, poliza),
         # HU-016 D4 y D7: si se puede renovar (y por qué no) y la cadena de renovaciones.
@@ -514,6 +516,12 @@ def _sin_comision(datos: dict, ve_comision: bool) -> dict:
     if not ve_comision:
         datos.update(dict.fromkeys(CAMPOS_DE_COMISION))
     return datos
+
+
+def _valores_de_anexos(poliza: Poliza) -> dict | None:
+    from .anexos import resumen_valores
+
+    return resumen_valores(poliza)
 
 
 def liquidacion_guardada(poliza: Poliza, ve_comision: bool) -> dict:

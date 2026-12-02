@@ -1,4 +1,6 @@
-"""HU-027: anexos de póliza (apps.polizas.anexos, design D1–D9)."""
+"""HU-027: anexos de póliza (apps.polizas.anexos, design D1–D9).
+
+HU-054 cambió la prima del anexo a un valor adicional: las pruebas de liquidación ya lo usan."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -32,7 +34,13 @@ def poliza(crear_poliza, usuario_admin):
 
 
 def datos(motivo, **extra):
-    return {"motivo_id": motivo.pk, "fecha": HOY, "descripcion": "Sube el valor", **extra}
+    return {
+        "motivo_id": motivo.pk,
+        "fecha_expedicion": HOY,
+        "fecha_inicio": HOY,
+        "descripcion": "Sube el valor",
+        **extra,
+    }
 
 
 # --- CA-1 / RN-2: registro y consecutivo ----------------------------------------------------
@@ -122,7 +130,11 @@ def test_hu027_ca4_poliza_no_vigente(crear_poliza, motivo, usuario_admin, extra,
     assert anexos.disponibilidad(poliza) == anexos.Disponibilidad(False, mensaje)
 
     with pytest.raises(ReglaDeNegocio) as error:
-        anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha=poliza.fecha_inicio))
+        anexos.registrar(
+            usuario_admin,
+            poliza.pk,
+            datos(motivo, fecha_inicio=poliza.fecha_inicio, fecha_expedicion=poliza.fecha_inicio),
+        )
     assert error.value.codigo == "poliza_no_vigente"
     assert error.value.mensaje == mensaje
     assert not Anexo.objects.exists()
@@ -144,30 +156,45 @@ def test_hu027_ca5_fecha_fuera_de_la_vigencia(poliza, motivo, usuario_admin, del
     fecha = fecha + timedelta(days=delta) if delta > 0 else fecha
 
     with pytest.raises(ValidationError) as error:
-        anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha=fecha))
-    assert error.value.message_dict["fecha"][0].startswith("La fecha del anexo debe estar")
+        anexos.registrar(
+            usuario_admin, poliza.pk, datos(motivo, fecha_inicio=fecha, fecha_expedicion=fecha)
+        )
+    assert error.value.message_dict["fecha_inicio"][0].startswith("La fecha de inicio del anexo")
 
 
 def test_hu027_ca5_bordes_de_la_vigencia_se_admiten(poliza, motivo, usuario_admin):
     for fecha in (poliza.fecha_inicio, poliza.fecha_fin):
-        anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha=fecha))
+        anexos.registrar(
+            usuario_admin, poliza.pk, datos(motivo, fecha_inicio=fecha, fecha_expedicion=fecha)
+        )
     assert poliza.anexos.count() == 2
 
 
 def test_hu027_ca5_sin_fecha(poliza, motivo, usuario_admin):
     with pytest.raises(ValidationError) as error:
-        anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha=None))
-    assert "fecha" in error.value.message_dict
+        anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha_inicio=None))
+    assert "fecha_inicio" in error.value.message_dict
 
 
-# --- CA-3 / RN-3: nueva liquidación --------------------------------------------------------
+def test_hu054_fecha_es_sinonimo_de_fecha_inicio(poliza, motivo, usuario_admin):
+    entrada = datos(motivo)
+    entrada["fecha"] = entrada.pop("fecha_inicio")
+    assert anexos.registrar(usuario_admin, poliza.pk, entrada).fecha_inicio == HOY
 
 
-def test_hu027_rn3_cambio_de_prima_liquida_de_nuevo_y_conserva_la_anterior(
-    poliza, motivo, usuario_admin
-):
-    anexo = anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("1200000")))
+# --- CA-3 / RN-3 (HU-054 D2): la prima del anexo se suma ------------------------------------
 
+
+def test_hu054_rn3_la_prima_del_anexo_se_suma_y_conserva_la_anterior(poliza, motivo, usuario_admin):
+    anexo = anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("200000")))
+
+    assert (anexo.prima_neta, anexo.valor_iva, anexo.prima_total) == (
+        D("200000"),
+        D("38000"),
+        D("238000"),
+    )
+    assert anexo.total_pagar == D("238000")
+    assert anexo.valor_comision == D("30000")
     poliza.refresh_from_db()
     assert (poliza.prima_neta, poliza.valor_iva, poliza.prima_total) == (
         D("1200000"),
@@ -175,7 +202,7 @@ def test_hu027_rn3_cambio_de_prima_liquida_de_nuevo_y_conserva_la_anterior(
         D("1428000"),
     )
     assert poliza.total_pagar == D("1428000")
-    # Comisión de la agencia sobre la nueva prima neta con el 15 % congelado.
+    # Comisión de la agencia: la de la póliza más la del anexo, con el 15 % congelado.
     assert poliza.valor_comision == D("180000")
     anexo.refresh_from_db()
     assert anexo.cambia_valores
@@ -184,16 +211,22 @@ def test_hu027_rn3_cambio_de_prima_liquida_de_nuevo_y_conserva_la_anterior(
     assert D(anexo.liquidacion_nueva["prima_total"]) == D("1428000")
 
 
-def test_hu027_rn3_usa_los_porcentajes_congelados_no_los_del_ramo(
-    crear_poliza, motivo, usuario_admin
-):
+def test_hu054_usa_los_porcentajes_congelados_y_no_suma_gastos(crear_poliza, motivo, usuario_admin):
     poliza = crear_poliza(
-        asesor=usuario_admin, pct_iva=D("5"), gastos_expedicion=D("10000"), pct_comision=D("8")
+        asesor=usuario_admin,
+        pct_iva=D("5"),
+        valor_iva=D("50000"),
+        prima_total=D("1050000"),
+        gastos_expedicion=D("10000"),
+        total_pagar=D("1060000"),
+        pct_comision=D("8"),
+        valor_comision=D("80000"),
     )
-    anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("2000000")))
+    anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("1000000")))
 
     poliza.refresh_from_db()
     assert poliza.valor_iva == D("100000")
+    assert poliza.gastos_expedicion == D("10000")
     assert poliza.total_pagar == D("2110000")
     assert poliza.valor_comision == D("160000")
 
@@ -205,26 +238,30 @@ def test_hu027_ca3_solo_valor_asegurado(poliza, motivo, usuario_admin):
     assert poliza.valor_asegurado == D("80000000")
     assert poliza.prima_neta == D("1000000")
     assert anexo.prima_neta is None
+    assert anexo.tipo_movimiento is None
     assert anexo.valor_asegurado == D("80000000")
     evento = Bitacora.objects.filter(entidad_id=str(poliza.pk)).first()
     assert evento.datos["cambios"] == {"valor_asegurado": {"antes": "0.00", "despues": "80000000"}}
 
 
 def test_hu027_ca3_los_valores_anteriores_quedan_en_la_actividad(poliza, motivo, usuario_admin):
-    anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("1200000")))
+    anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=D("200000")))
 
     evento = Bitacora.objects.filter(entidad_id=str(poliza.pk)).first()
-    assert evento.datos["cambios"]["prima_neta"] == {"antes": "1000000.00", "despues": "1200000"}
+    assert evento.datos["cambios"]["prima_neta"] == {
+        "antes": "1000000.00",
+        "despues": "1200000.00",
+    }
     assert evento.datos["cambios"]["prima_total"]["antes"] == "1190000.00"
+    assert evento.datos["tipo_movimiento"] == "cobro"
 
 
-def test_hu027_sin_cambio_de_valores_no_hay_liquidacion(poliza, motivo, usuario_admin):
-    mismo = anexos.registrar(usuario_admin, poliza.pk, datos(motivo, prima_neta=poliza.prima_neta))
-    nada = anexos.registrar(usuario_admin, poliza.pk, datos(motivo))
+def test_hu027_sin_prima_ni_valor_no_hay_liquidacion(poliza, motivo, usuario_admin):
+    anexo = anexos.registrar(usuario_admin, poliza.pk, datos(motivo))
 
-    for anexo in (mismo, nada):
-        assert not anexo.cambia_valores
-        assert anexo.liquidacion_anterior == {} and anexo.prima_neta is None
+    assert not anexo.cambia_valores
+    assert anexo.liquidacion_anterior == {} and anexo.prima_neta is None
+    assert anexo.prima_total == 0
     poliza.refresh_from_db()
     assert poliza.prima_total == D("1190000")
 
@@ -266,18 +303,28 @@ def test_hu027_d8_el_asesor_solo_en_sus_polizas(crear_poliza, motivo, usuario_as
 
 def test_hu027_endpoints_crear_listar_y_contador(poliza, motivo, cliente_admin):
     url = f"/api/polizas/{poliza.pk}/anexos"
-    r = cliente_admin.post(url, datos(motivo, fecha=HOY.isoformat(), prima_neta="1200000"))
+    hoy = HOY.isoformat()
+    r = cliente_admin.post(
+        url, datos(motivo, fecha_inicio=hoy, fecha_expedicion=hoy, prima_neta="200000")
+    )
     assert r.status_code == 201, r.content
     cuerpo = r.json()
     assert cuerpo["numero"] == 1
     assert cuerpo["motivo"] == "Cambio valor asegurado"
     assert cuerpo["cambia_valores"] is True
+    assert (cuerpo["fecha"], cuerpo["fecha_inicio"], cuerpo["fecha_expedicion"]) == (hoy,) * 3
+    assert cuerpo["tipo_movimiento"] == "cobro"
+    assert cuerpo["prima_neta"] == "200000.00"
+    assert cuerpo["prima_total"] == "238000.00"
     assert cuerpo["anterior"]["prima_neta"] == "1000000.00"
-    assert cuerpo["nueva"]["total_pagar"] == "1428000"
+    assert cuerpo["nueva"]["total_pagar"] == "1428000.00"
     assert "valor_comision" not in cuerpo["nueva"]
+    assert "valor_comision" not in cuerpo
     assert cuerpo["creado_por"] == "Laura Gómez"
 
-    cliente_admin.post(url, datos(motivo, fecha=HOY.isoformat(), descripcion="Otro"))
+    cliente_admin.post(
+        url, datos(motivo, fecha_inicio=hoy, fecha_expedicion=hoy, descripcion="Otro")
+    )
     lista = cliente_admin.get(url).json()
     assert [a["numero"] for a in lista] == [2, 1]
     assert lista[0]["anterior"] is None
@@ -286,12 +333,21 @@ def test_hu027_endpoints_crear_listar_y_contador(poliza, motivo, cliente_admin):
     assert detalle["contadores"]["anexos"] == 2
     assert detalle["anexos"] == {"disponible": True, "motivo": ""}
     assert detalle["liquidacion"]["prima_total"] == "1428000.00"
+    assert detalle["anexos_valores"] == {
+        "cantidad": 1,
+        "prima_neta_inicial": "1000000.00",
+        "prima_neta_anexos": "200000.00",
+        "prima_total_inicial": "1190000.00",
+        "prima_total_anexos": "238000.00",
+    }
 
 
 def test_hu027_endpoint_errores(crear_poliza, motivo, cliente_admin, usuario_admin):
     vencida = crear_poliza(asesor=usuario_admin, inicio=-400, fin=-1)
+    fin = vencida.fecha_fin.isoformat()
     r = cliente_admin.post(
-        f"/api/polizas/{vencida.pk}/anexos", datos(motivo, fecha=vencida.fecha_fin.isoformat())
+        f"/api/polizas/{vencida.pk}/anexos",
+        datos(motivo, fecha_inicio=fin, fecha_expedicion=fin),
     )
     assert r.status_code == 409
     assert r.json()["codigo"] == "poliza_no_vigente"
@@ -302,13 +358,17 @@ def test_hu027_endpoint_errores(crear_poliza, motivo, cliente_admin, usuario_adm
 
     vigente = crear_poliza(asesor=usuario_admin)
     fuera = (vigente.fecha_fin + timedelta(days=1)).isoformat()
-    r = cliente_admin.post(f"/api/polizas/{vigente.pk}/anexos", datos(motivo, fecha=fuera))
+    r = cliente_admin.post(
+        f"/api/polizas/{vigente.pk}/anexos",
+        datos(motivo, fecha_inicio=fuera, fecha_expedicion=HOY.isoformat()),
+    )
     assert r.status_code == 422
-    assert r.json()["campo"] == "fecha"
+    assert r.json()["campo"] == "fecha_inicio"
 
     assert (
         cliente_admin.post(
-            "/api/polizas/999999/anexos", datos(motivo, fecha="2026-06-15")
+            "/api/polizas/999999/anexos",
+            datos(motivo, fecha_inicio="2026-06-15", fecha_expedicion="2026-06-15"),
         ).status_code
         == 404
     )
@@ -321,8 +381,10 @@ def test_hu027_endpoint_permisos(poliza, motivo, cliente_de, crear_usuario, clie
     url = f"/api/polizas/{poliza.pk}/anexos"
 
     assert cobros.get(url).status_code == 200
-    assert cobros.post(url, datos(motivo, fecha=HOY.isoformat())).status_code == 403
+    hoy = HOY.isoformat()
+    entrada = datos(motivo, fecha_inicio=hoy, fecha_expedicion=hoy)
+    assert cobros.post(url, entrada).status_code == 403
     # El asesor tiene la acción, pero la póliza no es suya (alcance "propias").
-    assert asesor.post(url, datos(motivo, fecha=HOY.isoformat())).status_code == 403
+    assert asesor.post(url, entrada).status_code == 403
     assert cliente_api.get(url).status_code == 401
     assert not Anexo.objects.exists()
