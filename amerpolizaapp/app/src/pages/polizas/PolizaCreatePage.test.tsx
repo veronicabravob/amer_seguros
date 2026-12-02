@@ -15,6 +15,9 @@ import { ConSesion } from '../../test/sesion';
 import { usuarioDePrueba } from '../../test/usuario';
 import PolizaCreatePage from './PolizaCreatePage';
 
+// Cada recorrido del asistente tarda de 3 a 5 s en un equipo cargado: más que los 5 s por omisión.
+vi.setConfig({ testTimeout: 15000 });
+
 vi.mock('../../api/emision', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/emision')>()),
   listarVendedoresAsignables: vi.fn(),
@@ -159,6 +162,11 @@ async function pasoDos(usuario: ReturnType<typeof userEvent.setup>) {
   fireEvent.change(screen.getByTestId('campo-fecha_inicio'), { target: { value: '2026-12-01' } });
   fireEvent.change(screen.getByTestId('campo-fecha_fin'), { target: { value: '2027-12-01' } });
   await usuario.type(screen.getByTestId('campo-riesgo'), 'Placa ABC-123');
+}
+
+/** HU-051: la fecha de expedición es obligatoria y no se propone. */
+function expedicion(valor = '2026-11-30') {
+  fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: valor } });
 }
 
 describe('HU-014 · asistente de emisión', () => {
@@ -336,7 +344,12 @@ describe('HU-014 · asistente de emisión', () => {
     expect(screen.getByTestId('resumen-aseguradora')).toHaveTextContent('Allianz Seguros');
     expect(screen.getByTestId('resumen-total')).toHaveTextContent('$ 1.235.220');
     expect(screen.getByTestId('resumen-comision')).toHaveTextContent('$ 200.000');
-    expect(screen.getByTestId('campo-fecha_expedicion')).not.toHaveValue('');
+    // HU-051: sin valor propuesto; sin ella no se crea la póliza.
+    expect(screen.getByTestId('campo-fecha_expedicion')).toHaveValue('');
+    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+    expect(screen.getByTestId('error-fecha_expedicion')).toHaveTextContent('La fecha de expedición es obligatoria');
+    expect(emision.emitirPoliza).not.toHaveBeenCalled();
+    expedicion();
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
 
     expect(await screen.findByText('listado')).toBeInTheDocument();
@@ -361,6 +374,7 @@ describe('HU-014 · asistente de emisión', () => {
     await usuario.click(screen.getByTestId('btn-siguiente'));
     await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
+    expedicion();
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
 
     expect(await screen.findByTestId('error-numero')).toHaveTextContent('Ya existe una póliza');
@@ -472,7 +486,15 @@ describe('HU-014 · asistente de emisión', () => {
 describe('api/emision', () => {
   it('validarPaso, cuerpoDeEmision y formularioDeBorrador', () => {
     const f = { ...emision.formularioVacio(), tipo: 'Colectiva' as const, numero_asegurados: '3', tipo_colectivo: 'Empleados' };
-    expect(emision.validarPaso(4, { ...f, vendedor_id: null })).toEqual({ vendedor_id: 'Este campo es obligatorio' });
+    expect(emision.validarPaso(4, { ...f, vendedor_id: null })).toEqual({
+      vendedor_id: 'Este campo es obligatorio',
+      fecha_expedicion: 'La fecha de expedición es obligatoria',
+    });
+    // HU-051: obligatoria y no posterior al inicio.
+    expect(emision.validarPaso(4, { ...f, vendedor_id: 1, fecha_expedicion: '2026-01-01', fecha_inicio: '2026-01-01' })).toEqual({});
+    expect(emision.validarPaso(4, { ...f, vendedor_id: 1, fecha_expedicion: '2026-01-02', fecha_inicio: '2026-01-01' })).toEqual({
+      fecha_expedicion: 'La fecha de expedición no puede ser posterior al inicio',
+    });
     expect(emision.validarPaso(3, { ...f, prima_neta: '0' })).toEqual({ prima_neta: 'La prima debe ser mayor que cero' });
     expect(emision.validarPaso(2, { ...f, fecha_inicio: '2026-01-01', fecha_fin: '2027-01-01' })).toEqual({});
     const cuerpo = emision.cuerpoDeEmision({ ...f, pct_iva: ' 19,5 ', polizas_a_agrupar: '4', valor_asegurado: '' });
@@ -574,6 +596,7 @@ describe('HU-016 · asistente en modo renovación', () => {
     await screen.findByTestId('renovacion-origen');
     await usuario.type(screen.getByTestId('campo-numero'), 'AUT-2027');
     await usuario.click(screen.getByTestId('paso-4'));
+    expedicion('2026-12-11');
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
 
     expect(await screen.findByText('detalle nuevo')).toBeInTheDocument();
@@ -630,6 +653,7 @@ describe('HU-032 · documentos obligatorios en el paso 4', () => {
     await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
     expect(paso()).toHaveTextContent('Paso 4 de 4');
+    expedicion();
   }
 
   it('sin los documentos no guarda y marca cada uno', async () => {
@@ -783,6 +807,7 @@ describe('HU-032 · documentos obligatorios en el paso 4', () => {
     await screen.findByTestId('renovacion-origen');
     await usuario.type(screen.getByTestId('campo-numero'), 'AUT-2027');
     await usuario.click(screen.getByTestId('paso-4'));
+    expedicion('2026-12-11');
 
     expect(await screen.findByTestId('documento-tarjeta_propiedad-cumplido')).toHaveTextContent(
       'Se toma de la póliza anterior',
@@ -833,6 +858,7 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
     await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
     expect(paso()).toHaveTextContent('Paso 4 de 4');
+    expedicion();
   }
 
   it('D2 · un número de la misma aseguradora avisa, enlaza a la póliza y no deja avanzar', async () => {

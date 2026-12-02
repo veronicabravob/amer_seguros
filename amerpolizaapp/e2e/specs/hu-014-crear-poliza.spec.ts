@@ -169,12 +169,14 @@ test.describe('Requirement · Número de póliza único', () => {
       numero,
       ...primera,
       fecha_inicio: fecha(0),
+      fecha_expedicion: fecha(0), // HU-051: obligatoria
       fecha_fin: fecha(365),
       riesgo: 'Otra persona',
       prima_neta: '500000',
     });
     expect(alta.estado).toBe(201);
 
+    await page.getByTestId('campo-fecha_expedicion').fill(fecha(0)); // HU-051: obligatoria
     await cargarDocumentosEnAsistente(page);
     await page.getByTestId('btn-confirmar-poliza').click();
 
@@ -244,6 +246,7 @@ test.describe('Requirement · Emisión de la póliza', () => {
     await expect(page.getByTestId('resumen-numero')).toHaveText(numero);
     await expect(page.getByTestId('resumen-total')).toHaveText('$ 1.235.220');
     await expect(page.getByTestId('resumen-comision')).toHaveCount(0);
+    await page.getByTestId('campo-fecha_expedicion').fill(fecha(0)); // HU-051: obligatoria
     await cargarDocumentosEnAsistente(page);
     await page.screenshot({ path: testInfo.outputPath('hu-014-ca7-resumen.png'), fullPage: true });
     await page.getByTestId('btn-confirmar-poliza').click();

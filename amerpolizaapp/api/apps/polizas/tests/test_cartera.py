@@ -228,7 +228,7 @@ def datos_emision(crear_ramo, crear_aseguradora, crear_cliente_poliza):
     cliente = crear_cliente_poliza()
 
     def _datos(**extra):
-        return {
+        datos = {
             "numero": "MEN-0001",
             "cliente_id": cliente.pk,
             "aseguradora_id": aseguradora.pk,
@@ -239,6 +239,9 @@ def datos_emision(crear_ramo, crear_aseguradora, crear_cliente_poliza):
             "prima_neta": D("1000000"),
             **extra,
         }
+        # HU-051: obligatoria; por omisión, hoy o el inicio si es anterior.
+        datos.setdefault("fecha_expedicion", min(HOY, datos.get("fecha_inicio") or HOY))
+        return datos
 
     return _datos
 

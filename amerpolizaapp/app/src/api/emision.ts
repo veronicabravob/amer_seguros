@@ -14,6 +14,8 @@ export const CRITERIOS_AGRUPACION = ['Por cliente', 'Por ramo', 'Por aseguradora
 export const MENSAJE_OBLIGATORIO = 'Este campo es obligatorio';
 export const MENSAJE_FIN = 'La fecha de fin debe ser posterior al inicio';
 export const MENSAJE_EXPEDICION = 'La fecha de expedición no puede ser posterior al inicio';
+/** HU-051: la expedición se captura siempre (no se propone hoy ni el inicio). */
+export const MENSAJE_EXPEDICION_OBLIGATORIA = 'La fecha de expedición es obligatoria';
 export const MENSAJE_PRIMA = 'La prima debe ser mayor que cero';
 export const MENSAJE_ASEGURADOS = 'Debe haber al menos un asegurado';
 
@@ -111,9 +113,8 @@ export function validarPaso(paso: number, f: FormularioPoliza): Errores {
   }
   if (paso === 4) {
     if (f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
-    if (!vacio(f.fecha_expedicion) && !vacio(f.fecha_inicio) && f.fecha_expedicion > f.fecha_inicio) {
-      e.fecha_expedicion = MENSAJE_EXPEDICION;
-    }
+    if (vacio(f.fecha_expedicion)) e.fecha_expedicion = MENSAJE_EXPEDICION_OBLIGATORIA;
+    else if (!vacio(f.fecha_inicio) && f.fecha_expedicion > f.fecha_inicio) e.fecha_expedicion = MENSAJE_EXPEDICION;
   }
   return e;
 }

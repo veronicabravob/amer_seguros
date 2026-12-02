@@ -1,6 +1,6 @@
 """HU-014: emisión de pólizas (services de `apps.polizas.emision`, design D1–D5)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -61,7 +61,7 @@ def datos(config, prospecto):
     ramo, aseguradora = config
 
     def _datos(**extra):
-        return {
+        datos = {
             "tipo": "Individual",
             "numero": "AUT-0001-26",
             "cliente_id": prospecto.pk,
@@ -74,6 +74,9 @@ def datos(config, prospecto):
             "valor_asegurado": D("40000000"),
             **extra,
         }
+        # HU-051: obligatoria; por omisión, hoy o el inicio si es anterior.
+        datos.setdefault("fecha_expedicion", min(HOY, datos.get("fecha_inicio") or HOY))
+        return datos
 
     return _datos
 
@@ -98,10 +101,43 @@ def test_hu014_ca7_emite_vigente_con_liquidacion_y_convierte_al_prospecto(admin,
     assert Bitacora.objects.filter(entidad="polizas.Poliza", entidad_id=str(poliza.pk)).exists()
 
 
-def test_hu014_ca7_la_expedicion_por_defecto_no_pasa_del_inicio(admin, datos):
-    poliza = emision.crear_poliza(admin, datos(fecha_inicio=HOY - timedelta(days=10)))
+# --- HU-051: fecha de expedición obligatoria ------------------------------------------------
 
-    assert poliza.fecha_expedicion == HOY - timedelta(days=10)
+
+@pytest.mark.parametrize("valor", [None, ""])
+def test_hu051_ca2_sin_expedicion_no_emite(admin, datos, valor):
+    with pytest.raises(ValidationError) as error:
+        emision.crear_poliza(admin, datos(fecha_expedicion=valor))
+
+    assert error.value.message_dict == {
+        "fecha_expedicion": ["La fecha de expedición es obligatoria"]
+    }
+    assert not Poliza.objects.exists()
+
+
+def test_hu051_ca1_guarda_la_expedicion_capturada_sin_reemplazarla(admin, datos):
+    expedicion = HOY - timedelta(days=20)
+
+    poliza = emision.crear_poliza(
+        admin, datos(fecha_inicio=HOY - timedelta(days=10), fecha_expedicion=expedicion)
+    )
+
+    assert poliza.fecha_expedicion == expedicion
+
+
+def test_hu051_ca3_expedicion_igual_al_inicio_se_acepta(admin, datos):
+    inicio = HOY + timedelta(days=15)
+
+    poliza = emision.crear_poliza(admin, datos(fecha_inicio=inicio, fecha_expedicion=inicio))
+
+    assert poliza.fecha_expedicion == inicio
+
+
+def test_hu051_ca3_expedicion_con_anio_absurdo_se_rechaza(admin, datos):
+    with pytest.raises(ValidationError) as error:
+        emision.crear_poliza(admin, datos(fecha_expedicion=date(1800, 1, 1)))
+
+    assert "1900" in error.value.message_dict["fecha_expedicion"][0]
 
 
 def test_hu014_ca7_emitir_borra_el_borrador(admin, datos):
@@ -206,6 +242,7 @@ def test_hu014_ca2_sin_numero_cliente_aseguradora_ni_ramo(admin):
         "fecha_inicio",
         "fecha_fin",
         "prima_neta",
+        "fecha_expedicion",  # HU-051
     }
 
 

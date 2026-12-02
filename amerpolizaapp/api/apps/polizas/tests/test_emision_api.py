@@ -1,5 +1,6 @@
 """HU-014: contrato de los endpoints de emisión y borrador."""
 
+import json
 from datetime import timedelta
 from decimal import Decimal
 
@@ -40,7 +41,7 @@ def cuerpo(config, crear_cliente_poliza):
     cliente = crear_cliente_poliza(estado=Cliente.Estado.PROSPECTO)
 
     def _cuerpo(**extra):
-        return {
+        datos = {
             "tipo": "Individual",
             "numero": "AUT-0002-26",
             "cliente_id": cliente.pk,
@@ -52,6 +53,11 @@ def cuerpo(config, crear_cliente_poliza):
             "prima_neta": "1000000",
             **extra,
         }
+        # HU-051: obligatoria; por omisión, hoy o el inicio si es anterior.
+        datos.setdefault(
+            "fecha_expedicion", min(HOY.isoformat(), datos.get("fecha_inicio") or HOY.isoformat())
+        )
+        return datos
 
     return _cuerpo
 
@@ -107,6 +113,29 @@ def test_hu014_ca2_obligatorios_422(cliente_admin, cuerpo):
 
     assert r.status_code == 422
     assert set(r.json()["detalle"]) == {"numero", "riesgo"}
+
+
+def test_hu051_ca2_emitir_sin_expedicion_422(cliente_admin, cuerpo):
+    r = cliente_admin.post(URL, cuerpo(fecha_expedicion=None))
+
+    assert r.status_code == 422
+    assert r.json()["campo"] == "fecha_expedicion"
+    assert r.json()["mensaje"] == "La fecha de expedición es obligatoria"
+    assert not Poliza.objects.exists()
+
+
+def test_hu051_ca2_emitir_con_documentos_sin_expedicion_422(cliente_admin, cuerpo):
+    from django.test.client import MULTIPART_CONTENT
+
+    r = cliente_admin.post(
+        f"{URL}/con-documentos",
+        {"datos": json.dumps(cuerpo(fecha_expedicion=None))},
+        content_type=MULTIPART_CONTENT,
+    )
+
+    assert r.status_code == 422
+    assert r.json()["campo"] == "fecha_expedicion"
+    assert not Poliza.objects.exists()
 
 
 def test_hu014_permisos_de_emision(cliente_api, cliente_de, crear_usuario, cuerpo):

@@ -307,7 +307,10 @@ class PolizaIn(Schema):
     vendedor_id: int | None = Field(
         None, description="Vendedor activo (HU-017); por defecto, el enlazado a quien emite"
     )
-    fecha_expedicion: date | None = Field(None, description="Por defecto, hoy o el inicio")
+    fecha_expedicion: date | None = Field(
+        None,
+        description="HU-051: obligatoria (422 si falta); no posterior al inicio, año 1900–2100",
+    )
     periodicidad: Periodicidad | None = Field(
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",

@@ -19,7 +19,6 @@ import {
   formularioDeRenovacion,
   formularioVacio,
   guardarBorrador,
-  hoyIso,
   listarVendedoresAsignables,
   MAX_OBSERVACIONES,
   obtenerBorrador,
@@ -390,10 +389,6 @@ export default function PolizaCreatePage() {
       } finally {
         setValidando(false);
       }
-    }
-    if (step === 3 && form.fecha_expedicion === '') {
-      const hoy = hoyIso();
-      setForm((f) => ({ ...f, fecha_expedicion: f.fecha_inicio < hoy ? f.fecha_inicio : hoy }));
     }
     const proximo = Math.min(4, step + 1);
     setStep(proximo);
@@ -966,11 +961,15 @@ export default function PolizaCreatePage() {
                         </select>
                       )}
                     </Campo>
-                    <Campo id="fecha_expedicion" label="Fecha de expedición" error={errores.fecha_expedicion}>
+                    {/* HU-051: obligatoria y sin valor propuesto: la persona la captura a conciencia. */}
+                    <Campo id="fecha_expedicion" label="Fecha de expedición" requerido error={errores.fecha_expedicion}>
                       <input
                         id="fecha_expedicion"
                         className={`inp${errores.fecha_expedicion ? ' err' : ''}`}
                         type="date"
+                        required
+                        aria-required="true"
+                        max={form.fecha_inicio || undefined}
                         value={form.fecha_expedicion}
                         onChange={(e) => cambiar('fecha_expedicion', e.target.value)}
                         data-testid="campo-fecha_expedicion"

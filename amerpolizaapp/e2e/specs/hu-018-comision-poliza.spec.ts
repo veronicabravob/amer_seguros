@@ -52,6 +52,7 @@ async function emitir(page: Page, vendedorId: number, extra: Record<string, unkn
     aseguradora_id: config.aseguradora_id,
     ramo_id: config.ramo_id,
     fecha_inicio: masDias(0),
+    fecha_expedicion: masDias(0), // HU-051: obligatoria
     fecha_fin: masDias(365),
     riesgo: 'Contrato E2E',
     prima_neta: '1000000',

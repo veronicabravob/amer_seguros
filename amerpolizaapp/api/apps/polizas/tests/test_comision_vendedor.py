@@ -129,6 +129,7 @@ def emitida(
             "riesgo": "Riesgo",
             "prima_neta": D("1000000"),
             "vendedor_id": vendedor.pk,
+            "fecha_expedicion": HOY,
         },
     )
     return admin, vendedor, poliza
