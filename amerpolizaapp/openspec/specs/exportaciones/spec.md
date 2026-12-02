@@ -133,16 +133,23 @@ el diálogo no permite descargar. El rango no aplica a la exportación de la sel
 ### Requirement: Cifras de la póliza en la exportación
 
 La exportación de pólizas DEBE (MUST) incluir, además de las columnas del listado, el ramo
-principal, la fecha de expedición, la prima neta antes de IVA, los gastos de expedición, el IVA de
-la prima, la prima con IVA y el total a pagar, tal como quedaron liquidados en la póliza. Estas
+principal y el subramo en columnas separadas, la fecha de expedición, la prima neta antes de IVA,
+los gastos de expedición, el IVA de la prima, la prima con IVA y el total a pagar, tal como
+quedaron liquidados en la póliza. «Ramo principal» trae sólo el principal y «Subramo» sólo el
+subramo del catálogo (si el subramo repite el principal, ese mismo nombre; nunca vacío). Estas
 columnas no se muestran en el listado en pantalla. Las de comisión siguen dependiendo de
 `comisiones.ver` y van al final.
 
 #### Scenario: Columnas de cifras
 
 - **WHEN** un usuario exporta pólizas
-- **THEN** el archivo tiene las columnas «Ramo principal», «Fecha de expedición», «Prima neta (antes de IVA)», «Gastos de expedición», «IVA», «Prima con IVA» y «Total a pagar»
+- **THEN** el archivo tiene las columnas «Ramo principal», «Subramo», «Fecha de expedición», «Prima neta (antes de IVA)», «Gastos de expedición», «IVA», «Prima con IVA» y «Total a pagar»
 - **AND** en cada fila la prima neta más el IVA es igual a la prima con IVA
+
+#### Scenario: Ramo principal y subramo separados
+
+- **WHEN** un usuario exporta una póliza del ramo «Autos/Vehículos · Livianos» y otra de «Salud · Salud»
+- **THEN** la primera trae «Autos/Vehículos» en «Ramo principal» y «Livianos» en «Subramo», y la segunda «Salud» en ambas
 
 ### Requirement: Exportación de clientes por fecha de alta
 
@@ -158,3 +165,20 @@ descargar). El rango no aplica a la exportación de la selección.
 - **WHEN** el usuario exporta los clientes de una ciudad con «Desde» 01/11/2026 y «Hasta» 30/11/2026
 - **THEN** el archivo contiene sólo los clientes de esa ciudad dados de alta entre esas fechas, con su «Fecha de alta»
 - **AND** se llama `clientes-alta-2026-11-01-a-2026-11-30.csv`
+
+### Requirement: Anexos en la exportación de pólizas
+
+La exportación de pólizas DEBE (MUST) traer una columna «Tipo de registro» («Póliza» o «Anexo N»)
+y una columna «Motivo del anexo». La fila de cada póliza DEBE llevar sus cifras **iniciales** (sin
+los anexos) y cada anexo DEBE ser una fila propia con los datos de su póliza, su fecha de
+expedición y de inicio, el fin de la vigencia de la póliza, su motivo y sus cifras con signo (prima
+neta, IVA, prima con IVA y total a pagar; gastos en cero; comisión con `comisiones.ver`). Con
+rango de fechas, el anexo entra si **su** fecha (expedición o inicio, la misma que se eligió en
+«Exportar por») cae en el rango y su póliza cumple los demás filtros, aunque la póliza no caiga en
+el rango. Sin rango, o al exportar la selección, entran todos los anexos de las pólizas exportadas.
+
+#### Scenario: Producción del mes con un anexo
+
+- **WHEN** el usuario exporta por fecha de expedición el mes en curso y en ese mes se expidió un anexo de una póliza de un mes anterior
+- **THEN** el archivo trae una fila «Anexo 1» con la prima del anexo y sus fechas, y no trae la fila de la póliza
+- **AND** al exportar el mes de la póliza, su fila trae la prima inicial y no la del anexo
