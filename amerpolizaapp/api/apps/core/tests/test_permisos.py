@@ -79,7 +79,7 @@ def test_verificar_rol_acepta_miembros_del_enum():
 
 def test_verificar_rol_niega_con_sin_permiso():
     with pytest.raises(AccesoNegado) as error:
-        verificar_rol(_usuario("Recepción"), Usuario.Rol.ADMINISTRADOR)
+        verificar_rol(_usuario("Técnico"), Usuario.Rol.ADMINISTRADOR)
 
     assert error.value.codigo == "sin_permiso"
     assert error.value.estado == 403

@@ -89,8 +89,10 @@ class RamoPrincipalOut(CatalogoOut):
 
 
 class ComisionIn(Schema):
+    """HU-049 D5: sin `comisiones.ver` el porcentaje y los gastos se ignoran (se conservan)."""
+
     aseguradora_id: int
-    pct: DigitosPorcentaje
+    pct: DigitosPorcentaje | None = None
     gastos_defecto: Dinero = Decimal("0.00")
 
 

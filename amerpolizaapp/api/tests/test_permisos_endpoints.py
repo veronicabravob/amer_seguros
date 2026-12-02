@@ -14,7 +14,7 @@ from apps.usuarios.models import Usuario
 from apps.usuarios.permisos import alcance
 from config.api import api
 
-CATALOGOS = ("coberturas", "motivos", "estados-siniestro", "tipos-afiliacion")
+CATALOGOS = ("coberturas", "motivos", "estados-siniestro")
 
 ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/aseguradoras"): "aseguradoras.ver",
@@ -57,7 +57,7 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/clientes/{cliente_id}/notificaciones"): "clientes.editar",
     ("PUT", "/clientes/{cliente_id}"): "clientes.editar",
     ("PATCH", "/clientes/{cliente_id}/estado"): "clientes.editar",
-    # HU-031: archivos del cliente (Recepción sólo consulta).
+    # HU-031: archivos del cliente (HU-049: el asesor comercial sólo consulta).
     ("GET", "/clientes/{cliente_id}/archivos"): "clientes.ver",
     ("POST", "/clientes/{cliente_id}/archivos"): "clientes.editar",
     ("GET", "/clientes/{cliente_id}/archivos/{archivo_id}/descarga"): "clientes.ver",
@@ -140,8 +140,12 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/{poliza_id}/historial"): "polizas.ver",
 }
 # HU-005 D13: los ramos principales usan el contrato de los catálogos simples con los permisos
-# de los ramos.
-for _c, _permiso in (*((c, "parametros") for c in CATALOGOS), ("ramos-principales", "ramos")):
+# de los ramos. HU-049 RN-7: los tipos de afiliación, los suyos propios.
+for _c, _permiso in (
+    *((c, "parametros") for c in CATALOGOS),
+    ("ramos-principales", "ramos"),
+    ("tipos-afiliacion", "afiliacion"),
+):
     ESPERADA |= {
         ("GET", f"/parametros/{_c}"): f"{_permiso}.ver",
         ("POST", f"/parametros/{_c}"): f"{_permiso}.gestionar",
@@ -196,7 +200,7 @@ ROLES = [
     Usuario.Rol.ADMINISTRADOR,
     Usuario.Rol.ASESOR,
     Usuario.Rol.COBROS,
-    Usuario.Rol.RECEPCION,
+    Usuario.Rol.TECNICO,
 ]
 
 # Los POST y PUT se cubren con la tabla de arriba: un cuerpo inválido se rechaza (422) antes de

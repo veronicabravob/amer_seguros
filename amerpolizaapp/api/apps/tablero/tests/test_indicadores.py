@@ -176,7 +176,7 @@ def test_las_renovaciones_tambien_son_produccion(admin, crear_poliza, emitida):
     assert indicadores(admin)["primas_mes"]["valor"] == D("1500000.00")
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
 def test_sin_comisiones_ver_no_hay_comisiones(crear_usuario, emitida, rol):
     usuario = crear_usuario(correo="perfil@amerseguros.com", rol=rol)
     emitida(0, asesor=usuario)
@@ -203,13 +203,13 @@ def test_cartera_suma_el_saldo_y_resalta_lo_vencido(admin, crear_poliza):
     }
 
 
-def test_recepcion_no_ve_la_cartera(recepcion, crear_poliza):
+def test_hu049_el_tecnico_ve_la_cartera_pero_no_las_comisiones(tecnico, crear_poliza):
     cuota(crear_poliza(), -10)
-    datos = services.resumen(recepcion)
-    assert datos["indicadores"]["cartera"] is None
-    assert datos["cartera"] is None
-    assert datos["para_hoy"]["cuotas_vencidas"] is None
-    assert datos["para_hoy"]["compromisos"] is None
+    datos = services.resumen(tecnico)
+    assert datos["indicadores"]["cartera"] is not None
+    assert datos["cartera"] is not None
+    assert datos["para_hoy"]["cuotas_vencidas"] is not None
+    assert datos["indicadores"]["comisiones_mes"] is None
 
 
 # --- renovaciones en 30 días ----------------------------------------------------------------
@@ -247,8 +247,8 @@ def test_el_asesor_ve_su_cartera_y_el_admin_la_agencia(admin, asesor, emitida, c
     assert services.resumen(admin)["indicadores"]["polizas_vigentes"]["valor"] == 4
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
-def test_cobros_y_recepcion_ven_la_agencia(admin, asesor, crear_usuario, crear_poliza, rol):
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
+def test_cobros_y_el_tecnico_ven_la_agencia(admin, asesor, crear_usuario, crear_poliza, rol):
     usuario = crear_usuario(correo="otro@amerseguros.com", rol=rol)
     crear_poliza(fin=200, asesor=asesor)
     crear_poliza(fin=200, asesor=admin)

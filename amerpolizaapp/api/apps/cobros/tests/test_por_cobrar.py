@@ -125,8 +125,11 @@ def test_hu033_endpoint_y_permisos(cartera, cobrador, cliente_de, crear_usuario)
 
     asesor = crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
     assert cliente_de(asesor).get("/api/cobros/por-cobrar").status_code == 200
-    recepcion = crear_usuario(correo="recepcion@amerseguros.com", rol=Usuario.Rol.RECEPCION)
-    assert cliente_de(recepcion).get("/api/cobros/por-cobrar").status_code == 403
+    # HU-049: el Técnico también consulta la cartera; un perfil desconocido no.
+    tecnico = crear_usuario(correo="tecnico@amerseguros.com", rol=Usuario.Rol.TECNICO)
+    assert cliente_de(tecnico).get("/api/cobros/por-cobrar").status_code == 200
+    heredado = crear_usuario(correo="heredado@amerseguros.com", rol="Recepción")
+    assert cliente_de(heredado).get("/api/cobros/por-cobrar").status_code == 403
     invalido = cliente_de(cobrador).get("/api/cobros/por-cobrar?estado=rara")
     assert invalido.status_code == 422
 

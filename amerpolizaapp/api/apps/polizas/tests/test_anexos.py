@@ -252,7 +252,10 @@ def test_hu027_valores_no_validos(poliza, motivo, usuario_admin, campo, valor):
 # --- D8: permisos ---------------------------------------------------------------------------
 
 
-def test_hu027_d8_el_asesor_solo_en_sus_polizas(crear_poliza, motivo, usuario_asesor, usuario):
+def test_hu027_d8_el_asesor_solo_en_sus_polizas(
+    crear_poliza, motivo, usuario_asesor, usuario, asesor_con_propias
+):
+    """Alcance «Propias», con la matriz previa a HU-049 (hoy el asesor no registra anexos)."""
     ajena = crear_poliza(asesor=usuario)
     propia = crear_poliza(asesor=usuario_asesor)
 
@@ -316,13 +319,11 @@ def test_hu027_endpoint_errores(crear_poliza, motivo, cliente_admin, usuario_adm
 
 
 def test_hu027_endpoint_permisos(poliza, motivo, cliente_de, crear_usuario, cliente_api):
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
     asesor = cliente_de(crear_usuario(correo="otro.asesor@amerseguros.com", rol=Usuario.Rol.ASESOR))
     url = f"/api/polizas/{poliza.pk}/anexos"
 
-    assert cobros.get(url).status_code == 200
-    assert cobros.post(url, datos(motivo, fecha=HOY.isoformat())).status_code == 403
-    # El asesor tiene la acción, pero la póliza no es suya (alcance "propias").
+    # HU-049: el asesor comercial consulta, pero no registra anexos.
+    assert asesor.get(url).status_code == 200
     assert asesor.post(url, datos(motivo, fecha=HOY.isoformat())).status_code == 403
     assert cliente_api.get(url).status_code == 401
     assert not Anexo.objects.exists()

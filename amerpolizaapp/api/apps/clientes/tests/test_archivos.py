@@ -41,8 +41,9 @@ def cliente(crear_cliente):
 
 
 @pytest.fixture
-def recepcion(crear_usuario, cliente_de):
-    return cliente_de(crear_usuario(correo="recepcion@amerseguros.com", rol=Usuario.Rol.RECEPCION))
+def asesor(cliente_asesor):
+    """HU-049: el asesor comercial sólo consulta los archivos del cliente."""
+    return cliente_asesor
 
 
 def url(cliente, *resto) -> str:
@@ -189,10 +190,10 @@ def test_hu031_ca3_tamano_maximo(cliente, usuario_admin):
 # --- CA-4: descarga --------------------------------------------------------------------------
 
 
-def test_hu031_ca4_descarga_el_original_sin_alteraciones(cliente, usuario_admin, recepcion):
+def test_hu031_ca4_descarga_el_original_sin_alteraciones(cliente, usuario_admin, asesor):
     registro = archivos.subir(usuario_admin, cliente.pk, subido("Cédula ciudadanía.pdf"))
 
-    r = recepcion.get(url(cliente, registro.pk, "descarga"))
+    r = asesor.get(url(cliente, registro.pk, "descarga"))
 
     assert r.status_code == 200
     assert b"".join(r.streaming_content) == PDF
@@ -238,9 +239,9 @@ def test_hu031_rn3_eliminar_es_logico_y_queda_en_la_actividad(cliente, usuario_a
         archivos.eliminar(usuario_admin, cliente.pk, registro.pk)
 
 
-def test_hu031_rn4_recepcion_y_cobros_no_cargan_ni_eliminan(cliente, usuario_admin, crear_usuario):
+def test_hu049_rn4_el_asesor_comercial_no_carga_ni_elimina(cliente, usuario_admin, crear_usuario):
     registro = archivos.subir(usuario_admin, cliente.pk, subido())
-    for n, rol in enumerate((Usuario.Rol.RECEPCION, Usuario.Rol.COBROS)):
+    for n, rol in enumerate((Usuario.Rol.ASESOR,)):
         sin_permiso = crear_usuario(correo=f"sin{n}@amerseguros.com", rol=rol)
         with pytest.raises(AccesoNegado):
             archivos.subir(sin_permiso, cliente.pk, subido())
@@ -249,9 +250,11 @@ def test_hu031_rn4_recepcion_y_cobros_no_cargan_ni_eliminan(cliente, usuario_adm
     assert archivos.contar(cliente) == 1
 
 
-def test_hu031_rn4_el_asesor_carga_y_elimina(cliente, usuario_asesor):
-    registro = archivos.subir(usuario_asesor, cliente.pk, subido())
-    archivos.eliminar(usuario_asesor, cliente.pk, registro.pk)
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
+def test_hu049_rn4_cobros_y_el_tecnico_cargan_y_eliminan(cliente, crear_usuario, rol):
+    operador = crear_usuario(correo="operador@amerseguros.com", rol=rol)
+    registro = archivos.subir(operador, cliente.pk, subido())
+    archivos.eliminar(operador, cliente.pk, registro.pk)
     assert archivos.contar(cliente) == 0
 
 
@@ -312,15 +315,15 @@ def test_hu031_endpoint_rechaza_tipo_tamano_y_tipo_documento(cliente, cliente_ad
     assert not ArchivoCliente.objects.exists()
 
 
-def test_hu031_endpoint_permisos_recepcion_solo_consulta(
-    cliente, usuario_admin, recepcion, cliente_api
+def test_hu049_endpoint_permisos_el_asesor_solo_consulta(
+    cliente, usuario_admin, asesor, cliente_api
 ):
     registro = archivos.subir(usuario_admin, cliente.pk, subido())
 
-    assert recepcion.get(url(cliente)).status_code == 200
-    r = recepcion.post(url(cliente), {"archivo": subido()}, content_type=MULTIPART_CONTENT)
+    assert asesor.get(url(cliente)).status_code == 200
+    r = asesor.post(url(cliente), {"archivo": subido()}, content_type=MULTIPART_CONTENT)
     assert r.status_code == 403 and r.json()["codigo"] == "sin_permiso"
-    r = recepcion.delete(url(cliente, registro.pk))
+    r = asesor.delete(url(cliente, registro.pk))
     assert r.status_code == 403 and r.json()["codigo"] == "sin_permiso"
     assert cliente_api.get(url(cliente)).status_code == 401
     assert ArchivoCliente.objects.filter(eliminado=False).count() == 1

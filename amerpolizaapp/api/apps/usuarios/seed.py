@@ -36,13 +36,22 @@ CUENTAS = [
         "estado": Usuario.Estado.ACTIVO,
     },
     {
-        # Cuenta inactiva: es la que permite probar CA-3.
+        # Cuenta inactiva: es la que permite probar CA-3. HU-049: Recepción pasó a Técnico.
         "correo": "paula.ruiz@amerseguros.com",
         "nombre_usuario": "paula.ruiz",
         "nombre": "Paula Ruiz",
-        "rol": Usuario.Rol.RECEPCION,
+        "rol": Usuario.Rol.TECNICO,
         "sede": "Duitama",
         "estado": Usuario.Estado.INACTIVO,
+    },
+    {
+        # HU-049 D7: Técnico activo, el perfil que opera clientes, pólizas y catálogos de pólizas.
+        "correo": "sofia.tellez@amerseguros.com",
+        "nombre_usuario": "sofia.tellez",
+        "nombre": "Sofía Téllez",
+        "rol": Usuario.Rol.TECNICO,
+        "sede": "Tunja",
+        "estado": Usuario.Estado.ACTIVO,
     },
 ]
 

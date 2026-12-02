@@ -197,11 +197,12 @@ def test_hu024_rn2_sin_el_permiso_de_la_accion_no_procesa_nada(
 ):
     from apps.core.excepciones import AccesoNegado
 
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
+    # HU-049: el asesor comercial no edita pólizas.
+    asesor = crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
     poliza = crear_poliza()
 
     with pytest.raises(AccesoNegado):
-        lotes.ejecutar_lote(cobros, "polizas", "marcar", [poliza.pk])
+        lotes.ejecutar_lote(asesor, "polizas", "marcar", [poliza.pk])
 
     poliza.refresh_from_db()
     assert poliza.renovable is True
@@ -209,8 +210,11 @@ def test_hu024_rn2_sin_el_permiso_de_la_accion_no_procesa_nada(
     assert not Bitacora.objects.filter(accion=Bitacora.Accion.ACCION_MASIVA).exists()
 
 
-def test_hu024_rn2_el_alcance_propias_falla_solo_el_registro_ajeno(crear_usuario, crear_poliza):
-    """Una acción que verifica `polizas.editar` por póliza: el asesor sólo procesa las suyas."""
+def test_hu024_rn2_el_alcance_propias_falla_solo_el_registro_ajeno(
+    crear_usuario, crear_poliza, asesor_con_propias
+):
+    """Una acción que verifica `polizas.editar` por póliza: con alcance «Propias» (matriz previa a
+    HU-049) el asesor sólo procesa las suyas."""
     asesor = crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
     otro = crear_usuario(correo="otro@amerseguros.com", rol=Usuario.Rol.ASESOR)
     propia, ajena = crear_poliza(asesor=asesor), crear_poliza(asesor=otro)
@@ -259,9 +263,9 @@ def test_endpoint_devuelve_el_resultado_por_id(accion_de_prueba, cliente_admin, 
 def test_endpoint_sin_permiso_de_la_accion_responde_403(
     accion_de_prueba, crear_usuario, cliente_de, crear_poliza
 ):
-    recepcion = crear_usuario(correo="recepcion@amerseguros.com", rol=Usuario.Rol.RECEPCION)
+    asesor = crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
 
-    r = cliente_de(recepcion).post(URL, {"accion": "marcar", "ids": [crear_poliza().pk]})
+    r = cliente_de(asesor).post(URL, {"accion": "marcar", "ids": [crear_poliza().pk]})
 
     assert r.status_code == 403
     assert r.json()["codigo"] == "sin_permiso"

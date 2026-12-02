@@ -66,13 +66,13 @@ def test_no_lista_borradores_y_respeta_el_limite(crear_cliente):
     assert len(posibles_duplicados(nombres="Luis", apellidos="Prueba", limite=2)) == 2
 
 
-def test_endpoint(cliente_asesor, crear_cliente):
+def test_endpoint(cliente_tecnico, crear_cliente):
     ana = crear_cliente(
         tipo=Cliente.Tipo.EMPRESA, tipo_documento="NIT", documento="900.123.456-7",
         razon_social="ACME S.A.S.",
     )  # fmt: skip
 
-    r = cliente_asesor.get(f"{URL}?razon_social=Acme%20SAS&tipo_documento=NIT")
+    r = cliente_tecnico.get(f"{URL}?razon_social=Acme%20SAS&tipo_documento=NIT")
 
     assert r.status_code == 200
     assert r.json() == [

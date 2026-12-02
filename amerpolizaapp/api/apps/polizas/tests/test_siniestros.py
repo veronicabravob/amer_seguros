@@ -158,19 +158,30 @@ def test_hu006_rn3_estado_usado_cuenta_como_uso(poliza, estados, usuario_admin):
     assert contar_usos(estados["Solicitado"]) == 1
 
 
-def test_hu030_d4_permisos(crear_poliza, estados, usuario_asesor, usuario, crear_usuario):
+def test_hu030_d4_permisos(
+    crear_poliza, estados, usuario_asesor, usuario, crear_usuario, asesor_con_propias
+):
+    """Alcance «Propias» con la matriz previa a HU-049 (hoy el asesor no registra siniestros)."""
     ajena = crear_poliza(asesor=usuario)
     propia = crear_poliza(asesor=usuario_asesor)
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
     s = siniestros.registrar(usuario, ajena.pk, datos())
 
     with pytest.raises(AccesoNegado):
         siniestros.registrar(usuario_asesor, ajena.pk, datos())
     with pytest.raises(AccesoNegado):
         siniestros.cambiar_estado(usuario_asesor, s.pk, estados["En proceso"].pk)
-    with pytest.raises(AccesoNegado):
-        siniestros.registrar(cobros, propia.pk, datos())
     assert siniestros.registrar(usuario_asesor, propia.pk, datos()).numero == 1
+
+
+def test_hu049_el_asesor_no_registra_y_cobros_si(
+    crear_poliza, estados, usuario_asesor, crear_usuario
+):
+    propia = crear_poliza(asesor=usuario_asesor)
+    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
+
+    with pytest.raises(AccesoNegado):
+        siniestros.registrar(usuario_asesor, propia.pk, datos())
+    assert siniestros.registrar(cobros, propia.pk, datos()).numero == 1
 
 
 # --- CA-4 / CA-5: historial ------------------------------------------------------------------
@@ -294,10 +305,11 @@ def test_hu030_ca5_api_sin_rutas_de_edicion_del_historial(poliza, cliente_admin)
 
 def test_hu030_endpoints_permisos(poliza, estados, usuario_admin, cliente_de, crear_usuario):
     s = siniestros.registrar(usuario_admin, poliza.pk, datos())
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
-    assert cobros.get(f"/api/polizas/{poliza.pk}/siniestros").status_code == 200
-    assert cobros.get(f"/api/polizas/{poliza.pk}/historial").status_code == 200
-    r = cobros.patch(f"/api/siniestros/{s.pk}/estado", {"estado_id": estados["En proceso"].pk})
+    # HU-049: el asesor comercial consulta, pero no cambia el estado.
+    asesor = cliente_de(crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR))
+    assert asesor.get(f"/api/polizas/{poliza.pk}/siniestros").status_code == 200
+    assert asesor.get(f"/api/polizas/{poliza.pk}/historial").status_code == 200
+    r = asesor.patch(f"/api/siniestros/{s.pk}/estado", {"estado_id": estados["En proceso"].pk})
     assert r.status_code == 403
-    assert cobros.patch("/api/siniestros/999999/estado", {"estado_id": 1}).status_code == 403
+    assert asesor.patch("/api/siniestros/999999/estado", {"estado_id": 1}).status_code == 403
     assert CambioEstadoSiniestro.objects.count() == 1

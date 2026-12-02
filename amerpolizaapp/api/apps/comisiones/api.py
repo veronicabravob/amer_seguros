@@ -1,7 +1,8 @@
 """Endpoints de vendedores (HU-017, `/api/vendedores`) y de comisiones (HU-018, `/api/comisiones`).
 
-Consultar: `vendedores.ver`; crear, editar y cambiar el estado: `vendedores.gestionar`. Ambos sólo
-para el Administrador (matriz de HU-020): el esquema de comisión es dato de comisiones.
+Consultar: `vendedores.ver`; crear, editar y cambiar el estado: `vendedores.gestionar`
+(Administrador, Cobros y Técnico desde HU-049). El esquema de comisión es dato de comisiones: sin
+`comisiones.ver` el API lo entrega en `null` y al guardar lo conserva (HU-049 D5).
 """
 
 from datetime import date
