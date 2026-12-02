@@ -43,6 +43,7 @@ from apps.polizas.schemas_expediente import (
     ArchivoDescripcionIn,
     GestionIn,
     PagoIn,
+    SiniestroGestionIn,
     SiniestroIn,
 )
 from apps.sedes.models import Sede
@@ -71,6 +72,7 @@ PARES = [
     (GestionIn, GestionCobro),
     (PagoIn, PagoCobro),
     (SiniestroIn, Siniestro),
+    (SiniestroGestionIn, Siniestro),  # HU-053
     (ArchivoDescripcionIn, ArchivoPoliza),  # HU-052
     (SedeIn, Sede),
     (UsuarioCrearIn, Usuario),

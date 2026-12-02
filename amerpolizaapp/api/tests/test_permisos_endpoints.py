@@ -138,6 +138,7 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/{poliza_id}/siniestros"): "polizas.ver",
     ("POST", "/polizas/{poliza_id}/siniestros"): "polizas.editar",
     ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",
+    ("PATCH", "/siniestros/{siniestro_id}"): "polizas.editar",  # HU-053
     ("GET", "/polizas/{poliza_id}/historial"): "polizas.ver",
 }
 # HU-005 D13: los ramos principales usan el contrato de los catálogos simples con los permisos
@@ -186,6 +187,7 @@ CUERPOS_PATCH = {
     "/clientes/{cliente_id}/estado": {"estado": "Cliente"},
     "/siniestros/{siniestro_id}/estado": {"estado_id": 1},
     "/archivos/{archivo_id}": {"descripcion": "Pagaré"},  # HU-052
+    "/siniestros/{siniestro_id}": {"observacion": "Nota"},  # HU-053
 }
 
 # Parámetros obligatorios de algunos GET: sin ellos responderían 422 antes del permiso.

@@ -25,6 +25,7 @@ from .schemas_expediente import (
     PagoIn,
     PagoOut,
     PeriodicidadIn,
+    SiniestroGestionIn,
     SiniestroIn,
     SiniestroOut,
 )
@@ -228,6 +229,18 @@ def registrar_siniestro(request, poliza_id: int, data: SiniestroIn):
 def cambiar_estado_siniestro(request, siniestro_id: int, data: EstadoSiniestroIn):
     """Cualquier estado activo del catálogo distinto del actual; deja autor y fecha."""
     return siniestros.cambiar_estado(request.auth, siniestro_id, data.estado_id, request)
+
+
+@siniestros_router.patch(
+    "/{siniestro_id}",
+    response={200: SiniestroOut, **ERRORES_ESCRITURA},
+    summary="Número de radicado y observación de la gestión del siniestro (HU-053)",
+)
+@requiere_permiso("polizas.editar")
+def actualizar_gestion_siniestro(request, siniestro_id: int, data: SiniestroGestionIn):
+    """Sólo cambia los campos que vienen. Cada cambio queda con quién y cuándo en el siniestro
+    (`ediciones`) y en la actividad de la póliza. Radicado > 40 u observación > 2000 → 422."""
+    return siniestros.actualizar_gestion(request.auth, siniestro_id, data.dict(), request)
 
 
 @router.get(

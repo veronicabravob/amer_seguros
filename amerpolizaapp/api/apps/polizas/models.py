@@ -692,6 +692,10 @@ class AplicacionPago(models.Model):
         return f"{self.valor} del pago {self.pago_id} a la cuota {self.cuota_id}"
 
 
+LARGO_RADICADO = 40
+MAX_OBSERVACION_SINIESTRO = 2000
+
+
 class Siniestro(ModeloAuditable):
     """Reclamación sobre una póliza (HU-030, design D1). Pertenece a una sola póliza (RN-1)."""
 
@@ -717,6 +721,17 @@ class Siniestro(ModeloAuditable):
     )
     fuera_de_vigencia = models.BooleanField(
         "registrado fuera de la vigencia (confirmado)", default=False
+    )
+    # HU-053: el radicado ante la aseguradora y lo que ha pasado en la gestión; cada cambio queda
+    # en `EdicionSiniestro` y en la actividad de la póliza.
+    numero_radicado = models.CharField(
+        "número de radicado", max_length=LARGO_RADICADO, blank=True, default=""
+    )
+    observacion = models.TextField(
+        "observación de la gestión",
+        blank=True,
+        default="",
+        validators=[MaxLengthValidator(MAX_OBSERVACION_SINIESTRO)],
     )
 
     class Meta:
@@ -757,6 +772,30 @@ class CambioEstadoSiniestro(RegistroInmutable):
     class Meta:
         verbose_name = "cambio de estado de siniestro"
         verbose_name_plural = "cambios de estado de siniestro"
+        ordering = ["-creado_en", "-id"]
+
+
+class EdicionSiniestro(RegistroInmutable):
+    """HU-053: traza de los cambios del número de radicado y de la observación del siniestro.
+
+    Guarda el valor anterior y el nuevo con quién y cuándo, para no perder la historia de la
+    gestión aunque la observación se reescriba.
+    """
+
+    class Campo(models.TextChoices):
+        NUMERO_RADICADO = "numero_radicado", "Número de radicado"
+        OBSERVACION = "observacion", "Observación"
+
+    siniestro = models.ForeignKey(
+        Siniestro, verbose_name="siniestro", on_delete=models.CASCADE, related_name="ediciones"
+    )
+    campo = models.CharField("campo", max_length=20, choices=Campo.choices)
+    antes = models.TextField("valor anterior", blank=True, default="")
+    despues = models.TextField("valor nuevo", blank=True, default="")
+
+    class Meta:
+        verbose_name = "edición de siniestro"
+        verbose_name_plural = "ediciones de siniestro"
         ordering = ["-creado_en", "-id"]
 
 

@@ -299,6 +299,19 @@ class SiniestroIn(Schema):
     confirmar_fuera_de_vigencia: bool = Field(
         False, description="CA-3: confirma una ocurrencia fuera de la vigencia"
     )
+    numero_radicado: str = Field(
+        "", max_length=40, description="HU-053: número de radicado ante la aseguradora (opcional)"
+    )
+    observacion: str = Field(
+        "", max_length=2000, description="HU-053: observación de la gestión (opcional)"
+    )
+
+
+class SiniestroGestionIn(Schema):
+    """HU-053: `PATCH /api/siniestros/{id}`. Un campo en `null` (o ausente) no se toca."""
+
+    numero_radicado: str | None = Field(None, max_length=40)
+    observacion: str | None = Field(None, max_length=2000)
 
 
 class EstadoSiniestroIn(Schema):
@@ -335,6 +348,30 @@ class CambioSiniestroOut(Schema):
         return obj.creado_en
 
 
+class EdicionSiniestroOut(Schema):
+    """HU-053: un cambio del número de radicado o de la observación, con quién y cuándo."""
+
+    id: int
+    campo: str = Field(..., description="numero_radicado u observacion")
+    campo_texto: str
+    antes: str
+    despues: str
+    usuario: str | None
+    fecha: datetime
+
+    @staticmethod
+    def resolve_campo_texto(obj) -> str:
+        return obj.get_campo_display()
+
+    @staticmethod
+    def resolve_usuario(obj) -> str | None:
+        return obj.creado_por.nombre if obj.creado_por_id else None
+
+    @staticmethod
+    def resolve_fecha(obj) -> datetime:
+        return obj.creado_en
+
+
 class SiniestroOut(Schema):
     id: int
     numero: int
@@ -343,11 +380,21 @@ class SiniestroOut(Schema):
     valor_reclamado: Dinero
     estado: EstadoRefOut
     fuera_de_vigencia: bool
+    numero_radicado: str = Field("", description="HU-053: vacío si aún no se radica")
+    observacion: str = Field("", description="HU-053: qué ha pasado en la gestión")
     cambios: list[CambioSiniestroOut] = Field(..., description="Del más reciente al más antiguo")
+    ediciones: list[EdicionSiniestroOut] = Field(
+        ...,
+        description="HU-053: cambios de radicado y observación, del más reciente al más antiguo",
+    )
 
     @staticmethod
     def resolve_cambios(obj) -> list:
         return sorted(obj.cambios.all(), key=lambda c: (c.creado_en, c.pk), reverse=True)
+
+    @staticmethod
+    def resolve_ediciones(obj) -> list:
+        return sorted(obj.ediciones.all(), key=lambda c: (c.creado_en, c.pk), reverse=True)
 
 
 class CambioHistorialOut(Schema):

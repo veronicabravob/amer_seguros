@@ -417,6 +417,17 @@ export type CambioSiniestro = {
   fecha: string;
 };
 
+/** HU-053: un cambio del número de radicado o de la observación, con quién y cuándo. */
+export type EdicionSiniestro = {
+  id: number;
+  campo: 'numero_radicado' | 'observacion';
+  campo_texto: string;
+  antes: string;
+  despues: string;
+  usuario: string | null;
+  fecha: string;
+};
+
 export type Siniestro = {
   id: number;
   numero: number;
@@ -425,8 +436,13 @@ export type Siniestro = {
   valor_reclamado: string;
   estado: EstadoSiniestroRef;
   fuera_de_vigencia: boolean;
+  /** HU-053: radicado ante la aseguradora ('' si aún no se radica) y nota de la gestión. */
+  numero_radicado: string;
+  observacion: string;
   /** Traza de estados, del más reciente al más antiguo (RN-1). */
   cambios: CambioSiniestro[];
+  /** HU-053: cambios de radicado y observación, del más reciente al más antiguo. */
+  ediciones: EdicionSiniestro[];
 };
 
 export type EntradaSiniestro = {
@@ -434,7 +450,22 @@ export type EntradaSiniestro = {
   descripcion: string;
   valor_reclamado: string | null;
   confirmar_fuera_de_vigencia: boolean;
+  /** HU-053: opcionales al registrar. */
+  numero_radicado?: string;
+  observacion?: string;
 };
+
+/** HU-053: límites del backend. */
+export const MAX_RADICADO = 40;
+export const MAX_OBSERVACION_SINIESTRO = 2000;
+
+/** HU-053: `PATCH /api/siniestros/{id}`; sólo cambia lo que se envía. */
+export function actualizarGestionSiniestro(
+  id: number,
+  gestion: { numero_radicado?: string; observacion?: string },
+): Promise<Siniestro> {
+  return pedir<Siniestro>(`/siniestros/${id}`, { metodo: 'PATCH', cuerpo: gestion });
+}
 
 export function listarSiniestros(polizaId: number, signal?: AbortSignal): Promise<Siniestro[]> {
   return pedir<Siniestro[]>(`/polizas/${polizaId}/siniestros`, { signal });
