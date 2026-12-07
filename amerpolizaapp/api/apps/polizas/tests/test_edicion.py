@@ -530,20 +530,31 @@ def test_hu056_ca7_sin_cambios_no_escribe_nada(emitir, admin):
 # --- CA-8: permisos ----------------------------------------------------------------------------
 
 
-def test_hu056_ca8_sin_polizas_editar_responde_403(emitir, crear_usuario, cliente_de):
+def test_hu056_ca8_sin_polizas_editar_responde_403(emitir, usuario_asesor, cliente_de):
+    """HU-049: el Asesor comercial ya no tiene `polizas.editar`, ni siquiera sobre las suyas."""
     poliza = emitir()
-    recepcion = crear_usuario(
-        correo="ana.diaz@amerseguros.com", nombre="Ana Díaz", rol=Usuario.Rol.RECEPCION
-    )
-    cliente = cliente_de(recepcion)
+    Poliza.objects.filter(pk=poliza.pk).update(asesor=usuario_asesor)
+    cliente = cliente_de(usuario_asesor)
     r = cliente.patch(f"/api/polizas/{poliza.pk}", json.dumps({"riesgo": "Otra cosa"}))
     assert r.status_code == 403
     assert cliente.get(f"/api/polizas/{poliza.pk}/edicion").status_code == 403
     assert releer(poliza).riesgo == "Placa FIC-056"
 
 
+@pytest.mark.parametrize("rol", [Usuario.Rol.TECNICO, Usuario.Rol.COBROS])
+def test_hu056_ca8_tecnico_y_cobros_editan_cualquier_poliza(emitir, crear_usuario, cliente_de, rol):
+    """HU-049: Administrador, Cobros y Técnico editan con alcance «todas»."""
+    poliza = emitir()
+    usuario = crear_usuario(correo="ana.diaz@amerseguros.com", nombre="Ana Díaz", rol=rol)
+    cliente = cliente_de(usuario)
+    assert cliente.get(f"/api/polizas/{poliza.pk}/edicion").status_code == 200
+    r = cliente.patch(f"/api/polizas/{poliza.pk}", json.dumps({"riesgo": "Placa FIC-057"}))
+    assert r.status_code == 200, r.content
+    assert releer(poliza).riesgo == "Placa FIC-057"
+
+
 def test_hu056_ca8_alcance_propias(emitir, usuario_asesor, crear_vendedor, monkeypatch):
-    """Con alcance «propias» (hoy el Asesor; la matriz la fija HU-049): sólo las suyas."""
+    """Un perfil con alcance «propias» (hoy ninguno tras HU-049; se simula): sólo las suyas."""
     monkeypatch.setitem(
         permisos.MATRIZ,
         "polizas.editar",

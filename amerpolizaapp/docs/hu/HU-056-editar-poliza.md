@@ -81,7 +81,8 @@ campo cambiado «antes → después». Sin cambios reales no se escribe nada.
 
 ### CA-8 — Permisos
 **CUANDO** el usuario no tiene `polizas.editar`, o lo tiene sólo sobre sus pólizas y ésta no es suya
-**ENTONCES** no ve «Editar» y el API responde 403 (auditado).
+**ENTONCES** no ve «Editar» y el API responde 403 (auditado). Con la matriz de HU-049 editan el
+Administrador, Cobros y el Técnico (todas las pólizas); el Asesor comercial no edita.
 
 ## Reglas de negocio
 

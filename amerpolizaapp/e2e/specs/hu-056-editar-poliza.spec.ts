@@ -4,8 +4,8 @@
  * Un `test()` por cada `#### Scenario` de
  * `openspec/changes/archive/2026-12-07-hu-056-editar-poliza/specs/edicion-polizas/spec.md`
  * (sincronizado en `openspec/specs/edicion-polizas/`). «Aseguradora con giros», «Vendedor que el
- * usuario no puede asignar» y «Sin permiso» (un perfil sin `polizas.editar`) los cubren las pruebas
- * de pytest (`apps/polizas/tests/test_edicion.py`). Cada prueba crea sus propias pólizas (datos
+ * usuario no puede asignar» y «Póliza ajena con alcance propias» (tras HU-049 ningún perfil tiene
+ * ese alcance) los cubren las pruebas de pytest (`apps/polizas/tests/test_edicion.py`). Cada prueba crea sus propias pólizas (datos
  * sintéticos).
  */
 
@@ -223,9 +223,8 @@ test.describe('Requirement · Rastro de la edición', () => {
 });
 
 test.describe('Requirement · Permiso para editar', () => {
-  // Con la matriz de HU-020 el asesor edita sólo sus pólizas; con la de HU-049 no edita: en los dos
-  // casos una póliza de la administradora le responde 403 y su detalle no ofrece «Editar».
-  test('@regresion Póliza ajena con alcance propias', async ({ page, browser }) => {
+  // HU-049: el Asesor comercial no tiene `polizas.editar`; Administrador, Cobros y Técnico sí (todas).
+  test('@regresion Sin permiso', async ({ page, browser }) => {
     const poliza = await emitirPolizaPropia(page);
     const contexto = await browser.newContext();
     const otra = await contexto.newPage();
@@ -238,6 +237,25 @@ test.describe('Requirement · Permiso para editar', () => {
     await otra.goto(`/polizas/${poliza.id}`);
     await expect(otra.getByTestId('poliza-numero')).toHaveText(poliza.numero);
     await expect(otra.getByTestId('btn-editar-poliza')).toHaveCount(0);
+    await otra.goto(`/polizas/${poliza.id}/editar`);
+    await expect(otra.getByTestId('campo-numero')).toHaveCount(0);
+    await contexto.close();
+  });
+
+  test('@regresion El Técnico edita una póliza de otra cuenta', async ({ page, browser }, testInfo) => {
+    const poliza = await emitirPolizaPropia(page);
+    const contexto = await browser.newContext();
+    const tecnico = await contexto.newPage();
+    await entrarComo(tecnico, 'tecnico');
+
+    await tecnico.goto(`/polizas/${poliza.id}`);
+    await tecnico.getByTestId('btn-editar-poliza').click();
+    await tecnico.getByTestId('campo-riesgo').fill('Contrato corregido por el técnico');
+    await tecnico.getByTestId('btn-guardar-edicion').click();
+
+    await expect(tecnico).toHaveURL(new RegExp(`/polizas/${poliza.id}$`));
+    await expect(tecnico.getByTestId('poliza-dato-riesgo')).toHaveText('Contrato corregido por el técnico');
+    await tecnico.screenshot({ path: testInfo.outputPath('hu-056-tecnico.png'), fullPage: true });
     await contexto.close();
   });
 });

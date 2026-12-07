@@ -92,8 +92,12 @@ con alcance «propias» sobre una póliza ajena, el detalle no SHALL mostrar «E
 responder 403 (auditado).
 
 #### Scenario: Sin permiso
-- **WHEN** un usuario sin `polizas.editar` intenta editar una póliza por el API
-- **THEN** el sistema responde 403 y la póliza no cambia
+- **WHEN** un Asesor comercial (sin `polizas.editar` desde HU-049) intenta editar una póliza por el API
+- **THEN** el sistema responde 403, la póliza no cambia y su detalle no muestra «Editar»
+
+#### Scenario: El Técnico edita una póliza de otra cuenta
+- **WHEN** un usuario Técnico (alcance «todas») edita el riesgo de una póliza de otra cuenta
+- **THEN** la póliza queda con el riesgo nuevo
 
 #### Scenario: Póliza ajena con alcance propias
 - **WHEN** un usuario que sólo puede editar sus pólizas intenta editar una póliza de otra cuenta
