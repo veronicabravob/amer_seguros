@@ -27,7 +27,8 @@ export function etiquetaDocumento(tipo: string): string {
 export type DocumentoPoliza = { tipo: DocumentoExigible; etiqueta: string };
 
 /** De dónde se cumple un documento obligatorio al emitir (D4). */
-export type OrigenDocumento = 'cargar' | 'cliente' | 'poliza_anterior';
+/** HU-057: `otra_poliza` = la cédula ya está en otra póliza del mismo tomador. */
+export type OrigenDocumento = 'cargar' | 'cliente' | 'poliza_anterior' | 'otra_poliza';
 export type DocumentoRequerido = DocumentoPoliza & { origen: OrigenDocumento };
 
 /** Campo del multipart y de los errores del API: `documento_<tipo>`. */

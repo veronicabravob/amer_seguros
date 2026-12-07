@@ -33,6 +33,8 @@ type Props = {
 const CUMPLIDO: Record<Exclude<DocumentoRequerido['origen'], 'cargar'>, string> = {
   cliente: 'Ya está en la ficha del cliente',
   poliza_anterior: 'Se toma de la póliza anterior',
+  // HU-057: la cédula ya se entregó con otra póliza del mismo cliente.
+  otra_poliza: 'Ya está en otra póliza del cliente',
 };
 
 export default function DocumentosObligatorios({
