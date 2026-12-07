@@ -1,4 +1,4 @@
-# AMER Pólizas: API (Django/waitress) + SPA (nginx), sobre PostgreSQL local del host.
+# AMER Pólizas: API (Django/waitress) + SPA (nginx) + PostgreSQL con respaldos, todo en este archivo.
 # Up:   docker compose up --build        Open: http://localhost:8080
 # Config: variables en .env (ignorado por Git).
 
@@ -9,15 +9,15 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.prod
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env (32+ bytes)}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
-      # PostgreSQL running on the host machine. Separate variables avoid URL-encoding the password.
+      # PostgreSQL runs in the "db" container below. Separate variables avoid URL-encoding the password.
       DJANGO_DB_ENGINE: django.db.backends.postgresql
       DJANGO_DB_NAME: ${DJANGO_DB_NAME:-poliza_bd}
       DJANGO_DB_USER: ${DJANGO_DB_USER:-postgres}
       DJANGO_DB_PASSWORD: ${DJANGO_DB_PASSWORD:?Set DJANGO_DB_PASSWORD in .env}
       # Fixed on purpose: inside the container, "localhost" (the .env value for running the API
-      # outside Docker) would be the container itself, not the host's PostgreSQL.
-      DJANGO_DB_HOST: host.docker.internal
-      DJANGO_DB_PORT: ${DJANGO_DB_PORT:-5432}
+      # outside Docker) would be the container itself. "db" is the service on the compose network.
+      DJANGO_DB_HOST: db
+      DJANGO_DB_PORT: "5432"
       AMER_MEDIA_ROOT: /var/lib/amer/media
       # S3 for case files. Empty bucket = local volume above. Credentials come from .env only;
       # leave the keys empty to use an IAM role.
@@ -39,8 +39,9 @@ services:
       DJANGO_EMAIL_HOST_USER: ${DJANGO_EMAIL_HOST_USER:-}
       DJANGO_EMAIL_HOST_PASSWORD: ${DJANGO_EMAIL_HOST_PASSWORD:-}
       DJANGO_DEFAULT_FROM_EMAIL: ${DJANGO_DEFAULT_FROM_EMAIL:-AMER Seguros <avisos@localhost>}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - media:/var/lib/amer/media
     # Not published: only the web proxy reaches the API, as in production.
@@ -56,5 +57,52 @@ services:
       - "${WEB_PORT:-8080}:80"
     restart: unless-stopped
 
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${DJANGO_DB_NAME:-poliza_bd}
+      POSTGRES_USER: ${DJANGO_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DJANGO_DB_PASSWORD:?Set DJANGO_DB_PASSWORD in .env}
+    # Bound to the server's loopback only: reach it from pgAdmin through an SSH tunnel.
+    # Never publish it on 0.0.0.0 (it would expose PostgreSQL to the internet).
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # PostgreSQL 18 images keep the cluster in a versioned subfolder of /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Runs pg_dump right away and then every 24 h; keeps BACKUP_RETENTION_DAYS (default 30).
+  # Dumps use the custom format: restore them with pg_restore.
+  backup:
+    image: postgres:18-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DJANGO_DB_PASSWORD}
+      POSTGRES_DB: ${DJANGO_DB_NAME:-poliza_bd}
+      POSTGRES_USER: ${DJANGO_DB_USER:-postgres}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - backups:/backups
+    command: >
+      sh -c 'while true; do
+      f=/backups/amer-$$(date +%Y-%m-%d-%H%M).dump;
+      if pg_dump -h db -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --format=custom --file="$$f.part"; then
+      mv "$$f.part" "$$f"; echo "backup ok: $$f";
+      else rm -f "$$f.part"; echo "backup FAILED"; fi;
+      find /backups -name "amer-*.dump" -mtime +$$BACKUP_RETENTION_DAYS -delete;
+      sleep 86400;
+      done'
+    restart: unless-stopped
+
 volumes:
   media:
+  pgdata:
+  backups:
