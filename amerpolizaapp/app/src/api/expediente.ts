@@ -498,6 +498,8 @@ const CAMPOS_DINERO = new Set([
   'valor_asegurado',
   'saldo',
   'devolucion',
+  // HU-056.
+  'gastos_expedicion',
 ]);
 
 export const ETIQUETA_CAMBIO: Record<string, string> = {
@@ -512,6 +514,31 @@ export const ETIQUETA_CAMBIO: Record<string, string> = {
   observaciones: 'Observaciones',
   // HU-045 D7.
   devolucion: 'Devolución de prima',
+  // HU-056 D8: la edición de la póliza.
+  numero: 'Número',
+  cliente: 'Tomador',
+  asegurado: 'Asegurado',
+  relacion_asegurado: 'Relación tomador / asegurado',
+  aseguradora: 'Aseguradora',
+  ramo: 'Ramo',
+  tipo_colectivo: 'Tipo de colectivo',
+  numero_asegurados: 'Número de asegurados',
+  criterio_agrupacion: 'Criterio de agrupación',
+  polizas_a_agrupar: 'Pólizas a agrupar',
+  riesgo: 'Riesgo',
+  renovable: 'Renovable',
+  beneficiario_oneroso_nombre: 'Beneficiario oneroso',
+  beneficiario_oneroso_documento: 'Documento del beneficiario',
+  beneficiario_en_remision: 'Beneficiario en la remisión',
+  vendedor: 'Vendedor',
+  sede: 'Sede',
+  asesor: 'Cuenta dueña',
+  fecha_expedicion: 'Fecha de expedición',
+  fecha_inicio: 'Inicio de vigencia',
+  fecha_fin: 'Fin de vigencia',
+  periodicidad: 'Periodicidad',
+  gastos_expedicion: 'Gastos de expedición',
+  pct_iva: '% IVA',
 };
 
 /** Un valor de "antes / después" del historial, con formato de dinero cuando corresponde. */
