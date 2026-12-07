@@ -76,7 +76,7 @@ póliza registra el cambio con quién y cuándo.
 | GET | `/api/polizas/{id}/archivos` | `descripcion` en cada archivo |
 | GET | `/api/archivos/{id}/descarga` | Se nombra con el nombre del documento y la extensión del original |
 
-Migración: `polizas/0019_hu052_descripcion_archivo` (columna `descripcion`, vacía en los
+Migración: `polizas/0022_hu052_descripcion_archivo` (columna `descripcion`, vacía en los
 anteriores).
 
 ## Notas de diseño

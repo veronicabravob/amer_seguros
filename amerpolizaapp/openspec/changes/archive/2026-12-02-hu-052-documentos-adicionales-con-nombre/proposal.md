@@ -38,7 +38,7 @@ identifique de qué es el anexo. Hoy un archivo sólo se identifica por su nombr
 
 ## Impact
 
-- Migración `polizas/0019_hu052_descripcion_archivo` (columna con valor por omisión vacío: los
+- Migración `polizas/0022_hu052_descripcion_archivo` (columna con valor por omisión vacío: los
   archivos anteriores quedan sin nombre y se muestran con el original).
 - `api/apps/polizas/{models,archivos,documentos,emision,renovacion,api,api_expediente,schemas_expediente}.py`,
   `apps/core/adjuntos.py` (`respuesta_descarga` con nombre).

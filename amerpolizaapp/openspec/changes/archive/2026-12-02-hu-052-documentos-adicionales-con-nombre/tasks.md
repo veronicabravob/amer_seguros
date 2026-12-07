@@ -1,6 +1,6 @@
 ## 1. Backend
 
-- [x] 1.1 `ArchivoPoliza.descripcion` (120) y migración `0019_hu052_descripcion_archivo`
+- [x] 1.1 `ArchivoPoliza.descripcion` (120) y migración `0022_hu052_descripcion_archivo`
 - [x] 1.2 `documentos.limpiar_descripcion`, `verificar_otros` y `adjuntar_otros` (tipo Otro, tope 20, atómico)
 - [x] 1.3 `crear_poliza`/`renovar` con `otros`; multipart `otros_documentos` + `otros_nombres` en emisión y renovación
 - [x] 1.4 `archivos.subir(descripcion)`, `renombrar`, `nombre_descarga`; `PATCH /api/archivos/{id}`; `ArchivoOut.descripcion`

@@ -36,7 +36,7 @@ enviaron fotos», «perito asignado») se llevan por fuera de la aplicación.
 
 ## Impact
 
-- Migración `polizas/0020_hu053_radicado_y_observacion_siniestro` (dos columnas con valor por
+- Migración `polizas/0023_hu053_radicado_y_observacion_siniestro` (dos columnas con valor por
   omisión vacío y la tabla `EdicionSiniestro`).
 - `api/apps/polizas/{models,siniestros,api_expediente,schemas_expediente}.py`.
 - `app/src/api/expediente.ts`, `app/src/pages/polizas/expediente/SiniestrosTab.tsx`.

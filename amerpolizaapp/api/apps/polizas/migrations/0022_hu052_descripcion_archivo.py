@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('polizas', '0018_tipo_contenido_mas_largo'),
+        ('polizas', '0021_merge_20261202_1359'),
     ]
 
     operations = [

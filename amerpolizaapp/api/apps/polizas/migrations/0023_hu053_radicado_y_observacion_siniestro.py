@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('polizas', '0019_hu052_descripcion_archivo'),
+        ('polizas', '0022_hu052_descripcion_archivo'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

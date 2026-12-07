@@ -1,6 +1,6 @@
 ## 1. Backend
 
-- [x] 1.1 `Siniestro.numero_radicado`/`observacion`, `EdicionSiniestro` y migración `0020_hu053_radicado_y_observacion_siniestro`
+- [x] 1.1 `Siniestro.numero_radicado`/`observacion`, `EdicionSiniestro` y migración `0023_hu053_radicado_y_observacion_siniestro`
 - [x] 1.2 `siniestros.registrar` con radicado y observación; `actualizar_gestion` con traza y evento
 - [x] 1.3 `PATCH /api/siniestros/{id}`; `SiniestroOut` con `numero_radicado`, `observacion` y `ediciones`
 - [x] 1.4 pytest: registro, cambios con traza, sólo lo que llega, vaciar, límites, permisos, inmutabilidad, historial y API; matriz de permisos y esquema → modelo

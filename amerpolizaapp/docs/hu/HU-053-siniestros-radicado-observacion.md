@@ -67,7 +67,7 @@ responde 403).
 | PATCH | `/api/siniestros/{id}` | `{numero_radicado?, observacion?}` → 200 con el siniestro; 422 por largo; 403 sin permiso |
 | GET | `/api/polizas/{id}/siniestros` | `numero_radicado`, `observacion` y `ediciones` (historial de la gestión) |
 
-Migración: `polizas/0020_hu053_radicado_y_observacion_siniestro` (dos columnas vacías por omisión y
+Migración: `polizas/0023_hu053_radicado_y_observacion_siniestro` (dos columnas vacías por omisión y
 la tabla `EdicionSiniestro`).
 
 ## Notas de diseño
