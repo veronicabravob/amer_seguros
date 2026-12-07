@@ -98,5 +98,8 @@ MAXIMO_CUOTAS_POLIZA = 120
 MAXIMO_CUOTAS_POR_OPERACION = 2000
 # Aseguradoras con comisión en un ramo.
 MAXIMO_COMISIONES_POR_RAMO = 100
-# Lo que guarda el borrador del asistente de pólizas (JSON serializado).
-MAXIMO_BYTES_BORRADOR = 64 * 1024
+# Lo que guarda el borrador del asistente de pólizas (JSON serializado). HU-050: con los riesgos
+# de una colectiva (hasta `MAXIMO_RIESGOS_EMISION`, unos 200 bytes cada uno) se sube de 64 a 256 KB.
+MAXIMO_BYTES_BORRADOR = 256 * 1024
+# HU-050: riesgos que se capturan en el asistente de una colectiva (después se agregan uno a uno).
+MAXIMO_RIESGOS_EMISION = 500

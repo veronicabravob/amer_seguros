@@ -1,9 +1,10 @@
 """Anexos (HU-027) desde la hoja «Anexos» de pólizas.
 
 El anexo del origen es un movimiento con su propia prima (una prórroga cobra su prima aparte, y
-«producción total» suma pólizas y anexos). En la aplicación, un anexo con valores **reemplaza** la
-liquidación de la póliza; por eso aquí se registra sin cambio de valores (la póliza no se
-recalcula ni se toca) y los valores propios del anexo quedan congelados en su `RegistroImportado`
+«producción total» suma pólizas y anexos). Desde HU-054 la aplicación también trata la prima del
+anexo como adicional, pero sumarla obligaría a tocar los valores de la póliza importada (que ya
+vienen del origen); por eso aquí se sigue registrando sin prima (pregunta abierta 4 de HU-054) y
+los valores propios del anexo quedan congelados en su `RegistroImportado`
 (`datos.valores_propios`) y legibles en la descripción (sin la comisión: HU-020 RN-2).
 
 Llave natural: (póliza, número de anexo del origen). El `numero` de la aplicación es el
@@ -221,7 +222,9 @@ def _importar_uno(ctx: Contexto, fila: Fila) -> None:
         anexo = Anexo(poliza=poliza, numero=siguiente)
     valores = {
         "motivo": motivo,
-        "fecha": fecha,
+        "fecha_inicio": fecha,
+        # HU-054: la expedición del origen si no es posterior al inicio; si no, el inicio.
+        "fecha_expedicion": expedicion if expedicion and expedicion <= fecha else fecha,
         "descripcion": texto,
         "prima_neta": None,
         "valor_asegurado": None,

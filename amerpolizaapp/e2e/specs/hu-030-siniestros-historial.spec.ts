@@ -102,7 +102,7 @@ test.describe('Requirement · Historial completo', () => {
     const poliza = await emitirPolizaPropia(page);
     const base = `/polizas/${poliza.id}`;
     const { cuerpo: motivos } = await llamarApi<{ id: number }[]>(page, 'GET', '/parametros/motivos?accion=anexo');
-    expect((await llamarApi(page, 'POST', `${base}/anexos`, { motivo_id: motivos[0].id, fecha: masDias(0), descripcion: 'Anexo del historial', prima_neta: '1100000' })).estado).toBe(201);
+    expect((await llamarApi(page, 'POST', `${base}/anexos`, { motivo_id: motivos[0].id, fecha_inicio: masDias(0), fecha_expedicion: masDias(0), descripcion: 'Anexo del historial', prima_neta: '100000' })).estado).toBe(201);
     const carga = await page.request.post(`/api${base}/archivos`, {
       headers: { 'X-AMER-Solicitud': '1' },
       multipart: { archivo: { name: 'poliza-ficticia.pdf', mimeType: 'application/pdf', buffer: readFileSync(PDF) } },

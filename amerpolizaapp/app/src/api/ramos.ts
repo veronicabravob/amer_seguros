@@ -43,6 +43,8 @@ export type Ramo = {
   comisiones: Comision[];
   aseguradora_principal: string | null;
   adicionales: number;
+  /** HU-050 D2: línea de vehículos: los riesgos de la colectiva llevan placa. */
+  riesgos_con_placa?: boolean;
 };
 
 /** HU-049 D5: sin `comisiones.ver` sólo se envía la aseguradora; el API conserva el porcentaje y los gastos. */

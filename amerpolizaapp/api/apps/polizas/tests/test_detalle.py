@@ -174,6 +174,7 @@ def test_hu013_rn3_contadores_reales(admin, crear_poliza):
         "anexos": 0,
         "archivos": 0,
         "siniestros": 0,
+        "riesgos": 0,  # HU-050
     }
 
 
@@ -251,7 +252,7 @@ def test_detalle_200_con_su_contrato(cliente_admin, crear_poliza):
     assert cuerpo["numero"] == "DET-1"
     assert cuerpo["liquidacion"]["valor_comision"] == "150000.00"
     assert cuerpo["beneficiario"]["aplica"] is True
-    assert cuerpo["contadores"] == {"anexos": 0, "archivos": 0, "siniestros": 0}
+    assert cuerpo["contadores"] == {"anexos": 0, "archivos": 0, "siniestros": 0, "riesgos": 0}
     assert cuerpo["puede_editar"] is True
 
 

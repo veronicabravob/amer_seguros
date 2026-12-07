@@ -8,6 +8,8 @@
  * Cada prueba emite por el API su propia póliza (Técnico Sofía Téllez, HU-049: el asesor comercial
  * ya no opera el expediente), así no depende del orden
  * ni toca las sembradas.
+ *
+ * HU-054: la prima del anexo es adicional y el anexo lleva fecha de expedición y de inicio.
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -27,7 +29,8 @@ async function llenarAnexo(page: Page, motivo: string, fecha: string, descripcio
   await page.getByTestId('btn-crear-anexo').click();
   await expect(page.getByTestId('anexo-motivo').locator('option', { hasText: motivo })).toHaveCount(1);
   await page.getByTestId('anexo-motivo').selectOption({ label: motivo });
-  await page.getByTestId('anexo-fecha').fill(fecha);
+  await page.getByTestId('anexo-fecha-expedicion').fill(fecha);
+  await page.getByTestId('anexo-fecha-inicio').fill(fecha);
   await page.getByTestId('anexo-descripcion').fill(descripcion);
 }
 
@@ -92,6 +95,7 @@ test.describe('Requirement · Anexo que modifica valores', () => {
     await abrirAnexos(page, poliza.id);
 
     await llenarAnexo(page, 'Cambio valor asegurado', masDias(0), 'Sube la prima y el valor asegurado');
+    // HU-054: la prima del anexo se suma a la de la póliza (1.000.000 + 2.000.000).
     await page.getByTestId('anexo-prima').fill('2.000.000');
     await page.getByTestId('anexo-valor-asegurado').fill('80.000.000');
     await page.getByTestId('btn-guardar-anexo').click();
@@ -105,7 +109,8 @@ test.describe('Requirement · Anexo que modifica valores', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-027-ca3-valores.png'), fullPage: true });
 
     await abrirPestana(page, 'resumen');
-    await expect(page.getByTestId('poliza-prima-neta')).toContainText('$ 2.000.000');
+    await expect(page.getByTestId('poliza-prima-neta')).toContainText('$ 3.000.000');
+    await expect(page.getByTestId('poliza-prima-anexos')).toContainText('+$ 2.000.000');
     await expect(page.getByTestId('poliza-valor-asegurado')).toContainText('$ 80.000.000');
     expect(pesos(await page.getByTestId('poliza-prima-anual').textContent())).toBe(valor(nuevo.liquidacion.prima_total));
     expect(pesos(await page.getByTestId('poliza-total').locator('.v').textContent())).toBe(valor(nuevo.liquidacion.total_pagar));
@@ -120,9 +125,10 @@ test.describe('Requirement · Anexo que modifica valores', () => {
       `/polizas/${poliza.id}/anexos`,
       {
         motivo_id: (await llamarApi<MotivoApi[]>(page, 'GET', '/parametros/motivos?accion=anexo')).cuerpo[0].id,
-        fecha: masDias(0),
+        fecha_inicio: masDias(0),
+        fecha_expedicion: masDias(0),
         descripcion: 'Sube la prima neta',
-        prima_neta: '1200000',
+        prima_neta: '200000',
       },
     );
     expect(estado, JSON.stringify(cuerpo)).toBe(201);
@@ -172,8 +178,10 @@ test.describe('Requirement · Fecha fuera de la vigencia', () => {
     await llenarAnexo(page, 'Prórroga', masDias(-31), 'Fecha antes del inicio');
     await page.getByTestId('btn-guardar-anexo').click();
 
-    await expect(page.getByTestId('anexo-fecha-error')).toContainText('La fecha del anexo debe estar dentro de la vigencia');
-    await expect(page.getByTestId('anexo-fecha')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('anexo-fecha-inicio-error')).toContainText(
+      'La fecha de inicio del anexo debe estar dentro de la vigencia',
+    );
+    await expect(page.getByTestId('anexo-fecha-inicio')).toHaveAttribute('aria-invalid', 'true');
     await page.screenshot({ path: testInfo.outputPath('hu-027-ca5-fecha.png'), fullPage: true });
     expect((await detallePorApi(page, poliza.id)).contadores.anexos).toBe(0);
   });

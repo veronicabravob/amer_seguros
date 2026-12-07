@@ -62,6 +62,14 @@ export const LIMITES = {
     numero: 40,
     riesgo: 200,
   },
+  riesgo: {
+    placa: 10,
+    nombre_asegurado: 160,
+    numero_identificacion: 20,
+  },
+  retiroRiesgo: {
+    observacion: 500,
+  },
 } as const;
 
 /** Máximo del texto de búsqueda (`q`) de los listados. */

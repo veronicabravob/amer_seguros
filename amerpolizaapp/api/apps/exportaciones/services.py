@@ -8,6 +8,9 @@ que el usuario puede consultar:
   pólizas y en clientes el filtro puede traer además un rango de fechas (`desde`, `hasta`,
   `fecha`: HU-042 D1 y D9) que el listado no conoce: se separa aquí y se aplica sobre la consulta.
 
+HU-054 D5: la exportación de pólizas trae además una fila por anexo (con sus fechas y cifras) y la
+fila de la póliza lleva sus cifras iniciales. Con rango, el anexo se filtra por **su** fecha.
+
 Punto de extensión RN-2 (design D6): por encima de `EXPORTAR_LIMITE_SINCRONO` registros hoy se
 rechaza la exportación; si el producto define cómo entregar los archivos grandes, aquí es donde se
 encolaría la generación en lugar de rechazarla.
@@ -15,6 +18,7 @@ encolaría la generación en lugar de rechazarla.
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -26,6 +30,8 @@ from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
 from apps.polizas import services as polizas
+from apps.polizas.anexos import suma_de
+from apps.polizas.models import MONTOS_ANEXO, Anexo
 
 from . import archivos
 from .columnas import columnas, ve_comisiones
@@ -163,33 +169,113 @@ def _consulta_polizas(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) -> 
     return base.order_by("-fecha_expedicion", "-id")
 
 
-def _filas_polizas(usuario, consulta: QuerySet) -> list[dict]:
+# HU-054 D5: la fecha del anexo que corresponde a «Exportar por».
+CAMPOS_FECHA_ANEXO = {"expedicion": "fecha_expedicion", "inicio": "fecha_inicio"}
+
+
+def _consulta_anexos(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) -> QuerySet:
+    """Los anexos de las pólizas del filtro (sin el rango) o de la selección; con rango, los que
+    tienen **su** fecha en el rango (D5)."""
+    if ids:
+        base = _filtrar_por_ids(polizas.polizas_visibles(usuario), ids)
+    else:
+        base = polizas.polizas_filtradas(usuario, polizas.Filtros(**filtros))
+    anexos = Anexo.objects.filter(poliza__in=base.order_by().values("pk"))
+    if not ids and rango.activo:
+        campo = CAMPOS_FECHA_ANEXO[rango.fecha]
+        if rango.desde:
+            anexos = anexos.filter(**{f"{campo}__gte": rango.desde})
+        if rango.hasta:
+            anexos = anexos.filter(**{f"{campo}__lte": rango.hasta})
+    return anexos
+
+
+def _totales_de_anexos(consulta: QuerySet) -> dict[int, dict]:
+    """Σ de los montos de los anexos de cada póliza de `consulta` (para la prima inicial)."""
+    filas = (
+        Anexo.objects.filter(poliza__in=consulta.order_by().values("pk"))
+        .order_by()
+        .values("poliza_id")
+        .annotate(**{c: suma_de(c) for c in MONTOS_ANEXO})
+    )
+    return {f["poliza_id"]: f for f in filas}
+
+
+def _filas_polizas(usuario, consulta: QuerySet, anexos: QuerySet | None = None) -> list[dict]:
     dia = polizas.hoy()
     con_comision = ve_comisiones(usuario)
+    totales = _totales_de_anexos(consulta)
     filas = []
     for poliza in consulta.select_related(
         "cliente", "aseguradora", "ramo__ramo_principal", "asesor"
     ):
         # Las columnas exportadas no incluyen los documentos pendientes (HU-032): no se calculan.
         fila = polizas.fila(poliza, dia, pendientes=[])
-        fila.update(_cifras(poliza))
+        # HU-054 D1: la póliza guarda el total; su fila lleva la liquidación inicial.
+        de_anexos = totales.get(poliza.pk, {})
+        montos = {c: getattr(poliza, c) - de_anexos.get(c, 0) for c in MONTOS_ANEXO}
+        fila.update(_cifras(poliza, montos), tipo_registro="Póliza", motivo_anexo=None)
+        fila["_orden"] = (poliza.fecha_expedicion, poliza.pk, 0)
         if con_comision:
             fila["pct_comision"] = poliza.pct_comision
-            fila["valor_comision"] = poliza.valor_comision
+            fila["valor_comision"] = montos["valor_comision"]
+        filas.append(fila)
+    if anexos is not None:
+        filas += _filas_anexos(anexos, dia, con_comision)
+    # Por fecha de expedición (desc.), la póliza antes que sus anexos, como el listado.
+    filas.sort(key=lambda f: _clave_orden(f.pop("_orden")))
+    return filas
+
+
+def _clave_orden(orden: tuple) -> tuple:
+    fecha, poliza_id, numero = orden
+    return (-(fecha or date.min).toordinal(), -poliza_id, numero)
+
+
+def _filas_anexos(anexos: QuerySet, dia: date, con_comision: bool) -> list[dict]:
+    """HU-054 D5: una fila por anexo con los datos de su póliza y sus fechas y cifras."""
+    filas = []
+    for anexo in anexos.select_related(
+        "motivo",
+        "poliza__cliente",
+        "poliza__aseguradora",
+        "poliza__ramo__ramo_principal",
+        "poliza__asesor",
+    ):
+        poliza = anexo.poliza
+        fila = polizas.fila(poliza, dia, pendientes=[])
+        fila.update(
+            _cifras(poliza, {c: getattr(anexo, c) or 0 for c in MONTOS_ANEXO}),
+            tipo_registro=f"Anexo {anexo.numero}",
+            motivo_anexo=anexo.motivo.nombre,
+            fecha_expedicion=anexo.fecha_expedicion,
+            fecha_inicio=anexo.fecha_inicio,
+            gastos_expedicion=Decimal("0.00"),
+        )
+        fila["_orden"] = (anexo.fecha_expedicion, poliza.pk, anexo.numero)
+        if con_comision:
+            fila["pct_comision"] = poliza.pct_comision
+            fila["valor_comision"] = anexo.valor_comision
         filas.append(fila)
     return filas
 
 
-def _cifras(poliza) -> dict:
-    """HU-042 D4: ramo principal y cifras de la liquidación guardada (HU-015 RN-3)."""
+def _cifras(poliza, montos: dict) -> dict:
+    """HU-042 D4: ramo principal y cifras de la liquidación guardada (HU-015 RN-3).
+
+    HU-055: el subramo va aparte del principal (tal cual el catálogo, también si lo repite).
+    `montos`: la prima neta, la prima con IVA y el total de la fila (póliza inicial o anexo).
+    """
     return {
         "ramo_principal": poliza.ramo.ramo_principal.nombre,
+        "subramo": poliza.ramo.subramo,
         "fecha_expedicion": poliza.fecha_expedicion,
-        "prima_neta": poliza.prima_neta,
+        "prima_neta": montos["prima_neta"],
         "gastos_expedicion": poliza.gastos_expedicion,
         # IVA de la prima: prima neta + IVA = prima con IVA (el de los gastos va en el total).
-        "iva_prima": poliza.prima_total - poliza.prima_neta,
-        "total_pagar": poliza.total_pagar,
+        "iva_prima": montos["prima_total"] - montos["prima_neta"],
+        "prima_total": montos["prima_total"],
+        "total_pagar": montos["total_pagar"],
     }
 
 
@@ -201,7 +287,7 @@ def _consulta_clientes(usuario, ids, filtros: dict, rango: Rango = SIN_RANGO) ->
     return base.order_by("-creado_en", "-id")
 
 
-def _filas_clientes(usuario, consulta: QuerySet) -> list[dict]:
+def _filas_clientes(usuario, consulta: QuerySet, anexos=None) -> list[dict]:
     calculados = ("polizas", "fecha_alta")
     campos = [c.clave for c in columnas("clientes", usuario) if c.clave not in calculados]
     return [
@@ -216,6 +302,8 @@ def _filas_clientes(usuario, consulta: QuerySet) -> list[dict]:
 
 
 CONSULTAS = {"polizas": _consulta_polizas, "clientes": _consulta_clientes}
+# HU-054 D5: registros que acompañan a los del módulo (los anexos de las pólizas).
+ACOMPANANTES = {"polizas": _consulta_anexos}
 FILAS = {"polizas": _filas_polizas, "clientes": _filas_clientes}
 
 
@@ -235,7 +323,9 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
     rango, filtros = separar_rango(modulo, ids, filtros)
 
     consulta = CONSULTAS[modulo](usuario, ids, filtros, rango)
-    total = consulta.count()
+    acompanantes = ACOMPANANTES.get(modulo)
+    anexos = acompanantes(usuario, ids, filtros, rango) if acompanantes else None
+    total = consulta.count() + (anexos.count() if anexos is not None else 0)
     if total == 0:
         raise ReglaDeNegocio("exportacion_vacia", MENSAJE_VACIA)
     limite = limite_sincrono()
@@ -246,7 +336,7 @@ def exportar(usuario, modulo: str, formato: str = "xlsx", ids=None, filtros=None
         )
 
     cols = columnas(modulo, usuario)
-    filas = FILAS[modulo](usuario, consulta)
+    filas = FILAS[modulo](usuario, consulta, anexos)
     if formato == "xlsx":
         contenido = archivos.a_xlsx(TITULOS[modulo], cols, filas)
     else:

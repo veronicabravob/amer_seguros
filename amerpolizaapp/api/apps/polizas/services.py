@@ -314,6 +314,8 @@ def contadores(poliza: Poliza) -> dict:
         "anexos": poliza.anexos.count(),
         "archivos": poliza.archivos.filter(eliminado=False).count(),
         "siniestros": poliza.siniestros.count(),
+        # HU-050: riesgos activos de la colectiva.
+        "riesgos": poliza.riesgos.filter(estado="Activo").count(),
     }
 
 
@@ -377,6 +379,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         },
         # HU-020 RN-2 (D3): sin `comisiones.ver` la comisión no sale del backend.
         "liquidacion": liquidacion_guardada(poliza, ve_comision),
+        # HU-054 CA-7: la póliza guarda el total; aquí, la prima inicial y la de los anexos.
+        "anexos_valores": _valores_de_anexos(poliza),
         "contadores": contadores(poliza),
         "puede_editar": puede_editar(usuario, poliza),
         # HU-016 D4 y D7: si se puede renovar (y por qué no) y la cadena de renovaciones.
@@ -457,7 +461,11 @@ def editar_observaciones(usuario, poliza_id: int, observaciones: str, request=No
 
 
 def documentos_requeridos(
-    usuario, ramo_id: int, cliente_id: int | None = None, origen_id: int | None = None
+    usuario,
+    ramo_id: int,
+    cliente_id: int | None = None,
+    origen_id: int | None = None,
+    tipo: str | None = None,
 ) -> list[dict]:
     """`GET /api/polizas/documentos-requeridos` (HU-032 D4): lo que pedirá la emisión."""
     from apps.clientes.models import Cliente
@@ -465,7 +473,7 @@ def documentos_requeridos(
     ramo = Ramo.objects.select_related("ramo_principal").get(pk=ramo_id)
     cliente = Cliente.objects.filter(pk=cliente_id).first() if cliente_id else None
     origen = obtener_poliza(usuario, origen_id) if origen_id else None
-    return documentos.requeridos(ramo, cliente, origen)
+    return documentos.requeridos(ramo, cliente, origen, tipo)
 
 
 def _disponibilidad_anexos(poliza: Poliza) -> dict:
@@ -514,6 +522,12 @@ def _sin_comision(datos: dict, ve_comision: bool) -> dict:
     if not ve_comision:
         datos.update(dict.fromkeys(CAMPOS_DE_COMISION))
     return datos
+
+
+def _valores_de_anexos(poliza: Poliza) -> dict | None:
+    from .anexos import resumen_valores
+
+    return resumen_valores(poliza)
 
 
 def liquidacion_guardada(poliza: Poliza, ve_comision: bool) -> dict:

@@ -10,6 +10,8 @@ from pydantic import field_validator
 
 from apps.core import limites
 
+from .schemas_riesgos import RiesgoIn, RiesgoPropuestaOut
+
 EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva", "cancelada"]
 DocumentoFiltro = Literal["pendientes"]
 
@@ -139,6 +141,16 @@ class LiquidacionOut(Schema):
     comision_neta: Decimal | None = Field(..., description="Comisión − retenciones")
 
 
+class AnexosValoresOut(Schema):
+    """HU-054 CA-7: la prima de la emisión y el neto de los anexos (la póliza guarda el total)."""
+
+    cantidad: int = Field(..., description="Anexos con prima (cobro o devolución)")
+    prima_neta_inicial: Decimal
+    prima_neta_anexos: Decimal = Field(..., description="Con signo: las devoluciones restan")
+    prima_total_inicial: Decimal
+    prima_total_anexos: Decimal
+
+
 Dinero = limites.Dinero
 Porcentaje = limites.Porcentaje
 
@@ -167,6 +179,7 @@ class ContadoresOut(Schema):
     anexos: int
     archivos: int
     siniestros: int
+    riesgos: int = Field(0, description="HU-050: riesgos activos (sólo colectivas)")
 
 
 class PolizaDetalleOut(PolizaFilaOut):
@@ -183,6 +196,9 @@ class PolizaDetalleOut(PolizaFilaOut):
     relacion: str
     beneficiario: BeneficiarioOut
     liquidacion: LiquidacionOut
+    anexos_valores: AnexosValoresOut | None = Field(
+        None, description="HU-054: prima inicial y de los anexos (null sin anexos con prima)"
+    )
     contadores: ContadoresOut
     puede_editar: bool = Field(..., description="¿Puede este usuario editar esta póliza? (D4)")
     renovar: "RenovacionDisponibleOut"
@@ -273,7 +289,7 @@ class PolizaRefOut(Schema):
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
 Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
-TipoColectivo = Literal["", "Empleados", "Deudores", "Estudiantes", "Asociados"]
+TipoColectivo = Literal["", "Empleados", "Deudores", "Estudiantes", "Asociados", "Empresarial"]
 CriterioAgrupacion = Literal["", "Por cliente", "Por ramo", "Por aseguradora"]
 # HU-048: tope de los conteos (asegurados, pólizas a agrupar): cabe en un entero de PostgreSQL.
 MAXIMO_CONTEO = 1_000_000
@@ -314,6 +330,12 @@ class PolizaIn(Schema):
     )
     observaciones: str = Field(
         "", max_length=2000, description="HU-044: notas libres de la póliza (opcional)"
+    )
+    riesgos: list[RiesgoIn] = Field(
+        default_factory=list,
+        max_length=limites.MAXIMO_RIESGOS_EMISION,
+        description="HU-050: riesgos de la Colectiva (vehículos o personas). Con riesgos, la prima "
+        "neta es su suma y el número de asegurados su cantidad; en otro tipo se ignoran",
     )
 
 
@@ -358,14 +380,14 @@ class VendedorAsignableOut(Schema):
 class BorradorIn(Schema):
     datos: dict = Field(
         default_factory=dict,
-        description="Lo capturado en el asistente, tal cual (máximo 64 KB en JSON)",
+        description="Lo capturado en el asistente, tal cual (máximo 256 KB en JSON)",
     )
     paso: int = Field(1, ge=1, le=4)
 
     @field_validator("datos")
     @classmethod
     def _tamano_razonable(cls, datos: dict) -> dict:
-        """HU-048: el borrador es lo que se escribió en el asistente; 64 KB sobra."""
+        """HU-048: el borrador es lo que se escribió en el asistente; 256 KB sobra (HU-050)."""
         tamano = len(json.dumps(datos, default=str, ensure_ascii=False).encode("utf-8"))
         if tamano > limites.MAXIMO_BYTES_BORRADOR:
             raise ValueError("El borrador es demasiado grande")
@@ -399,6 +421,10 @@ class DatosRenovacionOut(Schema):
     valor_asegurado: Decimal
     vendedor_id: int | None
     periodicidad: str = Field(..., description="HU-033: la de la póliza de origen")
+    riesgos: list[RiesgoPropuestaOut] = Field(
+        default_factory=list,
+        description="HU-050 D8: los riesgos activos, con la fecha de ingreso de la renovación",
+    )
 
 
 class PropuestaRenovacionOut(Schema):

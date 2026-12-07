@@ -95,6 +95,8 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 
 ### E12 — Ajustes pedidos por AMER (02-dic)
 - [HU-049 — Perfil Técnico y nueva matriz de permisos](HU-049-perfil-tecnico.md)
+- [HU-054 — La prima del anexo es un valor adicional y cuenta en la producción del mes](HU-054-anexo-prima-adicional.md)
+- [HU-055 — Ramo principal y subramo en columnas separadas en la exportación](HU-055-ramo-subramo-exportacion.md)
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

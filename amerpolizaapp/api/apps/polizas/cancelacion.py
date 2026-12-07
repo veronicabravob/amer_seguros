@@ -97,23 +97,43 @@ def _pesos(valor: Decimal) -> Decimal:
     return valor.quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
+def _no_causada(inicio: date, fin: date, fecha: date) -> tuple[int, int]:
+    """(días del periodo, días no causados a `fecha`) de un periodo `[inicio, fin]`."""
+    total = max(1, (fin - inicio).days)
+    causados = min(total, max(0, (fecha - inicio).days))
+    return total, total - causados
+
+
 def devolucion(poliza: Poliza, fecha: date) -> dict:
     """La prima no causada entre `fecha` y el fin de la vigencia, con su IVA, y el ajuste de la
-    comisión de la agencia sobre la misma fracción. Los gastos de expedición no se devuelven."""
-    total = max(1, (poliza.fecha_fin - poliza.fecha_inicio).days)
-    causados = min(total, max(0, (fecha - poliza.fecha_inicio).days))
-    no_causados = total - causados
-    fraccion = Decimal(no_causados) / Decimal(total)
-    prima_neta = _pesos(poliza.prima_neta * fraccion)
-    iva = _pesos((poliza.prima_total - poliza.prima_neta) * fraccion)
+    comisión de la agencia sobre la misma fracción. Los gastos de expedición no se devuelven.
+
+    HU-054 D6: la prima inicial se prorratea sobre la vigencia de la póliza y la de cada anexo
+    con prima sobre su propio periodo (de su inicio al fin de la vigencia); nunca da negativo.
+    """
+    from .anexos import totales_de_anexos, valores_iniciales
+
+    total, no_causados = _no_causada(poliza.fecha_inicio, poliza.fecha_fin, fecha)
+    inicial = valores_iniciales(poliza, totales_de_anexos(poliza))
+    partes = [(inicial, Decimal(no_causados) / Decimal(total))]
+    for anexo in poliza.anexos.exclude(prima_neta__isnull=True).exclude(prima_neta=0):
+        dias, pendientes = _no_causada(anexo.fecha_inicio, poliza.fecha_fin, fecha)
+        montos = {c: getattr(anexo, c) for c in ("prima_neta", "prima_total", "valor_comision")}
+        partes.append((montos, Decimal(pendientes) / Decimal(dias)))
+
+    def no_causado(valor) -> Decimal:
+        return max(Decimal(0), sum((valor(m) * f for m, f in partes), Decimal(0)))
+
+    prima_neta = _pesos(no_causado(lambda m: m["prima_neta"]))
+    iva = _pesos(no_causado(lambda m: m["prima_total"] - m["prima_neta"]))
     return {
         "dias_vigencia": total,
-        "dias_causados": causados,
+        "dias_causados": total - no_causados,
         "dias_no_causados": no_causados,
         "prima_neta_no_causada": prima_neta,
         "iva_no_causado": iva,
         "total_devolver": prima_neta + iva,
-        "ajuste_comision": _pesos(poliza.valor_comision * fraccion),
+        "ajuste_comision": _pesos(no_causado(lambda m: m["valor_comision"])),
     }
 
 

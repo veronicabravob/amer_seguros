@@ -166,6 +166,9 @@ class DocumentosRequeridosIn(Schema):
     ramo: int
     cliente: int | None = None
     origen: int | None = Field(None, description="Póliza que se renueva")
+    tipo: str | None = Field(
+        None, description="HU-050: en `Colectiva` la tarjeta de propiedad va por riesgo"
+    )
 
 
 @router.get(
@@ -178,7 +181,7 @@ def documentos_requeridos(request, filtros: Query[DocumentosRequeridosIn]):
     """Por cada documento obligatorio de la línea, de dónde se cumple: `cargar`, `cliente` (la
     cédula ya está en la ficha) o `poliza_anterior` (en una renovación)."""
     return services.documentos_requeridos(
-        request.auth, filtros.ramo, filtros.cliente, filtros.origen
+        request.auth, filtros.ramo, filtros.cliente, filtros.origen, filtros.tipo
     )
 
 
