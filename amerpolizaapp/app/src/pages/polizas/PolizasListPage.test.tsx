@@ -318,8 +318,8 @@ describe('HU-012 · listado de pólizas', () => {
     expect(await screen.findAllByTestId('poliza-fila')).toHaveLength(3);
   });
 
-  it('HU-020 · "Crear póliza" sólo para quien puede crear', async () => {
-    montar('Cobros');
+  it('HU-020 + HU-049 · "Crear póliza" sólo para quien puede crear (no el asesor comercial)', async () => {
+    montar('Asesor comercial');
     await screen.findAllByTestId('poliza-fila');
     expect(screen.queryByTestId('btn-crear-poliza')).not.toBeInTheDocument();
   });
@@ -529,7 +529,7 @@ describe('HU-026 · "Enviar aviso de vencimiento" en la barra', () => {
     expect(screen.getByTestId('confirmar-lote-texto')).toHaveTextContent('sin autorización de datos');
   });
 
-  it.each(['Cobros', 'Recepción'])('%s no la ve (HU-024 RN-2)', async (rol) => {
+  it.each(['Cobros', 'Perfil desconocido'])('%s no la ve (HU-024 RN-2)', async (rol) => {
     const u = userEvent.setup();
     montar(rol);
     await u.click((await screen.findAllByTestId('poliza-casilla'))[0]);

@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import * as api from '../../api/vendedores';
 import VendedoresListPage from './VendedoresListPage';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
 import { VENDEDOR as EXISTENTE } from '../../test/vendedor';
 
 vi.mock('../../api/vendedores', async (original) => ({
@@ -27,15 +29,17 @@ const AGENCIA: api.VendedorApi = {
   sede: 'Duitama',
 };
 
-function montar() {
+function montar(rol = 'Administrador') {
   return render(
-    <MemoryRouter initialEntries={['/configuracion/vendedores']}>
-      <Routes>
-        <Route path="/configuracion/vendedores" element={<VendedoresListPage />} />
-        <Route path="/configuracion/vendedores/nuevo" element={<div>formulario</div>} />
-        <Route path="/configuracion" element={<div>panel</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <MemoryRouter initialEntries={['/configuracion/vendedores']}>
+        <Routes>
+          <Route path="/configuracion/vendedores" element={<VendedoresListPage />} />
+          <Route path="/configuracion/vendedores/nuevo" element={<div>formulario</div>} />
+          <Route path="/configuracion" element={<div>panel</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ConSesion>,
   );
 }
 
@@ -58,6 +62,15 @@ describe('VendedoresListPage', () => {
     expect(screen.getByTestId('tab-activos')).toHaveTextContent('2');
     expect(screen.getByTestId('tab-inactivos')).toHaveTextContent('1');
     expect(api.listarVendedores).toHaveBeenLastCalledWith({ q: '', activo: true }, expect.anything());
+  });
+
+  it('HU-049 D5 · Cobros no ve el porcentaje ni la base de comisión', async () => {
+    montar('Cobros');
+
+    expect(await screen.findAllByTestId('vendedor-fila')).toHaveLength(2);
+    expect(screen.queryByTestId('vendedor-comision')).toBeNull();
+    expect(screen.queryByTestId('vendedor-base')).toBeNull();
+    expect(screen.queryByText('% Comisión')).toBeNull();
   });
 
   it('HU-041 · la columna Cuenta muestra la cuenta enlazada o «Sin cuenta»', async () => {

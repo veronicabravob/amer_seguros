@@ -46,7 +46,7 @@ def test_hu025_ca4_la_administradora_recibe_las_columnas_de_comision(usuario_adm
     assert titulos == TITULOS_POLIZAS + TITULOS_COMISION
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
 def test_hu025_ca4_ningun_otro_rol_recibe_comisiones(crear_usuario, rol):
     usuario = crear_usuario(correo=f"{rol}@amerseguros.com".replace(" ", ""), rol=rol)
     assert [c.titulo for c in columnas("polizas", usuario)] == TITULOS_POLIZAS

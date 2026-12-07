@@ -6,17 +6,18 @@
  * (sincronizado en `openspec/specs/control-acceso/spec.md`). Los escenarios modificados de
  * `navegacion` los cubre `hu-002-navegacion.spec.ts`.
  *
- * Un caso por perfil verificando menú, botones visibles y respuesta 403 del API. La cuenta de
- * Recepción sembrada está inactiva (HU-001), así que la prueba de Recepción crea la suya.
+ * Un caso por perfil verificando menú, botones visibles y respuesta 403 del API. HU-049 cambió la
+ * matriz: el asesor comercial sólo consulta, Cobros opera pólizas y clientes y Recepción pasó a
+ * llamarse Técnico (escenarios de `openspec/changes/*hu-049-perfil-tecnico/specs/control-acceso`).
+ * El Técnico usa la cuenta activa de la semilla (`sofia.tellez`).
  */
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { URL_BASE } from '../apoyo/entorno';
+import { expect, test, type Page } from '@playwright/test';
 import { cedulaNueva } from '../apoyo/clientes';
-import { crearClientePorApi, crearPolizaEnBase, listarPolizasPorApi, numeroUnico } from '../apoyo/polizas';
+import { listarPolizasPorApi } from '../apoyo/polizas';
 import { CUENTAS, enLaBaseDePruebas, ingresar } from '../apoyo/sesion';
 
 const CABECERAS = { 'X-AMER-Solicitud': '1' };
@@ -31,7 +32,6 @@ function accionesDeLaMatriz(): string[] {
   return claves;
 }
 
-const CLAVE = 'Clave2026segura';
 const MENSAJE = 'No tienes permiso para esta sección';
 
 const sufijo = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
@@ -56,34 +56,6 @@ async function comisionesDeRamos(page: Page) {
   expect(respuesta.status()).toBe(200);
   const ramos = (await respuesta.json()) as { comisiones: { pct: string | null; gastos_defecto: string | null }[] }[];
   return ramos.flatMap((r) => r.comisiones);
-}
-
-/** Crea una cuenta de Recepción activa con la sesión de la administradora, en otro contexto. */
-async function crearRecepcion(browser: Browser): Promise<string> {
-  const contexto = await browser.newContext({ baseURL: URL_BASE });
-  try {
-    const pagina = await contexto.newPage();
-    await entrarComo(pagina, CUENTAS.administradora.correo);
-    const sedes = (await (await pagina.request.get('/api/sedes')).json()) as { id: number }[];
-    const s = sufijo();
-    const correo = `recepcion.${s}@amerseguros.com`;
-    const alta = await pagina.request.post('/api/usuarios', {
-      headers: CABECERAS,
-      data: {
-        nombre: `Recepción Ficticia ${s}`,
-        correo,
-        nombre_usuario: `recepcion.${s}`,
-        rol: 'Recepción',
-        sede_id: sedes[0].id,
-        password: CLAVE,
-        password_confirmacion: CLAVE,
-      },
-    });
-    expect(alta.status()).toBe(201);
-    return correo;
-  } finally {
-    await contexto.close();
-  }
 }
 
 test.describe('Requirement · Alcance del perfil Administrador', () => {
@@ -116,111 +88,151 @@ test.describe('Requirement · Alcance del perfil Administrador', () => {
   });
 });
 
-test.describe('Requirement · Alcance del perfil Asesor comercial', () => {
-  test('@regresion CA-2 · asesor sin Configuración y con edición limitada a sus pólizas', async ({ page }, testInfo) => {
+test.describe('Requirement · Asesor comercial en modo consulta', () => {
+  test('@regresion CA-2 · Asesor sólo consulta', async ({ page }, testInfo) => {
     await entrarComo(page, CUENTAS.asesor.correo);
 
     await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas', 'Cobros']);
-    await page.goto('/polizas');
-    await expect(page.getByTestId('btn-crear-poliza')).toBeVisible();
     const lista = await acciones(page);
-    expect(lista).toContain('polizas.editar');
-    expect(lista).not.toContain('configuracion.ver');
-
-    // "Sus pólizas": el asesor asignado (design.md D2), con pólizas reales (HU-013).
-    const clienteId = await crearClientePorApi(page);
-    const comun = { clienteId, sede: 'Tunja' };
-    const propia = crearPolizaEnBase({ ...comun, numero: numeroUnico('MIA'), correoAsesor: CUENTAS.asesor.correo });
-    const ajena = crearPolizaEnBase({ ...comun, numero: numeroUnico('OTRA'), correoAsesor: CUENTAS.administradora.correo });
-    const puedeEditar = async (id: number) =>
-      (await (await page.request.get(`/api/polizas/${id}`)).json()).puede_editar;
-    expect(await puedeEditar(propia)).toBe(true);
-    expect(await puedeEditar(ajena)).toBe(false);
-    await page.screenshot({ path: testInfo.outputPath('hu-020-ca2-asesor.png'), fullPage: true });
-  });
-});
-
-test.describe('Requirement · Alcance del perfil Cobros', () => {
-  test('@regresion CA-3 · lectura de pólizas y registro de gestiones de cobro', async ({ page }, testInfo) => {
-    await entrarComo(page, CUENTAS.cobros.correo);
-
-    const lista = await acciones(page);
-    expect(lista).toEqual(expect.arrayContaining(['polizas.ver', 'cobros.ver', 'cobros.registrar']));
-    expect(lista).not.toContain('polizas.crear');
-    expect(lista).not.toContain('polizas.editar');
-    // HU-033: el perfil Cobros ve la sección Cobros.
-    await expect(page.getByTestId('menu-cobros')).toBeVisible();
+    expect(lista).toEqual(expect.arrayContaining(['cobros.ver', 'notificaciones.enviar']));
+    for (const accion of [
+      'cobros.registrar',
+      'polizas.crear',
+      'polizas.editar',
+      'clientes.crear',
+      'clientes.editar',
+      'configuracion.ver',
+    ]) {
+      expect(lista).not.toContain(accion);
+    }
 
     await page.goto('/polizas');
     await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
     await expect(page.getByTestId('btn-crear-poliza')).toHaveCount(0);
-    await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
-    await expect(page.getByTestId('btn-descargar-poliza')).toBeVisible();
-    await expect(page.getByTestId('btn-editar-poliza')).toHaveCount(0);
-    await expect(page.getByTestId('btn-renovar-poliza')).toHaveCount(0);
-
-    await page.goto('/polizas/nueva');
-    await expect(page.getByTestId('sin-permiso')).toContainText(MENSAJE);
-    await page.screenshot({ path: testInfo.outputPath('hu-020-ca3-cobros.png'), fullPage: true });
-  });
-});
-
-test.describe('Requirement · Alcance del perfil Recepción', () => {
-  test('@regresion CA-4 · clientes y consulta de pólizas sin ver comisiones', async ({ page, browser }, testInfo) => {
-    const correo = await crearRecepcion(browser);
-    await entrarComo(page, correo, CLAVE);
-
     await page.goto('/clientes');
-    await expect(page.getByTestId('btn-crear-cliente')).toBeVisible();
+    await expect(page.getByTestId('cliente-fila').first()).toBeVisible();
+    await expect(page.getByTestId('btn-crear-cliente')).toHaveCount(0);
 
-    // Crea y consulta clientes, pero no los edita (`clientes.editar`): ni datos, ni estado, ni
-    // preferencias de notificación. El API lo niega y deja el intento en la bitácora.
+    // HU-049: tampoco edita las pólizas donde figura como asesor.
+    const propia = (await listarPolizasPorApi(page)).resultados[0].id;
+    expect((await (await page.request.get(`/api/polizas/${propia}`)).json()).puede_editar).toBe(false);
+
+    // El API lo niega aunque se llame directo.
     const alta = await page.request.post('/api/clientes', {
       headers: CABECERAS,
       data: {
         tipo: 'Persona',
         documento: cedulaNueva(),
-        nombres: 'Recepción',
+        nombres: 'Intruso',
         apellidos: `E2E ${sufijo()}`,
-        telefono: '+57 311 000 0020',
+        telefono: '+57 311 000 0021',
       },
     });
-    expect(alta.status()).toBe(201);
-    const { id } = (await alta.json()) as { id: number };
-    await page.goto(`/clientes/${id}`);
-    await expect(page.getByTestId('ficha-nombre')).toContainText('Recepción');
-    await expect(page.getByTestId('btn-editar-cliente')).toHaveCount(0);
-    await expect(page.getByTestId('btn-cambiar-estado')).toHaveCount(0);
-    await expect(page.getByTestId('notif-notif_cumpleanos')).toHaveAttribute('aria-disabled', 'true');
-    const preferencia = await page.request.patch(`/api/clientes/${id}/notificaciones`, {
-      headers: CABECERAS,
-      data: { notif_cumpleanos: true },
-    });
-    expect(preferencia.status()).toBe(403);
-    expect((await preferencia.json()).codigo).toBe('sin_permiso');
-    const denegaciones = enLaBaseDePruebas(
-      'from apps.core.models import Bitacora;' +
-        'print(Bitacora.objects.filter(accion="acceso_denegado", ' +
-        `usuario__correo="${correo}", entidad_id="clientes.editar").count())`,
-    );
-    expect(denegaciones).toBe('1');
-    await page.goto(`/clientes/${id}/editar`);
+    expect(alta.status()).toBe(403);
+    expect((await alta.json()).codigo).toBe('sin_permiso');
+    expect((await page.request.get('/api/polizas/vendedores')).status()).toBe(403);
+
+    await page.goto('/polizas/nueva');
     await expect(page.getByTestId('sin-permiso')).toContainText(MENSAJE);
+    await page.screenshot({ path: testInfo.outputPath('hu-020-ca2-asesor.png'), fullPage: true });
+  });
+});
+
+test.describe('Requirement · Cobros opera pólizas, clientes y caja', () => {
+  test('@regresion CA-3 · Cobros opera pólizas y clientes', async ({ page }, testInfo) => {
+    await entrarComo(page, CUENTAS.cobros.correo);
+
+    const lista = await acciones(page);
+    expect(lista).toEqual(
+      expect.arrayContaining([
+        'polizas.crear',
+        'polizas.editar',
+        'polizas.cancelar',
+        'clientes.editar',
+        'cobros.registrar',
+        'caja.anular',
+        'vendedores.gestionar',
+      ]),
+    );
+    for (const accion of ['giros.anular', 'notificaciones.enviar', 'comisiones.ver', 'usuarios.ver', 'sedes.gestionar']) {
+      expect(lista).not.toContain(accion);
+    }
+    await expect(page.getByTestId('menu-cobros')).toBeVisible();
 
     await page.goto('/polizas');
-    await expect(page.getByRole('heading', { level: 1, name: 'Listado de pólizas' })).toBeVisible();
-    await expect(page.getByTestId('btn-crear-poliza')).toHaveCount(0);
+    await expect(page.getByTestId('btn-crear-poliza')).toBeVisible();
     await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
-    await expect(page.getByTestId('poliza-prima-neta')).toBeVisible();
+    await expect(page.getByTestId('btn-descargar-poliza')).toBeVisible();
     await expect(page.getByTestId('poliza-comision')).toHaveCount(0);
 
+    await page.goto('/polizas/nueva');
+    await expect(page.getByRole('heading', { name: 'Identificación' })).toBeVisible();
+    await expect(page.getByTestId('sin-permiso')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('hu-020-ca3-cobros.png'), fullPage: true });
+  });
+});
+
+test.describe('Requirement · Alcance del perfil Técnico', () => {
+  test('@regresion CA-4 · El Técnico gestiona catálogos de pólizas y vendedores', async ({ page }, testInfo) => {
+    await entrarComo(page, CUENTAS.tecnico.correo);
+
+    const me = await (await page.request.get('/api/auth/me')).json();
+    expect(me.rol).toBe('Técnico');
+    expect(me.acciones).toEqual(
+      expect.arrayContaining([
+        'aseguradoras.gestionar',
+        'ramos.gestionar',
+        'parametros.gestionar',
+        'vendedores.gestionar',
+        'polizas.crear',
+        'cobros.registrar',
+      ]),
+    );
+    for (const accion of [
+      'usuarios.ver',
+      'sedes.gestionar',
+      'afiliacion.gestionar',
+      'caja.cuadrar',
+      'giros.registrar',
+      'comisiones.ver',
+    ]) {
+      expect(me.acciones).not.toContain(accion);
+    }
+
+    const sede = await page.request.post('/api/sedes', {
+      headers: CABECERAS,
+      data: {
+        nombre: `Intrusa ${sufijo()}`,
+        correo: 'intrusa@amerseguros.com',
+        telefono: '1',
+        direccion: 'x',
+        ciudad: 'Paipa',
+        es_principal: false,
+      },
+    });
+    expect(sede.status()).toBe(403);
+    const cobertura = await page.request.post('/api/parametros/coberturas', {
+      headers: CABECERAS,
+      data: { nombre: `Cobertura Técnico ${sufijo()}` },
+    });
+    expect(cobertura.status()).toBe(201);
+
+    // Opera clientes y pólizas, sin ver comisiones (HU-020 RN-2).
+    await page.goto('/clientes');
+    await expect(page.getByTestId('btn-crear-cliente')).toBeVisible();
+    await page.goto('/polizas');
+    await expect(page.getByTestId('btn-crear-poliza')).toBeVisible();
+    await page.goto(`/polizas/${(await listarPolizasPorApi(page)).resultados[0].id}`);
+    await expect(page.getByTestId('poliza-prima-neta')).toBeVisible();
+    await expect(page.getByTestId('btn-editar-poliza')).toBeVisible();
+    await expect(page.getByTestId('poliza-comision')).toHaveCount(0);
     const comisiones = await comisionesDeRamos(page);
     expect(comisiones.length).toBeGreaterThan(0);
     for (const c of comisiones) {
       expect(c.pct).toBeNull();
       expect(c.gastos_defecto).toBeNull();
     }
-    await page.screenshot({ path: testInfo.outputPath('hu-020-ca4-recepcion.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-020-ca4-tecnico.png'), fullPage: true });
   });
 });
 

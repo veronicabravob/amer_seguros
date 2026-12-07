@@ -175,11 +175,11 @@ test.describe('Requirement · Trazabilidad del cambio', () => {
     >(page, 'GET', `/clientes/${cliente.id}/actividad`);
     const edicion = cuerpo[0];
     expect(edicion.accion).toBe('editar');
-    expect(edicion.usuario).toBe(CUENTAS.asesor.nombre);
+    expect(edicion.usuario).toBe(CUENTAS.tecnico.nombre);
     expect(Date.now() - Date.parse(edicion.fecha)).toBeLessThan(5 * 60_000);
     expect(edicion.cambios).toEqual([{ campo: 'direccion', antes: '', despues: 'Cra 10 # 20-30' }]);
     const item = page.getByTestId('actividad-item').first();
     await expect(item).toContainText('Dirección: — → Cra 10 # 20-30');
-    await expect(item).toContainText(CUENTAS.asesor.nombre);
+    await expect(item).toContainText(CUENTAS.tecnico.nombre);
   });
 });

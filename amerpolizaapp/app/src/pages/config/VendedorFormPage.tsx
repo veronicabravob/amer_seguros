@@ -20,6 +20,7 @@ import {
   type TipoPersona,
   type VendedorFormulario,
 } from '../../api/vendedores';
+import { usePuede } from '../../components/auth/permisos';
 import Switch from '../../components/ui/Switch';
 import { LIMITES } from '../../data/limites';
 
@@ -48,6 +49,8 @@ export default function VendedorFormPage() {
   const id = idTexto !== null && /^\d+$/.test(idTexto) ? Number(idTexto) : null;
   const editando = id !== null;
   const back = () => navigate('/configuracion/vendedores');
+  // HU-049 D5: Cobros y el Técnico gestionan vendedores sin ver su esquema de comisión.
+  const veComisiones = usePuede()('comisiones.ver');
 
   const [f, setF] = useState<VendedorFormulario>(VENDEDOR_VACIO);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -94,15 +97,15 @@ export default function VendedorFormPage() {
 
   const guardar = async () => {
     setErrorGeneral(null);
-    const previos = validarVendedor(f);
+    const previos = validarVendedor(f, veComisiones);
     if (Object.keys(previos).length > 0) {
       setErrores(previos);
       return;
     }
     setEnviando(true);
     try {
-      if (id !== null) await editarVendedor(id, f);
-      else await crearVendedor(f);
+      if (id !== null) await editarVendedor(id, f, veComisiones);
+      else await crearVendedor(f, veComisiones);
       back();
     } catch (fallo) {
       const porCampo = erroresPorCampo(fallo);
@@ -317,29 +320,33 @@ export default function VendedorFormPage() {
               </svg>
             </div>
             <div>
-              <div className="fsec-t">Esquema de comisiones</div>
-              <div className="fsec-d">Porcentajes y retenciones</div>
+              <div className="fsec-t">{veComisiones ? 'Esquema de comisiones' : 'Retenciones e impuestos'}</div>
+              <div className="fsec-d">
+                {veComisiones ? 'Porcentajes y retenciones' : 'El porcentaje de comisión lo configura el Administrador'}
+              </div>
             </div>
           </div>
           <div className="fsec-b">
             <div className="fgrid">
-              {input('pct_comision', '% Comisión', '0.00', true)}
-              <div className="field">
-                <label className="lbl" htmlFor="ven-base_comision">Calcular comisión sobre</label>
-                <select
-                  id="ven-base_comision"
-                  className="inp"
-                  value={f.base_comision}
-                  onChange={(e) => setF((v) => ({ ...v, base_comision: e.target.value as BaseComision }))}
-                  data-testid="campo-base_comision"
-                >
-                  {BASES_COMISION.map((b) => (
-                    <option key={b.valor} value={b.valor}>
-                      {b.texto}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {veComisiones && input('pct_comision', '% Comisión', '0.00', true)}
+              {veComisiones && (
+                <div className="field">
+                  <label className="lbl" htmlFor="ven-base_comision">Calcular comisión sobre</label>
+                  <select
+                    id="ven-base_comision"
+                    className="inp"
+                    value={f.base_comision}
+                    onChange={(e) => setF((v) => ({ ...v, base_comision: e.target.value as BaseComision }))}
+                    data-testid="campo-base_comision"
+                  >
+                    {BASES_COMISION.map((b) => (
+                      <option key={b.valor} value={b.valor}>
+                        {b.texto}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {input('pct_retencion', '% Retención', '0.00')}
               {input('pct_retencion_ica', '% Retención ICA', '0.00')}
               {input('pct_iva', '% IVA', '19.00')}
@@ -361,19 +368,21 @@ export default function VendedorFormPage() {
               />
             </div>
             {error('es_agencia')}
-            <div className="trow">
-              <span className="trow-l">Comisiones diferentes por año</span>
-              <Switch
-                on={f.comisiones_por_anio}
-                onToggle={() => {
-                  setF((v) => ({ ...v, comisiones_por_anio: !v.comisiones_por_anio }));
-                  limpiarError('comisiones_anuales');
-                }}
-                label="Comisiones diferentes por año"
-                testId="switch-comisiones-por-anio"
-              />
-            </div>
-            {f.comisiones_por_anio && (
+            {veComisiones && (
+              <div className="trow">
+                <span className="trow-l">Comisiones diferentes por año</span>
+                <Switch
+                  on={f.comisiones_por_anio}
+                  onToggle={() => {
+                    setF((v) => ({ ...v, comisiones_por_anio: !v.comisiones_por_anio }));
+                    limpiarError('comisiones_anuales');
+                  }}
+                  label="Comisiones diferentes por año"
+                  testId="switch-comisiones-por-anio"
+                />
+              </div>
+            )}
+            {veComisiones && f.comisiones_por_anio && (
               <div style={{ marginTop: 10 }} data-testid="vendedor-anios">
                 <p className="hint">
                   Año 1 es la emisión original; 2, la primera renovación… El último año definido rige en adelante.

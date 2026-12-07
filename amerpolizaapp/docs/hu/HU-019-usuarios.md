@@ -46,7 +46,8 @@ usuario, contraseña y confirmación, perfil, sede, "cuenta activa", autorizaci�
 
 ## Reglas de negocio
 
-- RN-1 — Perfiles: Administrador, Asesor comercial, Cobros, Recepción.
+- RN-1 — Perfiles: Administrador, Asesor comercial, Cobros, Técnico (antes Recepción,
+  HU-049).
 - RN-2 — Contraseña mínima de 8 caracteres con letras y números; nunca se muestra ni se envía en respuestas.
 - RN-3 — Todo usuario pertenece a una sede.
 

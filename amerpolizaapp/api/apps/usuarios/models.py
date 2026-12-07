@@ -102,7 +102,8 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
         ADMINISTRADOR = "Administrador", "Administrador"
         ASESOR = "Asesor comercial", "Asesor comercial"
         COBROS = "Cobros", "Cobros"
-        RECEPCION = "Recepción", "Recepción"
+        # HU-049: el antiguo perfil Recepción (migración `0006_rol_tecnico`).
+        TECNICO = "Técnico", "Técnico"
 
     class Estado(models.TextChoices):
         ACTIVO = "Activo", "Activo"

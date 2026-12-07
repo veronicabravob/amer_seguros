@@ -456,18 +456,25 @@ def test_hu045_post_cancelar_sin_observacion_422(cliente_admin, poliza, motivo):
     assert r.json()["campo"] == "observacion"
 
 
-def test_hu045_solo_el_administrador_cancela(
-    cliente_asesor, cliente_de, crear_usuario, poliza, motivo
-):
+def test_hu045_solo_el_administrador_cancela(cliente_asesor, poliza, motivo):
+    """HU-049 RN-6: el asesor comercial no cancela (Administrador, Cobros y Técnico sí)."""
     nota = {"motivo_id": motivo.pk, "observacion": "Sin permiso"}
-    cobros_ = crear_usuario(correo="cobros2.ficticio@amerseguros.com", rol=Usuario.Rol.COBROS)
-    recepcion = crear_usuario(
-        correo="recepcion.ficticia@amerseguros.com", rol=Usuario.Rol.RECEPCION
-    )
 
     # El Asesor es el dueño de la póliza y aun así no la cancela.
     assert cliente_asesor.get(f"{URL}/{poliza.pk}").json()["puede_cancelar"] is False
-    for cliente in (cliente_asesor, cliente_de(cobros_), cliente_de(recepcion)):
-        assert cliente.post(f"{URL}/{poliza.pk}/cancelar", nota).status_code == 403
+    assert cliente_asesor.post(f"{URL}/{poliza.pk}/cancelar", nota).status_code == 403
     poliza.refresh_from_db()
     assert poliza.estado == Poliza.Estado.VIGENTE
+
+
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
+def test_hu049_cobros_y_el_tecnico_cancelan(cliente_de, crear_usuario, poliza, motivo, rol):
+    operador = cliente_de(crear_usuario(correo="operador.ficticio@amerseguros.com", rol=rol))
+    nota = {"motivo_id": motivo.pk, "observacion": "Pedido del cliente"}
+
+    assert operador.get(f"{URL}/{poliza.pk}").json()["puede_cancelar"] is True
+    r = operador.post(f"{URL}/{poliza.pk}/cancelar", nota)
+
+    assert r.status_code == 200, r.content
+    poliza.refresh_from_db()
+    assert poliza.estado == Poliza.Estado.CANCELADA

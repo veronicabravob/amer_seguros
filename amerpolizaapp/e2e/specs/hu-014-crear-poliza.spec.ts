@@ -62,7 +62,7 @@ async function siguiente(page: Page, paso: number) {
 
 test.describe('Requirement · Avance secuencial del asistente', () => {
   test('@regresion CA-1 · paso 1 completo y "Siguiente sección"', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
     await pasoUno(page, numeroUnico('HU14'));
 
@@ -77,7 +77,7 @@ test.describe('Requirement · Avance secuencial del asistente', () => {
 
 test.describe('Requirement · Bloqueo por campos obligatorios', () => {
   test('@regresion CA-2 · intento de avanzar sin datos', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
 
     await page.getByTestId('btn-siguiente').click();
@@ -96,7 +96,7 @@ test.describe('Requirement · Bloqueo por campos obligatorios', () => {
 
 test.describe('Requirement · Campos según el tipo de póliza', () => {
   test('@regresion CA-3 · Individual, Colectiva y Agrupadora', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
 
     await page.getByTestId('poliza-tipo-Colectiva').click();
@@ -124,7 +124,7 @@ test.describe('Requirement · Campos según el tipo de póliza', () => {
 
 test.describe('Requirement · Vigencia coherente', () => {
   test('@regresion CA-4 · fecha de fin anterior o igual al inicio', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
     await pasoUno(page, numeroUnico('HU14'));
     await siguiente(page, 2);
@@ -222,7 +222,7 @@ test.describe('Requirement · Total estimado en vivo', () => {
 
 test.describe('Requirement · Emisión de la póliza', () => {
   test('@regresion CA-7 · confirmación en el paso 4', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await abrirAsistente(page, `?cliente=${clienteId}`);
     await expect(page.getByTestId('campo-cliente_id')).toHaveValue(/^Tomador E2E/);
@@ -236,11 +236,16 @@ test.describe('Requirement · Emisión de la póliza', () => {
     await page.getByTestId('campo-prima_neta').fill('1000000');
     await page.getByTestId('campo-valor_asegurado').fill('40000000');
     await expect(page.getByTestId('total-estimado')).toHaveText('$ 1.235.220');
-    // El asesor no ve la comisión (HU-020 RN-2).
+    // HU-049: emite el Técnico, que no ve la comisión (HU-020 RN-2).
     await expect(page.getByTestId('poliza-campo-comision')).toHaveCount(0);
     await siguiente(page, 4);
 
-    await expect(page.getByTestId('campo-vendedor_id')).toContainText('Carlos Rincón');
+    // Sin vendedor propio, el Técnico elige cualquier vendedor activo (HU-049 D6).
+    const vendedor = page.getByTestId('campo-vendedor_id');
+    expect(await vendedor.locator('option').count()).toBeGreaterThan(1);
+    const carlos = await vendedor.locator('option', { hasText: 'Carlos Rincón' }).first().getAttribute('value');
+    await vendedor.selectOption(carlos!);
+    await expect(vendedor.locator('option:checked')).toContainText('Carlos Rincón');
     await expect(page.getByTestId('resumen-numero')).toHaveText(numero);
     await expect(page.getByTestId('resumen-total')).toHaveText('$ 1.235.220');
     await expect(page.getByTestId('resumen-comision')).toHaveCount(0);
@@ -263,7 +268,7 @@ test.describe('Requirement · Emisión de la póliza', () => {
 
 test.describe('Requirement · Borrador del asistente', () => {
   test('@regresion CA-8 · abandono a medio camino', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
     const numero = numeroUnico('BOR');
     await pasoUno(page, numero);

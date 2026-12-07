@@ -19,7 +19,7 @@ modelo, la política de contraseña y las reglas que protegen la administración
 ## Alcance
 
 - Alta, edición y listado de cuentas con nombre, contacto, nombre de usuario, perfil y sede.
-- Filtro por perfil: Administrador, Asesor comercial, Cobros, Recepción.
+- Filtro por perfil: Administrador, Asesor comercial, Cobros, Técnico (antes Recepción, HU-049).
 - Política de contraseña y confirmación al crear.
 - Unicidad de correo y de nombre de usuario.
 - Activar y desactivar cuentas, con la regla del último administrador.
@@ -43,7 +43,7 @@ modelo, la política de contraseña y las reglas que protegen la administración
 
 ## Reglas para el `design.md`
 
-- RN-1 — Perfiles: Administrador, Asesor comercial, Cobros, Recepción.
+- RN-1 — Perfiles: Administrador, Asesor comercial, Cobros, Técnico (antes Recepción, HU-049).
 - RN-2 — Contraseña mínima de 8 caracteres con letras y números; nunca se muestra ni viaja en
   ninguna respuesta del API.
 - RN-3 — Todo usuario pertenece a una sede (HU-007).

@@ -161,7 +161,7 @@ test.describe('Requirement · Número de póliza único', () => {
 
 test.describe('Requirement · Crear el cliente desde el asistente', () => {
   test('@regresion Cliente nuevo desde el asistente', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirAsistente(page);
     const apellidos = `Rapida ${sufijo()}`;
     await page.getByTestId('campo-cliente_id').fill(`Nora ${apellidos}`);
@@ -189,7 +189,7 @@ test.describe('Requirement · Crear el cliente desde el asistente', () => {
   });
 
   test('@regresion Posible duplicado en el diálogo', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const apellidos = `Repetida ${sufijo()}`;
     const telefono = `+57 31${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
     const { estado, cuerpo: existente } = await llamarApi<{ id: number; nombre: string }>(page, 'POST', '/clientes', {
@@ -220,7 +220,8 @@ test.describe('Requirement · Crear el cliente desde el asistente', () => {
   });
 
   test('@regresion Sin permiso de crear clientes', async ({ page }) => {
-    await entrarComo(page, 'cobros');
+    // HU-049: el asesor comercial no crea clientes ni pólizas (Cobros ya hace las dos cosas).
+    await entrarComo(page, 'asesor');
     await page.goto('/polizas/nueva');
 
     await expect(page.getByText('No tienes permiso').first()).toBeVisible();
@@ -232,7 +233,7 @@ test.describe('Requirement · Crear el cliente desde el asistente', () => {
 
 test.describe('Requirement · Observaciones al emitir', () => {
   test('@regresion Observaciones en el resumen y en la póliza', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     const nota = 'Entregar el original firmado en la sede de Duitama';
     const numero = await hastaElPasoCuatro(page, clienteId, nota);
@@ -252,7 +253,7 @@ test.describe('Requirement · Observaciones al emitir', () => {
 
 test.describe('Requirement · Observaciones de la póliza', () => {
   test('@regresion Editar las observaciones', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page, { observaciones: 'Nota inicial' });
     await page.goto(`/polizas/${poliza.id}`);
     await expect(page.getByTestId('poliza-observaciones-texto')).toHaveText('Nota inicial');
@@ -271,10 +272,12 @@ test.describe('Requirement · Observaciones de la póliza', () => {
   });
 
   test('@regresion Sin permiso de edición', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
-    // Una póliza de la administradora: el Asesor la consulta pero no la edita (HU-020).
-    const id = crearPolizaEnBase({ numero: numeroUnico('AJE'), clienteId, correoAsesor: 'laura.gomez@amerseguros.com' });
+    // HU-049: el asesor comercial consulta pólizas (aun las suyas) pero no las edita.
+    const id = crearPolizaEnBase({ numero: numeroUnico('AJE'), clienteId, correoAsesor: 'carlos.rincon@amerseguros.com' });
+    await page.context().clearCookies();
+    await entrarComo(page, 'asesor');
 
     await page.goto(`/polizas/${id}`);
     await expect(page.getByTestId('poliza-observaciones-texto')).toHaveText('Sin observaciones');

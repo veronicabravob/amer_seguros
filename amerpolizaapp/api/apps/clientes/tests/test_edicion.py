@@ -31,15 +31,6 @@ def persona(crear_cliente):
 
 
 @pytest.fixture
-def cliente_recepcion(cliente_de, crear_usuario):
-    return cliente_de(
-        crear_usuario(
-            correo="recepcion@amerseguros.com", nombre="Recepción", rol=Usuario.Rol.RECEPCION
-        )
-    )
-
-
-@pytest.fixture
 def cliente_cobros(cliente_de, crear_usuario):
     return cliente_de(
         crear_usuario(correo="cobros@amerseguros.com", nombre="Cobros", rol=Usuario.Rol.COBROS)
@@ -210,56 +201,60 @@ def test_extension_de_polizas_hoy_en_cero(crear_cliente):
 # --- contrato HTTP --------------------------------------------------------------------------
 
 
-def test_put_200_y_la_ficha_lo_muestra(cliente_asesor, persona):
-    r = cliente_asesor.put(
+def test_put_200_y_la_ficha_lo_muestra(cliente_tecnico, persona):
+    r = cliente_tecnico.put(
         f"{URL}/{persona.pk}", _datos(persona, telefono="+57 320 1", fecha_nacimiento=None)
     )
 
     assert r.status_code == 200
     assert r.json()["telefono"] == "+57 320 1"
-    assert cliente_asesor.get(f"{URL}/{persona.pk}").json()["telefono"] == "+57 320 1"
-    actividad = cliente_asesor.get(f"{URL}/{persona.pk}/actividad").json()
+    assert cliente_tecnico.get(f"{URL}/{persona.pk}").json()["telefono"] == "+57 320 1"
+    actividad = cliente_tecnico.get(f"{URL}/{persona.pk}/actividad").json()
     assert actividad[0]["cambios"] == [
         {"campo": "telefono", "antes": "+57 310 000 0001", "despues": "+57 320 1"}
     ]
-    assert actividad[0]["usuario"] == "Carlos Rincón"
+    assert actividad[0]["usuario"] == "Sofía Téllez"
 
 
 def _denegaciones(accion: str) -> list[Bitacora]:
     return list(Bitacora.objects.filter(accion=Bitacora.Accion.ACCESO_DENEGADO, entidad_id=accion))
 
 
-def test_put_ni_recepcion_ni_cobros_editan_y_queda_en_bitacora(
-    cliente_recepcion, cliente_cobros, persona
-):
-    """HU-020 CA-4: Recepción crea y consulta clientes, pero no los edita (`clientes.editar`)."""
+def test_hu049_put_el_asesor_no_edita_y_queda_en_bitacora(cliente_asesor, persona):
+    """HU-049 CA-2: el asesor comercial sólo consulta clientes (`clientes.editar`)."""
     datos = _datos(persona, telefono="311", fecha_nacimiento=None)
 
-    r = cliente_recepcion.put(f"{URL}/{persona.pk}", datos)
+    r = cliente_asesor.put(f"{URL}/{persona.pk}", datos)
     assert r.status_code == 403
     assert r.json()["codigo"] == "sin_permiso"
-    assert cliente_cobros.put(f"{URL}/{persona.pk}", datos).status_code == 403
 
     persona.refresh_from_db()
     assert persona.telefono == "+57 310 000 0001"
     denegaciones = _denegaciones("clientes.editar")
-    assert {d.usuario.rol for d in denegaciones} == {Usuario.Rol.RECEPCION, Usuario.Rol.COBROS}
+    assert {d.usuario.rol for d in denegaciones} == {Usuario.Rol.ASESOR}
     assert all(d.datos["ruta"] == f"{URL}/{persona.pk}" for d in denegaciones)
 
 
-def test_put_inexistente_404_y_correo_invalido_422(cliente_asesor, persona):
+def test_hu049_put_cobros_edita(cliente_cobros, persona):
+    """HU-049 CA-3: Cobros crea y edita clientes."""
+    datos = _datos(persona, telefono="311", fecha_nacimiento=None)
+
+    assert cliente_cobros.put(f"{URL}/{persona.pk}", datos).status_code == 200
+
+
+def test_put_inexistente_404_y_correo_invalido_422(cliente_tecnico, persona):
     datos = _datos(persona, fecha_nacimiento=None)
 
-    assert cliente_asesor.put(f"{URL}/999999", datos).status_code == 404
-    r = cliente_asesor.put(f"{URL}/{persona.pk}", {**datos, "correo": "malo"})
+    assert cliente_tecnico.put(f"{URL}/999999", datos).status_code == 404
+    r = cliente_tecnico.put(f"{URL}/{persona.pk}", {**datos, "correo": "malo"})
     assert r.status_code == 422
     assert r.json()["campo"] == "correo"
 
 
-def test_put_documento_con_polizas_409(cliente_asesor, persona, monkeypatch):
+def test_put_documento_con_polizas_409(cliente_tecnico, persona, monkeypatch):
     monkeypatch.setattr(services, "contar_polizas_emitidas", lambda cliente: 1)
 
-    r = cliente_asesor.put(
+    r = cliente_tecnico.put(
         f"{URL}/{persona.pk}", _datos(persona, documento="52111223", fecha_nacimiento=None)
     )
 
@@ -268,31 +263,31 @@ def test_put_documento_con_polizas_409(cliente_asesor, persona, monkeypatch):
     assert "1 póliza emitida" in r.json()["mensaje"]
 
 
-def test_patch_estado_200_409_y_403(cliente_asesor, cliente_recepcion, crear_cliente, monkeypatch):
+def test_patch_estado_200_409_y_403(cliente_tecnico, cliente_asesor, crear_cliente, monkeypatch):
     cliente = crear_cliente(estado="Cliente")
 
     assert (
-        cliente_recepcion.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"}).status_code
+        cliente_asesor.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"}).status_code
         == 403
     )
-    r = cliente_asesor.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Prospecto"})
+    r = cliente_tecnico.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Prospecto"})
     assert r.status_code == 409
     assert r.json()["codigo"] == "transicion_no_permitida"
 
     monkeypatch.setattr(services, "contar_polizas_vigentes", lambda c: 2)
-    r = cliente_asesor.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"})
+    r = cliente_tecnico.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"})
     assert r.status_code == 409
     assert r.json()["mensaje"] == "No se puede inactivar el cliente: tiene 2 pólizas vigentes"
 
     monkeypatch.setattr(services, "contar_polizas_vigentes", lambda c: 0)
-    r = cliente_asesor.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"})
+    r = cliente_tecnico.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Inactivo"})
     assert r.status_code == 200
     assert r.json()["estado"] == "Inactivo"
 
 
-def test_patch_estado_desconocido_422(cliente_asesor, crear_cliente):
+def test_patch_estado_desconocido_422(cliente_tecnico, crear_cliente):
     cliente = crear_cliente()
 
-    r = cliente_asesor.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Borrado"})
+    r = cliente_tecnico.patch(f"{URL}/{cliente.pk}/estado", {"estado": "Borrado"})
 
     assert r.status_code == 422

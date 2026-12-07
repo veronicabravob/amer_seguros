@@ -71,12 +71,14 @@ def test_hu014_ca7_post_responde_201_con_el_detalle(cliente_admin, cuerpo):
     assert listado["resultados"][0]["nueva"] is True
 
 
-def test_hu014_el_asesor_emite_sin_ver_la_comision(cliente_asesor, cuerpo):
-    r = cliente_asesor.post(URL, cuerpo())
+def test_hu049_el_tecnico_emite_sin_ver_la_comision(cliente_tecnico, usuario_asesor, cuerpo):
+    """HU-049: el Técnico emite (eligiendo cualquier vendedor) sin ver la comisión."""
+    r = cliente_tecnico.post(URL, cuerpo(vendedor_id=usuario_asesor.vendedor.pk))
 
-    assert r.status_code == 201
+    assert r.status_code == 201, r.content
     assert r.json()["liquidacion"]["valor_comision"] is None
     assert r.json()["puede_editar"] is True
+    assert r.json()["vendedor"] == "Carlos Rincón"
 
 
 def test_hu014_ca5_duplicado_409(cliente_admin, cuerpo, config):
@@ -111,13 +113,17 @@ def test_hu014_ca2_obligatorios_422(cliente_admin, cuerpo):
 
 def test_hu014_permisos_de_emision(cliente_api, cliente_de, crear_usuario, cuerpo):
     assert cliente_api.post(URL, cuerpo()).status_code == 401
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
+    # HU-049: el asesor comercial ya no emite.
+    asesor = crear_usuario(correo="otro.asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
 
-    assert cliente_de(cobros).post(URL, cuerpo()).status_code == 403
+    assert cliente_de(asesor).post(URL, cuerpo()).status_code == 403
     assert not Poliza.objects.exists()
 
 
-def test_hu017_el_asesor_no_asigna_otro_vendedor_422(cliente_asesor, usuario_admin, cuerpo):
+def test_hu017_el_asesor_no_asigna_otro_vendedor_422(
+    cliente_asesor, usuario_admin, cuerpo, asesor_con_propias
+):
+    """Alcance «Propias» (matriz previa a HU-049): sólo el vendedor enlazado a su cuenta."""
     r = cliente_asesor.post(URL, cuerpo(vendedor_id=usuario_admin.vendedor.pk))
 
     assert r.status_code == 422
@@ -242,18 +248,20 @@ def test_hu044_observaciones_sin_permiso_403(
     cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
     nota = {"observaciones": "Ajena"}
 
-    # La póliza es de la administradora: el Asesor no la edita y Cobros no edita pólizas.
+    # HU-049: el asesor comercial no edita pólizas; Cobros edita cualquiera.
     assert cliente_asesor.patch(f"{URL}/{poliza_id}/observaciones", nota).status_code == 403
-    assert cliente_de(cobros).patch(f"{URL}/{poliza_id}/observaciones", nota).status_code == 403
     assert Poliza.objects.get(pk=poliza_id).observaciones == ""
+    assert cliente_de(cobros).patch(f"{URL}/{poliza_id}/observaciones", nota).status_code == 200
 
 
-def test_hu017_vendedores_endpoint(cliente_admin, cliente_asesor, usuario_asesor):
+def test_hu017_vendedores_endpoint(cliente_admin, cliente_asesor, cliente_tecnico):
     nombres = [a["nombre"] for a in cliente_admin.get(f"{URL}/vendedores").json()]
     assert nombres == ["Laura Gómez", "Carlos Rincón"]  # la propia primero
 
-    solo = cliente_asesor.get(f"{URL}/vendedores").json()
-    assert solo == [{"id": usuario_asesor.vendedor.pk, "nombre": "Carlos Rincón", "sede": "Tunja"}]
+    # HU-049 D6: el Técnico asigna cualquiera; el asesor comercial ya no emite.
+    nombres = [a["nombre"] for a in cliente_tecnico.get(f"{URL}/vendedores").json()]
+    assert nombres == ["Carlos Rincón", "Laura Gómez"]
+    assert cliente_asesor.get(f"{URL}/vendedores").status_code == 403
 
 
 def test_hu014_ca8_borrador_guardar_obtener_y_descartar(cliente_admin, usuario_admin):
@@ -271,10 +279,10 @@ def test_hu014_ca8_borrador_guardar_obtener_y_descartar(cliente_admin, usuario_a
     assert not BorradorPoliza.objects.filter(usuario=usuario_admin).exists()
 
 
-def test_hu014_ca8_el_borrador_es_privado(cliente_admin, cliente_asesor):
+def test_hu014_ca8_el_borrador_es_privado(cliente_admin, cliente_tecnico):
     cliente_admin.post(f"{URL}/borrador", {"datos": {"numero": "AUT-9"}, "paso": 2})
 
-    assert cliente_asesor.get(f"{URL}/borrador").status_code == 404
+    assert cliente_tecnico.get(f"{URL}/borrador").status_code == 404
 
 
 def test_paso_del_borrador_fuera_de_rango(cliente_admin):

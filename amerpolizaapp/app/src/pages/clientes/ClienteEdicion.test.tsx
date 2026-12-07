@@ -52,7 +52,8 @@ function Ruta() {
   return <span data-testid="ruta">{pathname}</span>;
 }
 
-function montar(ruta: string, rol = 'Asesor comercial') {
+// HU-049: el Técnico edita clientes sin ser Administrador.
+function montar(ruta: string, rol = 'Técnico') {
   return render(
     <ConSesion usuario={usuarioDePrueba(rol)}>
       <MemoryRouter initialEntries={[ruta]}>
@@ -190,16 +191,15 @@ describe('ficha: edición y estado', () => {
     expect(screen.getByTestId('ficha-estado')).toHaveTextContent('Cliente');
   });
 
-  it('HU-020 CA-4 · sin `clientes.editar` (Recepción, Cobros) no se edita ni se cambia el estado', async () => {
-    const { unmount } = montar('/clientes/4', 'Recepción');
+  it('HU-049 · sin `clientes.editar` (el asesor comercial) no se edita ni se cambia el estado', async () => {
+    const { unmount } = montar('/clientes/4', 'Asesor comercial');
     await screen.findByTestId('ficha-nombre');
     expect(screen.queryByTestId('btn-editar-cliente')).toBeNull();
     expect(screen.queryByTestId('btn-cambiar-estado')).toBeNull();
     unmount();
 
+    // Cobros sí edita (HU-049).
     montar('/clientes/4', 'Cobros');
-    await screen.findByTestId('ficha-nombre');
-    expect(screen.queryByTestId('btn-editar-cliente')).toBeNull();
-    expect(screen.queryByTestId('btn-cambiar-estado')).toBeNull();
+    expect(await screen.findByTestId('btn-editar-cliente')).toBeInTheDocument();
   });
 });

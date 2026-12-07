@@ -27,10 +27,13 @@ export async function listarPorApi(page: Page, query = ''): Promise<PaginaClient
   return cuerpo;
 }
 
-/** Inicia sesión y abre `/clientes` con la tabla ya cargada. */
+/**
+ * Inicia sesión y abre `/clientes` con la tabla ya cargada. Por omisión con el Técnico, que crea y
+ * edita clientes (HU-049: el asesor comercial sólo consulta).
+ */
 export async function abrirClientes(
   page: Page,
-  cuenta: keyof typeof CUENTAS = 'asesor',
+  cuenta: keyof typeof CUENTAS = 'tecnico',
 ): Promise<void> {
   await entrarComo(page, cuenta);
   await page.goto('/clientes');

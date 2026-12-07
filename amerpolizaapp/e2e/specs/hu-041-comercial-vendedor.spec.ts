@@ -134,13 +134,15 @@ test.describe('Requirement · Vendedor automático del Asesor comercial', () => 
       `/configuracion/vendedores/nuevo?id=${v.id}`,
     );
 
-    // La persona ya puede asignarse su vendedor al emitir (sesión propia, sólo por el API).
+    // Su vendedor queda asignable al emitir. HU-049: el comercial ya no emite (sólo consulta); lo
+    // asignan quienes emiten (Administrador, Cobros, Técnico), que eligen cualquier vendedor activo.
+    const asignables = (await (await page.request.get('/api/polizas/vendedores')).json()) as { nombre: string }[];
+    expect(asignables.map((x) => x.nombre)).toContain(nombre);
     const api = await playwright.request.newContext({ baseURL: URL_BASE, extraHTTPHeaders: CABECERAS });
     try {
       const login = await api.post('/api/auth/login', { data: { correo: cuenta.correo, password: CLAVE } });
       expect(login.status()).toBe(200);
-      const asignables = (await (await api.get('/api/polizas/vendedores')).json()) as { nombre: string }[];
-      expect(asignables.map((x) => x.nombre)).toEqual([nombre]);
+      expect((await api.get('/api/polizas/vendedores')).status()).toBe(403);
     } finally {
       await api.dispose();
     }
@@ -305,33 +307,11 @@ test.describe('Requirement · Cuenta sin vendedor en el asistente', () => {
     await page.goto('/login');
     await ingresar(page, cuenta.correo, CLAVE);
     await expect(page).toHaveURL(/\/dashboard$/);
-    await page.request.delete('/api/polizas/borrador', { headers: CABECERAS });
+    // HU-049: el comercial ya no emite pólizas, así que no llega al paso 4 del asistente: la ruta
+    // le responde «No tienes permiso» (el mensaje de «Tu cuenta no está enlazada» queda sólo para
+    // un perfil que emita sin `vendedores.gestionar`, que hoy no existe en la matriz).
     await page.goto('/polizas/nueva');
-    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 1 de 4');
-    await page.getByTestId('campo-numero').fill(`HU41-${sufijo()}`);
-    await page.getByTestId('campo-cliente_id').fill('Andina');
-    await page.getByTestId('cliente-opcion').filter({ hasText: 'Andina Construcciones SAS' }).first().click();
-    await page.getByTestId('campo-aseguradora_id').selectOption({ label: 'Allianz Seguros' });
-    await page.getByTestId('campo-ramo_id').selectOption({ label: 'Autos/Vehículos · Vehículos livianos' });
-    await page.getByTestId('btn-siguiente').click();
-    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 2 de 4');
-    const hoy = new Date();
-    const iso = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const fin = new Date(hoy);
-    fin.setFullYear(fin.getFullYear() + 1);
-    await page.getByTestId('campo-fecha_inicio').fill(iso(hoy));
-    await page.getByTestId('campo-fecha_fin').fill(iso(fin));
-    await page.getByTestId('campo-riesgo').fill('Placa HU-041');
-    await page.getByTestId('btn-siguiente').click();
-    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 3 de 4');
-    await page.getByTestId('campo-prima_neta').fill('1000000');
-    await page.getByTestId('btn-siguiente').click();
-    await expect(page.getByTestId('paso-actual')).toHaveText('Paso 4 de 4');
-
-    await expect(page.getByTestId('vendedor-sin-enlace')).toHaveText(
-      'Tu cuenta no está enlazada a un vendedor. Pide al Administrador que la enlace en Configuración › Usuarios.',
-    );
+    await expect(page.getByTestId('sin-permiso')).toContainText('No tienes permiso para esta sección');
     await expect(page.getByTestId('campo-vendedor_id')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('hu-041-ca7-asistente.png'), fullPage: true });
   });

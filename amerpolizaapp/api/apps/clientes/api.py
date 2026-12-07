@@ -7,7 +7,7 @@ Permisos de la matriz de HU-020 (`apps/usuarios/permisos.py`) con `requiere_perm
   alta: el borrador aún no es un cliente registrado).
 - `clientes.editar`: editar datos, preferencias de notificación y cambiar el estado.
 - HU-031, archivos del cliente: listar y descargar con `clientes.ver`; cargar y eliminar con
-  `clientes.editar` (Recepción crea clientes pero no los edita: sólo consulta sus archivos).
+  `clientes.editar` (HU-049: el Asesor comercial sólo consulta sus archivos).
 
 Las rutas fijas (`validar-documento`, `posibles-duplicados`, `borradores`) se declaran antes que
 las de `/{cliente_id}`.

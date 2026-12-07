@@ -182,8 +182,8 @@ test.describe('Requirement · Póliza inexistente', () => {
 });
 
 test.describe('Requirement · Edición limitada a las pólizas propias', () => {
-  test('@regresion HU-020 CA-2 · asesor con una póliza propia y una ajena', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+  test('@regresion HU-049 · Asesor con una póliza propia y una ajena', async ({ page }, testInfo) => {
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     const propia = crearPolizaEnBase({
       numero: numeroUnico('PROPIA'),
@@ -198,14 +198,22 @@ test.describe('Requirement · Edición limitada a las pólizas propias', () => {
       correoAsesor: 'laura.gomez@amerseguros.com',
     });
 
-    await page.goto(`/polizas/${propia}`);
-    await expect(page.getByTestId('btn-editar-poliza')).toBeVisible();
-    await expect(page.getByTestId('btn-renovar-poliza')).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('hu-013-hu020-propia.png'), fullPage: true });
+    // HU-049: el Técnico edita y renueva cualquiera.
+    for (const id of [propia, ajena]) {
+      await page.goto(`/polizas/${id}`);
+      await expect(page.getByTestId('btn-editar-poliza')).toBeVisible();
+      await expect(page.getByTestId('btn-renovar-poliza')).toBeVisible();
+    }
 
-    await page.goto(`/polizas/${ajena}`);
-    await expect(page.getByTestId('poliza-numero')).toBeVisible();
-    await expect(page.getByTestId('btn-editar-poliza')).toHaveCount(0);
-    await expect(page.getByTestId('btn-renovar-poliza')).toHaveCount(0);
+    // El asesor comercial sólo consulta, aun la póliza donde figura como asesor.
+    await page.context().clearCookies();
+    await entrarComo(page, 'asesor');
+    for (const id of [propia, ajena]) {
+      await page.goto(`/polizas/${id}`);
+      await expect(page.getByTestId('poliza-numero')).toBeVisible();
+      await expect(page.getByTestId('btn-editar-poliza')).toHaveCount(0);
+      await expect(page.getByTestId('btn-renovar-poliza')).toHaveCount(0);
+    }
+    await page.screenshot({ path: testInfo.outputPath('hu-013-hu049-asesor.png'), fullPage: true });
   });
 });

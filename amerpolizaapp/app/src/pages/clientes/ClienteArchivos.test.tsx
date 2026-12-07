@@ -39,7 +39,7 @@ const archivo = (extra: Partial<archivosApi.ArchivoCliente> = {}): archivosApi.A
 
 const pdf = (nombre = 'rut.pdf') => new File([new Uint8Array(10)], nombre, { type: 'application/pdf' });
 
-function montar(rol = 'Asesor comercial') {
+function montar(rol = 'Técnico') {
   return render(
     <ConSesion usuario={usuarioDePrueba(rol)}>
       <MemoryRouter initialEntries={['/clientes/4']}>
@@ -138,7 +138,7 @@ describe('HU-031 · archivos del cliente', () => {
     expect(enlace).toHaveAttribute('download', 'rut.pdf');
   });
 
-  it('CA-5 · el asesor elimina con confirmación', async () => {
+  it('CA-5 · el Técnico elimina con confirmación', async () => {
     const usuario = userEvent.setup();
     vi.mocked(archivosApi.listarArchivosCliente).mockResolvedValueOnce([archivo()]).mockResolvedValueOnce([]);
     montar();
@@ -149,9 +149,9 @@ describe('HU-031 · archivos del cliente', () => {
     expect(screen.getByTestId('archivos-contador')).toHaveTextContent('0');
   });
 
-  it('CA-5 · Recepción consulta y descarga pero no carga ni elimina', async () => {
+  it('CA-5 · el asesor comercial consulta y descarga pero no carga ni elimina (HU-049)', async () => {
     vi.mocked(archivosApi.listarArchivosCliente).mockResolvedValue([archivo()]);
-    montar('Recepción');
+    montar('Asesor comercial');
     expect(await screen.findByTestId('archivo-fila')).toHaveTextContent('rut.pdf');
     expect(screen.getByTestId('archivo-descargar')).toBeInTheDocument();
     expect(screen.queryByTestId('btn-cargar-archivo')).not.toBeInTheDocument();

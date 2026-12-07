@@ -14,9 +14,9 @@ from apps.usuarios.permisos import (
 )
 
 TODAS = ["dashboard", "clientes", "polizas", "cobros", "configuracion"]
-# HU-033: la sección Cobros sale de `cobros.ver` (Asesor comercial y Cobros sí, Recepción no).
+# HU-033: la sección Cobros sale de `cobros.ver`. HU-049: Configuración para quien gestiona
+# alguna de sus tarjetas (Administrador, Cobros y Técnico); el asesor comercial no.
 SIN_CONFIGURACION = ["dashboard", "clientes", "polizas", "cobros"]
-RECEPCION = ["dashboard", "clientes", "polizas"]
 
 
 # --- 1.1 matriz provisional ---------------------------------------------------
@@ -30,16 +30,13 @@ def test_hu002_ca5_administrador_ve_todas_las_secciones():
     assert secciones_del_rol(Usuario.Rol.ADMINISTRADOR) == TODAS
 
 
-@pytest.mark.parametrize(
-    ("rol", "secciones"),
-    [
-        (Usuario.Rol.ASESOR, SIN_CONFIGURACION),
-        (Usuario.Rol.COBROS, SIN_CONFIGURACION),
-        (Usuario.Rol.RECEPCION, RECEPCION),
-    ],
-)
-def test_hu002_ca5_los_demas_roles_no_ven_configuracion(rol, secciones):
-    assert secciones_del_rol(rol) == secciones
+def test_hu002_ca5_el_asesor_no_ve_configuracion():
+    assert secciones_del_rol(Usuario.Rol.ASESOR) == SIN_CONFIGURACION
+
+
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
+def test_hu049_cobros_y_el_tecnico_ven_todas_las_secciones(rol):
+    assert secciones_del_rol(rol) == TODAS
 
 
 def test_el_rol_se_acepta_tambien_como_texto():
@@ -95,7 +92,17 @@ def test_hu002_ca5_me_del_asesor_no_trae_configuracion(cliente_asesor):
 
     assert cuerpo["permisos"] == SIN_CONFIGURACION
     assert "configuracion.ver" not in cuerpo["acciones"]
-    assert "polizas.crear" in cuerpo["acciones"]
+    # HU-049: el asesor comercial sólo consulta.
+    assert "polizas.crear" not in cuerpo["acciones"]
+
+
+def test_hu049_me_del_tecnico(cliente_tecnico):
+    cuerpo = cliente_tecnico.get("/api/auth/me").json()
+
+    assert cuerpo["rol"] == "Técnico"
+    assert cuerpo["permisos"] == TODAS
+    assert {"parametros.gestionar", "vendedores.gestionar"} <= set(cuerpo["acciones"])
+    assert "usuarios.ver" not in cuerpo["acciones"]
 
 
 def test_el_login_devuelve_el_usuario_con_la_misma_forma_que_me(cliente_api, usuario_asesor):

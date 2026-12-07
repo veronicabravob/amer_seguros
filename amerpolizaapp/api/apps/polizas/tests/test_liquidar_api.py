@@ -7,7 +7,6 @@ import pytest
 from apps.catalogos.models import ComisionRamo
 from apps.polizas import services
 from apps.polizas.liquidacion import liquidar_para
-from apps.usuarios.models import Usuario
 
 URL = "/api/polizas/liquidar"
 D = Decimal
@@ -65,8 +64,9 @@ def test_hu015_la_administradora_ajusta_porcentajes_y_gastos(cliente_admin, conf
     assert D(c["gastos_expedicion"]) == 0
 
 
-def test_hu015_ca3_el_asesor_no_ve_ni_ajusta_la_comision(cliente_asesor, config):
-    c = cliente_asesor.post(URL, _cuerpo(config, pct_comision="99")).json()
+def test_hu015_ca3_sin_comisiones_ver_no_ve_ni_ajusta_la_comision(cliente_tecnico, config):
+    """HU-049: el Técnico liquida (emite) sin ver la comisión."""
+    c = cliente_tecnico.post(URL, _cuerpo(config, pct_comision="99")).json()
 
     for campo in services.CAMPOS_DE_COMISION:
         assert c[campo] is None
@@ -105,11 +105,10 @@ def test_porcentaje_fuera_de_rango_es_entrada_invalida(cliente_admin, config):
     assert r.json()["codigo"] == "entrada_invalida"
 
 
-def test_sin_sesion_401_y_cobros_403(cliente_api, cliente_de, crear_usuario, config):
+def test_sin_sesion_401_y_el_asesor_403(cliente_api, cliente_asesor, config):
     assert cliente_api.post(URL, _cuerpo(config)).status_code == 401
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
-
-    assert cliente_de(cobros).post(URL, _cuerpo(config)).status_code == 403
+    # HU-049: el asesor comercial ya no emite pólizas.
+    assert cliente_asesor.post(URL, _cuerpo(config)).status_code == 403
 
 
 # --- liquidación guardada (RN-3, D10) --------------------------------------------------------

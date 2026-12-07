@@ -270,13 +270,10 @@ test.describe('Requirement · Permisos de caja', () => {
     await page.goto('/cobros/recibos');
     await expect(page.getByTestId('caja')).toBeVisible();
     await expect(page.getByTestId('btn-cerrar-caja')).toBeVisible();
+    // HU-049: Cobros también anula recibos (`caja.anular`).
     await page.goto(`/cobros/recibos/${pago.recibo_id}`);
     await expect(page.getByTestId('recibo-numero')).toHaveText(pago.recibo_numero!);
-    await expect(page.getByTestId('btn-anular-recibo')).toHaveCount(0);
-    const anular = await llamarApi(page, 'POST', `/cobros/recibos/${pago.recibo_id}/anular`, {
-      motivo: 'Intento sin permiso de anular',
-    });
-    expect(anular.estado).toBe(403);
+    await expect(page.getByTestId('btn-anular-recibo')).toBeVisible();
 
     await cambiarA(page, 'asesor');
     await page.goto('/cobros/recibos');

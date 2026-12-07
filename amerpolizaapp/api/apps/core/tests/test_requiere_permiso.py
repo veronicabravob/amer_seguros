@@ -71,20 +71,20 @@ def _u(rol, pk=None):
 
 
 def test_verificar_permiso_deja_pasar_a_quien_la_tiene():
-    verificar_permiso(_u("Recepción"), "clientes.crear")
+    verificar_permiso(_u("Técnico"), "clientes.crear")
 
 
 def test_verificar_permiso_niega_con_sin_permiso(crear_usuario):
-    cobros = crear_usuario(correo="c@amerseguros.com", rol=Usuario.Rol.COBROS)
+    asesor = crear_usuario(correo="c@amerseguros.com", rol=Usuario.Rol.ASESOR)
 
     with pytest.raises(AccesoNegado) as error:
-        verificar_permiso(cobros, "polizas.crear")
+        verificar_permiso(asesor, "polizas.crear")
 
     assert error.value.codigo == "sin_permiso"
-    assert _denegaciones().get().datos == {"accion": "polizas.crear", "rol": "Cobros"}
+    assert _denegaciones().get().datos == {"accion": "polizas.crear", "rol": "Asesor comercial"}
 
 
-def test_hu020_ca2_verificar_permiso_aplica_el_alcance_propias(crear_usuario):
+def test_hu020_ca2_verificar_permiso_aplica_el_alcance_propias(crear_usuario, asesor_con_propias):
     asesor = crear_usuario(correo="a@amerseguros.com", rol=Usuario.Rol.ASESOR)
 
     verificar_permiso(asesor, "polizas.editar", propietario_id=asesor.pk)
