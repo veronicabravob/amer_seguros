@@ -16,7 +16,7 @@ import { enLaBaseDePruebas } from '../apoyo/sesion';
 import {
   carteraDe,
   crearAsesorEnBase,
-  crearRecepcionEnBase,
+  crearTecnicoEnBase,
   diasAlInicioDelMesAnterior,
   entrarCon,
   resumenPorApi,
@@ -73,15 +73,15 @@ test.describe('Requirement · Indicadores calculados', () => {
   });
 
   test('Indicadores según permisos', async ({ page }) => {
-    await entrarCon(page, crearRecepcionEnBase());
+    // HU-049: el Técnico ve la cartera (`cobros.ver`) pero no las comisiones (`comisiones.ver`).
+    await entrarCon(page, crearTecnicoEnBase());
     await expect(page.getByTestId('kpi-vigentes')).toBeVisible();
+    await expect(page.getByTestId('kpi-cartera')).toBeVisible();
     await expect(page.getByTestId('kpi-comisiones')).toHaveCount(0);
-    await expect(page.getByTestId('kpi-cartera')).toHaveCount(0);
-    await expect(page.getByTestId('cartera')).toHaveCount(0);
     const { indicadores, cartera } = await resumenPorApi(page);
     expect(indicadores.comisiones_mes).toBeNull();
-    expect(indicadores.cartera).toBeNull();
-    expect(cartera).toBeNull();
+    expect(indicadores.cartera).not.toBeNull();
+    expect(cartera).not.toBeNull();
 
     await page.context().clearCookies();
     await entrarComo(page, 'administradora');

@@ -21,6 +21,7 @@ from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 from apps.sedes.models import Sede
 from apps.usuarios.models import Usuario
+from apps.usuarios.permisos import Alcance, alcance, puede
 
 from .models import MENSAJE_DOCUMENTO_DUPLICADO, ComisionAnualVendedor, Vendedor
 
@@ -36,6 +37,9 @@ MENSAJE_DOCUMENTO_CON_CUENTA = "El vendedor con este documento ya está enlazado
 MENSAJE_DOCUMENTO_INACTIVO = (
     "El vendedor con este documento está inactivo: actívalo en Configuración › Vendedores"
 )
+
+# HU-049 D5: el esquema de comisión; sólo lo cambia quien tiene `comisiones.ver`.
+CAMPOS_COMISION = ("pct_comision", "base_comision", "comisiones_por_anio", "comisiones_anuales")
 
 CAMPOS = (
     "nombre",
@@ -186,7 +190,31 @@ def _usuario(datos: dict, vendedor: Vendedor):
     return usuario
 
 
-def _aplicar(vendedor: Vendedor, datos: dict) -> list[dict]:
+def _esquema_de_comision(usuario, vendedor: Vendedor, datos: dict) -> dict:
+    """HU-049 D5: sin `comisiones.ver` se ignora el esquema de comisión recibido.
+
+    Al editar se conserva el guardado (`None` no cambia el campo y los años se reponen); un
+    vendedor nuevo queda con 0 % sobre la prima neta y sin porcentajes por año. Con
+    `comisiones.ver`, el porcentaje general es obligatorio.
+    """
+    if puede(usuario, "comisiones.ver"):
+        if datos.get("pct_comision") is None:
+            raise ValidationError({"pct_comision": MENSAJE_OBLIGATORIO})
+        return datos
+    datos = {campo: valor for campo, valor in datos.items() if campo not in CAMPOS_COMISION}
+    if vendedor.pk is None:
+        return {**datos, "pct_comision": Decimal("0"), "comisiones_por_anio": False}
+    return {
+        **datos,
+        "comisiones_por_anio": vendedor.comisiones_por_anio,
+        "comisiones_anuales": [
+            {"anio": c.anio, "pct": c.pct} for c in vendedor.comisiones_anuales.all()
+        ],
+    }
+
+
+def _aplicar(vendedor: Vendedor, datos: dict, usuario=None) -> list[dict]:
+    datos = _esquema_de_comision(usuario, vendedor, datos)
     for campo in CAMPOS:
         if datos.get(campo) is not None:
             setattr(vendedor, campo, datos[campo])
@@ -216,7 +244,7 @@ def _foto(vendedor: Vendedor) -> dict:
 @transaction.atomic
 def crear_vendedor(usuario, datos: dict) -> Vendedor:
     vendedor = Vendedor(activo=datos.get("activo", True))
-    anios = _aplicar(vendedor, datos)
+    anios = _aplicar(vendedor, datos, usuario)
     guardar(vendedor, usuario)
     _guardar_anios(vendedor, anios)
     registrar_evento(
@@ -230,7 +258,7 @@ def editar_vendedor(usuario, vendedor_id: int, datos: dict) -> Vendedor:
     """Edita el esquema. Las pólizas ya emitidas conservan su comisión (HU-018 CA-5)."""
     vendedor = Vendedor.objects.select_for_update().get(pk=vendedor_id)
     antes = _foto(vendedor)
-    anios = _aplicar(vendedor, datos)
+    anios = _aplicar(vendedor, datos, usuario)
     guardar(vendedor, usuario)
     _guardar_anios(vendedor, anios)
     despues = _foto(vendedor)
@@ -268,12 +296,14 @@ def cambiar_estado(usuario, vendedor_id: int, activo: bool) -> Vendedor:
 
 
 def asignables(usuario) -> QuerySet:
-    """Vendedores activos que `usuario` puede asignar: el Asesor sólo el enlazado a su cuenta.
+    """Vendedores activos que `usuario` puede asignar.
 
-    El de su propia cuenta va primero: es el que el asistente propone por defecto.
+    HU-049 D6: quien edita pólizas con alcance «Todas» (Administrador, Cobros, Técnico) asigna
+    cualquiera; cualquier otro perfil, sólo el enlazado a su cuenta. El de su propia cuenta va
+    primero: es el que el asistente propone por defecto.
     """
     vendedores = Vendedor.objects.filter(activo=True).select_related("sede", "usuario")
-    if usuario.rol != Usuario.Rol.ADMINISTRADOR:
+    if alcance(usuario.rol, "polizas.editar") is not Alcance.TODAS:
         vendedores = vendedores.filter(usuario=usuario)
     propio = Case(
         When(usuario_id=usuario.pk, then=Value(0)), default=Value(1), output_field=IntegerField()

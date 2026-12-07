@@ -475,10 +475,8 @@ def test_hu024_ca5_lote_enviar_aviso_con_resultado_parcial(
     assert len(mail.outbox) == 1
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
-def test_hu024_rn2_cobros_y_recepcion_no_envian_avisos(
-    crear_usuario, cliente_de, poliza_por_vencer, rol
-):
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS])
+def test_hu024_rn2_cobros_no_envia_avisos(crear_usuario, cliente_de, poliza_por_vencer, rol):
     usuario = crear_usuario(correo=f"{rol}@amerseguros.com".replace(" ", ""), rol=rol)
     r = cliente_de(usuario).post(
         "/api/polizas/acciones-masivas", {"accion": "enviar_aviso", "ids": [poliza_por_vencer().pk]}

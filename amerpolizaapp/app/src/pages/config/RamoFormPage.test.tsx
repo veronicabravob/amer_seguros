@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RamoFormPage from './RamoFormPage';
+import { ConSesion } from '../../test/sesion';
+import { usuarioDePrueba } from '../../test/usuario';
 
 function respuesta(estado: number, cuerpo: unknown) {
   return { ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo } as Response;
@@ -74,14 +76,16 @@ async function elegirPrincipal(nombre: string) {
   await userEvent.selectOptions(screen.getByTestId('campo-ramo_principal'), nombre);
 }
 
-function montar(ruta = '/configuracion/ramos/nuevo') {
+function montar(ruta = '/configuracion/ramos/nuevo', rol = 'Administrador') {
   return render(
-    <MemoryRouter initialEntries={[ruta]}>
-      <Routes>
-        <Route path="/configuracion/ramos/nuevo" element={<RamoFormPage />} />
-        <Route path="/configuracion/ramos" element={<div>listado</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ConSesion usuario={usuarioDePrueba(rol)}>
+      <MemoryRouter initialEntries={[ruta]}>
+        <Routes>
+          <Route path="/configuracion/ramos/nuevo" element={<RamoFormPage />} />
+          <Route path="/configuracion/ramos" element={<div>listado</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ConSesion>,
   );
 }
 
@@ -257,6 +261,27 @@ describe('edición', () => {
     await screen.findByText('listado');
     expect(envios()[0][0]).toBe('/api/ramos/9');
     expect(envios()[0][1]).toMatchObject({ method: 'PUT' });
+  });
+
+  it('HU-049 D5 · el Técnico no ve comisiones ni gastos y sólo envía las aseguradoras', async () => {
+    const sinComisiones = {
+      ...RAMO,
+      comisiones: RAMO.comisiones.map((c) => ({ ...c, pct: null, gastos_defecto: null })),
+    };
+    api(() => respuesta(200, sinComisiones), sinComisiones as unknown as typeof RAMO);
+    montar('/configuracion/ramos/nuevo?id=9', 'Técnico');
+
+    await waitFor(() => expect(screen.getByTestId('campo-subramo')).toHaveValue('Pesados'));
+    expect(screen.getAllByTestId('comision-fila')).toHaveLength(2);
+    expect(screen.queryByTestId('comision-pct')).toBeNull();
+    expect(screen.queryByTestId('comision-gastos')).toBeNull();
+    expect(screen.queryByText('% Comisión')).toBeNull();
+
+    await userEvent.click(screen.getByTestId('btn-guardar-ramo'));
+
+    await screen.findByText('listado');
+    const cuerpo = JSON.parse(String(envios()[0][1]?.body));
+    expect(cuerpo.comisiones).toEqual([{ aseguradora_id: 2 }, { aseguradora_id: 7 }]);
   });
 
   it('RN-3 · muestra el 409 al eliminar un ramo con pólizas', async () => {

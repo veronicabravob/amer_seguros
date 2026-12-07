@@ -181,8 +181,8 @@ def test_hu012_d4_todo_perfil_ve_las_polizas_de_todas_las_sedes(admin, asesor_tu
     assert (pagina.total, pagina.total_agencia, numeros(pagina)) == (2, 2, {"DUI-1", "TUN-1"})
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
-def test_hu012_d4_cobros_y_recepcion_tambien_ven_todas(
+@pytest.mark.parametrize("rol", [Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
+def test_hu012_d4_cobros_y_el_tecnico_tambien_ven_todas(
     rol, crear_usuario, crear_poliza, crear_sede
 ):
     tunja, duitama = crear_sede("Tunja"), crear_sede("Duitama")

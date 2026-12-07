@@ -61,7 +61,7 @@ async function hastaElPasoCuatro(page: Page): Promise<string> {
 
 test.describe('Requirement · Nombre del documento del archivo de la póliza', () => {
   test('@regresion CA-3 · carga de un documento «Otro» con su nombre', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirArchivos(page, poliza.id);
 
@@ -84,7 +84,7 @@ test.describe('Requirement · Nombre del documento del archivo de la póliza', (
   });
 
   test('@regresion CA-3 · «Otro» sin nombre no se carga', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirArchivos(page, poliza.id);
 
@@ -102,7 +102,7 @@ test.describe('Requirement · Nombre del documento del archivo de la póliza', (
   });
 
   test('@regresion CA-4 · cambiar el nombre de un archivo cargado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     const carga = await page.request.post(`/api/polizas/${poliza.id}/archivos`, {
       headers: CABECERAS,
@@ -127,7 +127,7 @@ test.describe('Requirement · Nombre del documento del archivo de la póliza', (
 
 test.describe('Requirement · Otros documentos con nombre al emitir', () => {
   test('@regresion CA-1 · varios documentos adicionales con nombre', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const numero = await hastaElPasoCuatro(page);
 
     await page.getByTestId('otro-documento-archivo').setInputFiles(pdfComo('scan-camara.pdf'));
@@ -157,7 +157,7 @@ test.describe('Requirement · Otros documentos con nombre al emitir', () => {
   });
 
   test('@regresion CA-2 · documento adicional sin nombre', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const numero = await hastaElPasoCuatro(page);
 
     await page.getByTestId('otro-documento-archivo').setInputFiles(pdfComo('factura.pdf'));

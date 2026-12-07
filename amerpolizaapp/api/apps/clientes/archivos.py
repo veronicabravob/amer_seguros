@@ -2,7 +2,7 @@
 
 Reutiliza `apps.core.adjuntos` (validación, almacenamiento, eliminación lógica y descarga de
 HU-028). Permisos de la matriz de HU-020: consultar exige `clientes.ver`; cargar y eliminar,
-`clientes.editar` (Administrador y Asesor; Recepción crea clientes pero no los edita).
+`clientes.editar` (Administrador, Cobros y Técnico; el Asesor comercial sólo consulta, HU-049).
 
 - `listar(cliente_id)`: los no eliminados, del más reciente al más antiguo (CA-1).
 - `subir(usuario, cliente_id, archivo, tipo_documento)`: carga validada y evento en la

@@ -173,14 +173,14 @@ def test_hu033_la_bitacora_materializa_las_cuotas_y_trae_la_cartera(crear_poliza
     assert datos["periodicidad"] == "Mensual" and datos["periodicidad_valor"] == P.MENSUAL
     assert [c["etiqueta"] for c in datos["cuotas"]][:2] == ["1/12", "2/12"]
     assert datos["cuotas"][0]["fecha_vencimiento"] == HOY + timedelta(days=30)
-    assert datos["puede_cambiar_periodicidad"] is False  # Cobros no edita pólizas
+    assert datos["puede_cambiar_periodicidad"] is True  # HU-049: Cobros edita pólizas
 
 
 # --- D5: cambio de periodicidad -------------------------------------------------------------
 
 
-def test_hu033_cambiar_periodicidad_regenera_y_deja_el_evento(mensual, usuario_asesor):
-    cobros.cambiar_periodicidad(usuario_asesor, mensual.pk, P.TRIMESTRAL)
+def test_hu033_cambiar_periodicidad_regenera_y_deja_el_evento(mensual, usuario_tecnico):
+    cobros.cambiar_periodicidad(usuario_tecnico, mensual.pk, P.TRIMESTRAL)
 
     mensual.refresh_from_db()
     assert mensual.periodicidad == P.TRIMESTRAL
@@ -189,24 +189,25 @@ def test_hu033_cambiar_periodicidad_regenera_y_deja_el_evento(mensual, usuario_a
     evento = Bitacora.objects.filter(entidad_id=str(mensual.pk)).first()
     assert evento.resumen == "Cambió la periodicidad de Mensual a Trimestral"
     # La misma periodicidad no hace nada.
-    cobros.cambiar_periodicidad(usuario_asesor, mensual.pk, P.TRIMESTRAL)
+    cobros.cambiar_periodicidad(usuario_tecnico, mensual.pk, P.TRIMESTRAL)
     assert Bitacora.objects.filter(datos__tipo="periodicidad").count() == 1
 
 
-def test_hu033_cambiar_periodicidad_exige_editar_la_poliza(mensual, cobrador, crear_usuario):
+def test_hu033_cambiar_periodicidad_exige_editar_la_poliza(mensual, usuario_asesor, crear_usuario):
+    """HU-049: el asesor comercial no edita pólizas, ni siquiera la suya."""
     otro = crear_usuario(correo="otro@amerseguros.com", rol=Usuario.Rol.ASESOR)
-    for usuario in (cobrador, otro):
+    for usuario in (usuario_asesor, otro):
         with pytest.raises(AccesoNegado):
             cobros.cambiar_periodicidad(usuario, mensual.pk, P.ANUAL)
 
 
-def test_hu033_cambiar_periodicidad_valida(mensual, usuario_asesor):
+def test_hu033_cambiar_periodicidad_valida(mensual, usuario_tecnico):
     with pytest.raises(ValidationError) as error:
-        cobros.cambiar_periodicidad(usuario_asesor, mensual.pk, "Quincenal")
+        cobros.cambiar_periodicidad(usuario_tecnico, mensual.pk, "Quincenal")
     assert error.value.message_dict["periodicidad"] == [cobros.MENSAJE_PERIODICIDAD]
     Poliza.objects.filter(pk=mensual.pk).update(estado=Poliza.Estado.CANCELADA)
     with pytest.raises(ReglaDeNegocio) as regla:
-        cobros.cambiar_periodicidad(usuario_asesor, mensual.pk, P.ANUAL)
+        cobros.cambiar_periodicidad(usuario_tecnico, mensual.pk, P.ANUAL)
     assert regla.value.codigo == "poliza_cancelada"
 
 
@@ -378,10 +379,10 @@ def test_hu033_endpoints_de_cartera(mensual, cobrador, usuario_asesor, cliente_d
     assert error.status_code == 422
     assert error.json()["detalle"][0]["loc"][-1] == "recibido_por"
 
-    # Cambiar la periodicidad: Cobros no edita pólizas; el asesor dueño sí.
-    assert cobros_api.put(f"{base}/periodicidad", {"periodicidad": "Anual"}).status_code == 403
+    # Cambiar la periodicidad (HU-049): el asesor dueño ya no edita pólizas; Cobros sí.
     asesor = cliente_de(usuario_asesor)
-    respuesta = asesor.put(f"{base}/periodicidad", {"periodicidad": "Trimestral"})
+    assert asesor.put(f"{base}/periodicidad", {"periodicidad": "Anual"}).status_code == 403
+    respuesta = cobros_api.put(f"{base}/periodicidad", {"periodicidad": "Trimestral"})
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
     assert cuerpo["periodicidad_valor"] == "Trimestral" and cuerpo["puede_cambiar_periodicidad"]
@@ -389,4 +390,4 @@ def test_hu033_endpoints_de_cartera(mensual, cobrador, usuario_asesor, cliente_d
     # quedan ella y las 4 trimestrales, y la suma sigue siendo el total.
     assert len(cuerpo["cuotas"]) == 5
     assert sum(D(c["valor"]) for c in cuerpo["cuotas"]) == D("1200000")
-    assert asesor.put(f"{base}/periodicidad", {"periodicidad": "x"}).status_code == 422
+    assert cobros_api.put(f"{base}/periodicidad", {"periodicidad": "x"}).status_code == 422

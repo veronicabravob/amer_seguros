@@ -351,7 +351,7 @@ test.describe('Requirement · Próximo contacto en la bandeja (HU-033)', () => {
 
 test.describe('Requirement · Aviso de cobro por vencer', () => {
   test('@regresion Cuota que vence dentro de la ventana', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     // Contado (Única) que empezó hace 27 días: la cuota vence en 3; la póliza no está por vencer.
     const poliza = crearPolizaEnBase({ numero: numeroUnico('AVC'), clienteId: cliente.id, inicio: -27, fin: 338 });

@@ -27,7 +27,7 @@ describe('gruposVisibles', () => {
     ]);
   });
 
-  it('HU-033 · sin `cobros.ver` (Recepción) no aparece Cobros', () => {
+  it('HU-033 · sin `cobros.ver` no aparece Cobros', () => {
     expect(resumen(['dashboard', 'clientes', 'polizas'])).toEqual([
       ['Principal', ['Inicio', 'Clientes']],
       ['Operación', ['Pólizas']],

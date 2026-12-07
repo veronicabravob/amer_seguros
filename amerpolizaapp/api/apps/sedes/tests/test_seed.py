@@ -36,7 +36,7 @@ def test_cuenta_los_usuarios_de_demostracion(db):
 
     conteo = {s.nombre: s.usuarios for s in services.listar_sedes()}
 
-    assert conteo == {"Duitama": 3, "Tunja": 1, "Sogamoso": 0}
+    assert conteo == {"Duitama": 3, "Tunja": 2, "Sogamoso": 0}
 
 
 def test_es_idempotente_y_repone_la_principal(db):

@@ -12,15 +12,15 @@ import { expect, test, type Page } from '@playwright/test';
 import { entrarComo, llamarApi } from '../apoyo/catalogos';
 import { abrirPestana, emitirPolizaPropia, masDias, pesos, valor } from '../apoyo/expediente';
 import { numeroUnico } from '../apoyo/polizas';
-import { crearAsesorEnBase, crearRecepcionEnBase, entrarCon, polizaDe, resumenPorApi } from '../apoyo/tablero';
+import { crearAsesorEnBase, crearTecnicoEnBase, entrarCon, polizaDe, resumenPorApi } from '../apoyo/tablero';
 
 type Bitacora = { saldo: string; total_pagar: string; estado: string; pendiente: boolean };
 
 const fechaPantalla = (iso: string) => iso.split('-').reverse().join('/');
 
-/** Emite una póliza como asesor y deja la sesión de Cobros en su bitácora. */
+/** Emite una póliza como Técnico (HU-049) y deja la sesión de Cobros en su bitácora. */
 async function polizaEnCobros(page: Page) {
-  await entrarComo(page, 'asesor');
+  await entrarComo(page, 'tecnico');
   const poliza = await emitirPolizaPropia(page);
   await page.context().clearCookies();
   await entrarComo(page, 'cobros');
@@ -116,7 +116,7 @@ test.describe('Requirement · Registro de pago', () => {
     await page.getByTestId('pago-valor').fill(String(total));
     await page.getByTestId('btn-guardar-pago').click();
     await expect(page.getByTestId('pago-valor-error')).toContainText('no puede exceder el saldo pendiente');
-    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await page.getByTestId('cobros').getByRole('button', { name: 'Cancelar', exact: true }).click();
 
     await abrirPestana(page, 'actividad');
     await expect(page.getByTestId('actividad-item').first()).toContainText('Registró un pago de $ 300.000');
@@ -199,12 +199,12 @@ test.describe('Requirement · Próximo contacto en la bandeja', () => {
     await expect(page.getByTestId('tab-cobros')).toHaveClass(/on/);
     await expect(page.getByTestId('cobro-pendiente')).toHaveText('Pendiente hoy');
 
-    // HU-029 CA-4: sin `cobros.ver` (Recepción) no hay compromisos de cobro.
+    // HU-049: el Técnico (antes Recepción) tiene `cobros.ver` y ve los compromisos de la agencia.
     await page.context().clearCookies();
-    await entrarCon(page, crearRecepcionEnBase());
+    await entrarCon(page, crearTecnicoEnBase());
     const { para_hoy } = await resumenPorApi(page);
-    expect(para_hoy.compromisos).toBeNull();
-    await expect(page.getByTestId('para-hoy')).toBeVisible();
-    await expect(page.getByTestId('hoy-compromisos')).toHaveCount(0);
+    expect(para_hoy.compromisos).not.toBeNull();
+    expect(para_hoy.compromisos!.total).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId('hoy-compromisos')).toBeVisible();
   });
 });

@@ -50,7 +50,7 @@ export const users: AppUser[] = [
   { name: 'Carlos Rincón', email: 'carlos.rincon@amerseguros.com', rol: 'Asesor comercial', sede: 'Tunja', estado: 'Activo' },
   { name: 'Andrea Martínez', email: 'andrea.martinez@amerseguros.com', rol: 'Asesor comercial', sede: 'Sogamoso', estado: 'Activo' },
   { name: 'Julián Castro', email: 'julian.castro@amerseguros.com', rol: 'Cobros', sede: 'Duitama', estado: 'Activo' },
-  { name: 'Paula Ruiz', email: 'paula.ruiz@amerseguros.com', rol: 'Recepción', sede: 'Duitama', estado: 'Inactivo' },
+  { name: 'Paula Ruiz', email: 'paula.ruiz@amerseguros.com', rol: 'Técnico', sede: 'Duitama', estado: 'Inactivo' },
 ];
 
 export const sedes: Sede[] = [

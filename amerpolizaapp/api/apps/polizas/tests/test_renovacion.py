@@ -97,7 +97,17 @@ def test_hu016_ca3_una_renovada_no_se_vuelve_a_renovar(crear_poliza):
 
 
 @pytest.fixture
-def escenario(
+def escenario(escenario_base, asesor_con_propias):
+    """El escenario con el asesor renovando sus pólizas (alcance «Propias»).
+
+    HU-049 dejó al asesor comercial sin `polizas.editar`; estas pruebas de la renovación usan la
+    matriz previa (`asesor_con_propias`) porque prueban también el alcance sobre la póliza.
+    """
+    return escenario_base
+
+
+@pytest.fixture
+def escenario_base(
     crear_usuario, crear_sede, crear_vendedor, crear_ramo, crear_aseguradora, crear_poliza
 ):
     """Un asesor con su vendedor, dueño de una póliza Por vencer de un ramo con 20 % de comisión."""
@@ -282,10 +292,16 @@ def test_hu016_endpoint_valida_como_la_emision(escenario, cliente_de):
     assert origen.estado == Poliza.Estado.VIGENTE
 
 
-def test_hu016_permisos(escenario, cliente_de, crear_usuario, cliente_api):
-    _, _, _, origen = escenario
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
+def test_hu016_permisos(escenario_base, cliente_de, crear_usuario, cliente_api):
+    """HU-049: el asesor comercial no renueva ni sus pólizas; Cobros y el Técnico sí."""
+    asesor, _, _, origen = escenario_base
+    asesor_api = cliente_de(asesor)
 
-    assert cobros.get(f"/api/polizas/{origen.pk}/renovacion").status_code == 403
+    assert asesor_api.get(f"/api/polizas/{origen.pk}/renovacion").status_code == 403
     assert cliente_api.get(f"/api/polizas/{origen.pk}/renovacion").status_code == 401
-    assert cobros.get("/api/polizas/999999/renovacion").status_code == 403
+    assert asesor_api.get("/api/polizas/999999/renovacion").status_code == 403
+    for n, rol in enumerate((Usuario.Rol.COBROS, Usuario.Rol.TECNICO)):
+        operador = cliente_de(crear_usuario(correo=f"operador{n}@amerseguros.com", rol=rol))
+        r = operador.get(f"/api/polizas/{origen.pk}/renovacion")
+        assert r.status_code == 200, r.content
+        assert r.json()["disponible"] is True

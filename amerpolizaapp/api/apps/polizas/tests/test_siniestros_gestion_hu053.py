@@ -134,9 +134,10 @@ def test_hu053_ca3_limites(siniestro, usuario_admin, cambio, campo):
 def test_hu053_ca4_permisos(crear_poliza, estados, usuario, usuario_asesor, crear_usuario):
     ajena = crear_poliza(asesor=usuario)
     s = siniestros.registrar(usuario, ajena.pk, datos())
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
+    # HU-049: el Asesor comercial sólo consulta; un perfil desconocido no tiene permisos.
+    sin_rol = crear_usuario(correo="recepcion@amerseguros.com", rol="Recepción")
 
-    for quien in (usuario_asesor, cobros):
+    for quien in (usuario_asesor, sin_rol):
         with pytest.raises(AccesoNegado):
             siniestros.actualizar_gestion(quien, s.pk, {"observacion": "No debería"})
     assert Siniestro.objects.get(pk=s.pk).observacion == ""
@@ -204,9 +205,9 @@ def test_hu053_endpoints(poliza, estados, cliente_admin):
 
 
 def test_hu053_endpoint_permisos(siniestro, cliente_de, crear_usuario):
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
+    asesor = cliente_de(crear_usuario(correo="comercial@amerseguros.com", rol=Usuario.Rol.ASESOR))
 
-    r = cobros.patch(
+    r = asesor.patch(
         f"/api/siniestros/{siniestro.pk}", {"observacion": "x"}, content_type="application/json"
     )
 

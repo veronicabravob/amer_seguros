@@ -296,8 +296,8 @@ def test_hu052_ca4_endpoint_renombrar_y_permisos(
     assert r.status_code == 200, r.content
     assert r.json()["descripcion"] == "Pagaré"
 
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
-    r = cobros.patch(url, {"descripcion": "Otro"}, content_type="application/json")
+    asesor = cliente_de(crear_usuario(correo="comercial@amerseguros.com", rol=Usuario.Rol.ASESOR))
+    r = asesor.patch(url, {"descripcion": "Otro"}, content_type="application/json")
     assert r.status_code == 403
     registro.refresh_from_db()
     assert registro.descripcion == "Pagaré"

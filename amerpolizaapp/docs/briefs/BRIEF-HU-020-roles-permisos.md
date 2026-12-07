@@ -18,7 +18,8 @@ nada.
 
 ## Alcance
 
-- Matriz de permisos por perfil (Administrador, Asesor comercial, Cobros, Recepción) sobre módulos
+- Matriz de permisos por perfil (Administrador, Asesor comercial, Cobros, Recepción —hoy Técnico,
+  HU-049—) sobre módulos
   y acciones.
 - Entrega de rol y permisos en `GET /api/auth/me` para que el frontend arme el menú (HU-002).
 - Denegación coherente: la interfaz muestra el mensaje y la API responde 403.

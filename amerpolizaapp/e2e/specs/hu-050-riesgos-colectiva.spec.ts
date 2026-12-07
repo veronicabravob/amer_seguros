@@ -356,7 +356,7 @@ test.describe('Requirement · Agregar y retirar riesgos después de emitir', () 
     const poliza = await emitirColectiva(admin, [riesgo(placaUnica(), '400000')]);
     const [uno] = await riesgosPorApi(admin, poliza.id);
 
-    // El asesor comercial no puede editar una póliza de la administradora (alcance Propias).
+    // HU-049: el asesor comercial sólo consulta; no edita los riesgos de ninguna póliza.
     const contexto = await browser.newContext();
     const page = await contexto.newPage();
     await entrarComo(page, 'asesor');

@@ -94,6 +94,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-048 — Validación de campos y límites de entrada](HU-048-validacion-campos.md)
 
 ### E12 — Ajustes pedidos por AMER (02-dic)
+- [HU-049 — Perfil Técnico y nueva matriz de permisos](HU-049-perfil-tecnico.md)
 - [HU-051 — Fecha de expedición obligatoria al crear y renovar la póliza](HU-051-fecha-expedicion-obligatoria.md)
 - [HU-052 — Documentos adicionales con nombre](HU-052-documentos-adicionales-con-nombre.md)
 - [HU-053 — Siniestros: número de radicado y observación de la gestión](HU-053-siniestros-radicado-observacion.md)

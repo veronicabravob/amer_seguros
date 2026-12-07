@@ -4,6 +4,7 @@ import { listarVendedores, pct } from '../../api/vendedores';
 import { useConsulta } from '../../api/useConsulta';
 import { initialsOf, agFlag } from '../../data/helpers';
 import Tabs from '../../components/ui/Tabs';
+import { usePuede } from '../../components/auth/permisos';
 import { LIMITE_BUSQUEDA } from '../../data/limites';
 
 type TabKey = 'activos' | 'inactivos';
@@ -14,6 +15,8 @@ type TabKey = 'activos' | 'inactivos';
  */
 export default function VendedoresListPage() {
   const navigate = useNavigate();
+  // HU-049 D5: sin `comisiones.ver` (Cobros, Técnico) no se muestran el porcentaje ni la base.
+  const veComisiones = usePuede()('comisiones.ver');
   const [tab, setTab] = useState<TabKey>('activos');
   const [search, setSearch] = useState('');
 
@@ -96,8 +99,8 @@ export default function VendedoresListPage() {
               <tr>
                 <th>Vendedor</th>
                 <th>Cédula / NIT</th>
-                <th>% Comisión</th>
-                <th>Comisión sobre</th>
+                {veComisiones && <th>% Comisión</th>}
+                {veComisiones && <th>Comisión sobre</th>}
                 <th>% Retención</th>
                 <th>Tipo</th>
                 <th>Es agencia</th>
@@ -116,11 +119,13 @@ export default function VendedoresListPage() {
                     </div>
                   </td>
                   <td className="mono" data-testid="vendedor-documento">{v.documento}</td>
-                  <td className="money" data-testid="vendedor-comision">
-                    {pct(v.pct_comision)}
-                    {v.comisiones_por_anio ? ' · por año' : ''}
-                  </td>
-                  <td data-testid="vendedor-base">{v.base_comision_texto}</td>
+                  {veComisiones && (
+                    <td className="money" data-testid="vendedor-comision">
+                      {pct(v.pct_comision ?? '0')}
+                      {v.comisiones_por_anio ? ' · por año' : ''}
+                    </td>
+                  )}
+                  {veComisiones && <td data-testid="vendedor-base">{v.base_comision_texto}</td>}
                   <td className="money">{pct(v.pct_retencion)}</td>
                   <td>
                     <span className={`tp ${v.tipo_persona === 'Jurídica' ? 'tp-emp' : 'tp-per'}`}>{v.tipo_persona}</span>

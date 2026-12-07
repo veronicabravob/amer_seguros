@@ -39,7 +39,7 @@ async function estados(page: Page): Promise<EstadoApi[]> {
 
 test.describe('Requirement · Registro de siniestro', () => {
   test('@regresion CA-1 · siniestro con fecha, descripción y valor reclamado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirSiniestros(page, poliza.id);
     await expect(page.getByTestId('siniestros-vacio')).toBeVisible();
@@ -58,7 +58,7 @@ test.describe('Requirement · Registro de siniestro', () => {
 
 test.describe('Requirement · Cambio de estado', () => {
   test('@regresion CA-2 · estado nuevo con autor, fecha y color del catálogo', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirSiniestros(page, poliza.id);
     await llenarSiniestro(page, masDias(-1), 'Hurto parcial', '900.000');
@@ -71,7 +71,7 @@ test.describe('Requirement · Cambio de estado', () => {
     await expect(etiqueta).toHaveAttribute('data-color', enProceso.color);
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(enProceso.color.slice(i, i + 2), 16));
     await expect(etiqueta).toHaveCSS('color', `rgb(${r}, ${g}, ${b})`);
-    await expect(page.getByTestId('siniestro-ultimo-cambio')).toContainText('Carlos Rincón');
+    await expect(page.getByTestId('siniestro-ultimo-cambio')).toContainText('Sofía Téllez');
     await expect(page.getByTestId('siniestro-ultimo-cambio')).toContainText(/ahora|hace/i);
     await page.screenshot({ path: testInfo.outputPath('hu-030-ca2-estado.png'), fullPage: true });
   });
@@ -79,7 +79,7 @@ test.describe('Requirement · Cambio de estado', () => {
 
 test.describe('Requirement · Ocurrencia fuera de la vigencia', () => {
   test('@regresion CA-3 · fecha fuera del periodo con confirmación explícita', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirSiniestros(page, poliza.id);
 
@@ -136,7 +136,7 @@ test.describe('Requirement · Historial completo', () => {
 
 test.describe('Requirement · Historial inalterable', () => {
   test('@regresion CA-5 · consulta del historial por cualquier usuario', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await page.context().clearCookies();
     await entrarComo(page, 'cobros');

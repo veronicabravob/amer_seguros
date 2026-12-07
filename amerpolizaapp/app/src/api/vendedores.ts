@@ -37,15 +37,16 @@ export type VendedorApi = {
   sede: string;
   usuario_id: number | null;
   usuario: string | null;
-  pct_comision: string;
-  base_comision: BaseComision;
-  base_comision_texto: string;
+  /** HU-049 D5: el esquema de comisión llega en `null` sin `comisiones.ver`. */
+  pct_comision: string | null;
+  base_comision: BaseComision | null;
+  base_comision_texto: string | null;
   pct_iva: string;
   pct_retencion: string;
   pct_retencion_ica: string;
   es_agencia: boolean;
-  comisiones_por_anio: boolean;
-  comisiones_anuales: ComisionAnual[];
+  comisiones_por_anio: boolean | null;
+  comisiones_anuales: ComisionAnual[] | null;
   activo: boolean;
   creado_en: string;
 };
@@ -133,18 +134,23 @@ export function conTipoPersona(f: VendedorFormulario, tipo: TipoPersona): Vended
   };
 }
 
-/** Validación previa al envío (RN-1, RN-3 y CA-5). El NIT y la unicidad los decide el API. */
-export function validarVendedor(f: VendedorFormulario): Record<string, string> {
+/**
+ * Validación previa al envío (RN-1, RN-3 y CA-5). El NIT y la unicidad los decide el API.
+ * HU-049 D5: sin `comisiones.ver` (`veComisiones = false`) el esquema de comisión no se valida.
+ */
+export function validarVendedor(f: VendedorFormulario, veComisiones = true): Record<string, string> {
   const errores: Record<string, string> = {};
-  for (const campo of ['nombre', 'documento', 'sede_id', 'pct_comision'] as const) {
+  const obligatorios = ['nombre', 'documento', 'sede_id', ...(veComisiones ? ['pct_comision'] : [])] as const;
+  for (const campo of obligatorios as readonly ('nombre' | 'documento' | 'sede_id' | 'pct_comision')[]) {
     if (f[campo].trim() === '') errores[campo] = MENSAJE_OBLIGATORIO;
   }
   for (const campo of PORCENTAJES) {
+    if (!veComisiones && campo === 'pct_comision') continue;
     if (!errores[campo] && f[campo].trim() !== '' && !porcentajeValido(f[campo])) {
       errores[campo] = MENSAJE_PORCENTAJE;
     }
   }
-  if (f.comisiones_por_anio) {
+  if (veComisiones && f.comisiones_por_anio) {
     if (f.comisiones_anuales.length === 0) errores.comisiones_anuales = MENSAJE_SIN_ANIOS;
     const vistos = new Set<number>();
     f.comisiones_anuales.forEach((fila, i) => {
@@ -168,21 +174,25 @@ export function formularioDe(v: VendedorApi): VendedorFormulario {
     correo: v.correo,
     cuenta_bancaria: v.cuenta_bancaria,
     sede_id: String(v.sede_id),
-    pct_comision: v.pct_comision,
-    base_comision: v.base_comision,
+    pct_comision: v.pct_comision ?? '',
+    base_comision: v.base_comision ?? 'prima_neta',
     pct_iva: v.pct_iva,
     pct_retencion: v.pct_retencion,
     pct_retencion_ica: v.pct_retencion_ica,
     es_agencia: v.es_agencia,
-    comisiones_por_anio: v.comisiones_por_anio,
-    comisiones_anuales: v.comisiones_anuales.map((c) => ({ anio: String(c.anio), pct: c.pct })),
+    comisiones_por_anio: v.comisiones_por_anio ?? false,
+    comisiones_anuales: (v.comisiones_anuales ?? []).map((c) => ({ anio: String(c.anio), pct: c.pct })),
     activo: v.activo,
     usuario_id: v.usuario_id,
   };
 }
 
-export function cuerpoDe(f: VendedorFormulario) {
-  return {
+/**
+ * Cuerpo para el API. HU-049 D5: sin `comisiones.ver` no se envía el esquema de comisión; el API
+ * conserva el guardado (o pone 0 % sobre la prima neta en un vendedor nuevo).
+ */
+export function cuerpoDe(f: VendedorFormulario, veComisiones = true) {
+  const cuerpo = {
     nombre: f.nombre.trim(),
     tipo_persona: f.tipo_persona,
     tipo_documento: f.tipo_documento,
@@ -204,7 +214,14 @@ export function cuerpoDe(f: VendedorFormulario) {
       : [],
     activo: f.activo,
   };
+  if (veComisiones) return cuerpo;
+  const sinEsquema: Partial<typeof cuerpo> = { ...cuerpo };
+  for (const campo of CAMPOS_COMISION) delete sinEsquema[campo];
+  return sinEsquema;
 }
+
+/** HU-049 D5: el esquema de comisión, que sólo envía quien tiene `comisiones.ver`. */
+const CAMPOS_COMISION = ['pct_comision', 'base_comision', 'comisiones_por_anio', 'comisiones_anuales'] as const;
 
 /** "10.00" → "10%"; "12.50" → "12,5%". */
 export function pct(valor: string): string {
@@ -226,12 +243,12 @@ export function obtenerVendedor(id: number, signal?: AbortSignal): Promise<Vende
   return pedir<VendedorApi>(`/vendedores/${id}`, { signal });
 }
 
-export function crearVendedor(f: VendedorFormulario): Promise<VendedorApi> {
-  return pedir<VendedorApi>('/vendedores', { metodo: 'POST', cuerpo: cuerpoDe(f) });
+export function crearVendedor(f: VendedorFormulario, veComisiones = true): Promise<VendedorApi> {
+  return pedir<VendedorApi>('/vendedores', { metodo: 'POST', cuerpo: cuerpoDe(f, veComisiones) });
 }
 
-export function editarVendedor(id: number, f: VendedorFormulario): Promise<VendedorApi> {
-  return pedir<VendedorApi>(`/vendedores/${id}`, { metodo: 'PUT', cuerpo: cuerpoDe(f) });
+export function editarVendedor(id: number, f: VendedorFormulario, veComisiones = true): Promise<VendedorApi> {
+  return pedir<VendedorApi>(`/vendedores/${id}`, { metodo: 'PUT', cuerpo: cuerpoDe(f, veComisiones) });
 }
 
 export function cambiarEstadoVendedor(id: number, activo: boolean): Promise<VendedorApi> {

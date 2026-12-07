@@ -63,7 +63,7 @@ async function hastaElPasoCuatro(page: Page, clienteId: number, inicio = masDias
 
 test.describe('Requirement · Fecha de expedición obligatoria', () => {
   test('@regresion CA-1 · el paso 4 pide la fecha sin proponerla y no crea la póliza sin ella', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const numero = await hastaElPasoCuatro(page, await crearClientePorApi(page));
 
     const campo = page.getByTestId('campo-fecha_expedicion');
@@ -86,7 +86,7 @@ test.describe('Requirement · Fecha de expedición obligatoria', () => {
   });
 
   test('@regresion CA-2 · el API rechaza la emisión sin fecha de expedición', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const datos = await datosEmision(page);
 
     const sinFecha = await llamarApi<{ campo: string; mensaje: string }>(page, 'POST', '/polizas', datos);
@@ -99,7 +99,7 @@ test.describe('Requirement · Fecha de expedición obligatoria', () => {
 
   // Ajuste de AMER del 06-dic: la vigencia empieza el 30-nov y la póliza se expide el 5-dic.
   test('@regresion CA-3 · la expedición puede ser posterior al inicio', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const numero = await hastaElPasoCuatro(page, await crearClientePorApi(page), masDias(-5));
 
     await page.getByTestId('campo-fecha_expedicion').fill(masDias(0));
@@ -121,7 +121,7 @@ test.describe('Requirement · Fecha de expedición obligatoria', () => {
 
 test.describe('Requirement · Renovación con datos heredados', () => {
   test('@regresion CA-4 · la renovación no hereda ni propone la expedición y la exige', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const { estado, cuerpo: origen } = await llamarApi<DetalleApi>(
       page,
       'POST',

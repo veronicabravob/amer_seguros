@@ -196,7 +196,8 @@ def test_hu013_el_asesor_abre_pero_no_edita_la_poliza_de_otra_sede(asesor, admin
     assert detalle["puede_editar"] is False
 
 
-def test_hu020_ca2_el_asesor_edita_solo_las_suyas(asesor, admin, crear_poliza):
+def test_hu020_ca2_el_asesor_edita_solo_las_suyas(asesor, admin, crear_poliza, asesor_con_propias):
+    """El alcance «Propias», con la matriz previa a HU-049 (hoy el asesor no edita)."""
     propia = crear_poliza(sede=asesor.sede, asesor=asesor)
     ajena = crear_poliza(sede=asesor.sede, asesor=admin)
     sin_asesor = crear_poliza(sede=asesor.sede)
@@ -206,11 +207,15 @@ def test_hu020_ca2_el_asesor_edita_solo_las_suyas(asesor, admin, crear_poliza):
     assert services.detalle(admin, ajena.pk)["puede_editar"] is True
 
 
-def test_hu020_ca3_cobros_no_edita(cobros, crear_poliza):
-    assert services.detalle(cobros, crear_poliza(asesor=cobros).pk)["puede_editar"] is False
+def test_hu049_el_asesor_no_edita_ni_sus_polizas(asesor, crear_poliza):
+    assert services.detalle(asesor, crear_poliza(asesor=asesor).pk)["puede_editar"] is False
 
 
-def test_hu020_exigir_edicion_deniega_y_audita(asesor, admin, crear_poliza):
+def test_hu049_cobros_edita_cualquier_poliza(cobros, admin, crear_poliza):
+    assert services.detalle(cobros, crear_poliza(asesor=admin).pk)["puede_editar"] is True
+
+
+def test_hu020_exigir_edicion_deniega_y_audita(asesor, admin, crear_poliza, asesor_con_propias):
     propia = crear_poliza(sede=asesor.sede, asesor=asesor)
     ajena = crear_poliza(sede=asesor.sede, asesor=admin)
     services.exigir_edicion(asesor, propia)

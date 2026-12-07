@@ -5,8 +5,8 @@
  * `openspec/changes/archive/2026-11-30-hu-045-cancelar-poliza/specs/` (sincronizados en
  * `openspec/specs/`): `cancelacion-polizas`, el chip «Canceladas» de `polizas` y el permiso de
  * `control-acceso`, y el cambio `hu-044-045-respuestas-amer` (devolución a prorrata y reactivación).
- * La cuenta de Recepción de la semilla está inactiva: su 403 lo cubre pytest, igual que el
- * «Ejemplo de AMER» (365 días cancelada a los 200), que es un cálculo puro.
+ * HU-049: cancelan el Administrador, Cobros y el Técnico; el asesor comercial no. El «Ejemplo de
+ * AMER» (365 días cancelada a los 200) es un cálculo puro y lo cubre pytest.
  *
  * Usa la semilla: motivos «Vendió el objeto», «Falleció asegurado» y «Cambio de asesor» marcados
  * «Cancelación» y la 994-0024-14 (Berkley · Cumplimiento). Cada prueba cancela pólizas propias.
@@ -146,13 +146,21 @@ test.describe('Requirement · Cancelar una póliza en vigor', () => {
   });
 
   test('@regresion Sin permiso para cancelar', async ({ page }) => {
+    await entrarComo(page);
+    // Una póliza donde el asesor comercial figura como asesor: aun así sólo la consulta (HU-049).
+    const id = crearPolizaEnBase({
+      numero: numeroUnico('SIN'),
+      clienteId: await crearClientePorApi(page),
+      correoAsesor: 'carlos.rincon@amerseguros.com',
+    });
+    await page.context().clearCookies();
     await entrarComo(page, 'asesor');
-    const poliza = await emitirPolizaPropia(page);
-    await page.goto(`/polizas/${poliza.id}`);
+    await page.goto(`/polizas/${id}`);
 
-    await expect(page.getByTestId('btn-renovar-poliza')).toBeVisible(); // es su póliza: la edita
+    await expect(page.getByTestId('poliza-numero')).toBeVisible();
+    await expect(page.getByTestId('btn-renovar-poliza')).toHaveCount(0);
     await expect(page.getByTestId('btn-cancelar-poliza')).toHaveCount(0);
-    expect((await cancelarPorApi(page, poliza.id)).estado).toBe(403);
+    expect((await cancelarPorApi(page, id)).estado).toBe(403);
   });
 });
 
@@ -210,15 +218,22 @@ test.describe('Requirement · Permiso para cancelar pólizas', () => {
     await expect(page.getByTestId('btn-cancelar-poliza')).toBeVisible();
     await page.context().clearCookies();
 
-    for (const cuenta of ['asesor', 'cobros'] as const) {
-      await entrarComo(page, cuenta);
-      await page.goto(`/polizas/${id}`);
-      await expect(page.getByTestId('poliza-numero')).toBeVisible();
-      await expect(page.getByTestId('btn-cancelar-poliza')).toHaveCount(0);
-      expect((await cancelarPorApi(page, id)).estado).toBe(403);
-      await page.context().clearCookies();
-    }
-    await entrarComo(page);
+    // HU-049: el asesor comercial no cancela; Cobros y el Técnico sí.
+    await entrarComo(page, 'asesor');
+    await page.goto(`/polizas/${id}`);
+    await expect(page.getByTestId('poliza-numero')).toBeVisible();
+    await expect(page.getByTestId('btn-cancelar-poliza')).toHaveCount(0);
+    expect((await cancelarPorApi(page, id)).estado).toBe(403);
+    await page.context().clearCookies();
+
+    await entrarComo(page, 'cobros');
+    await page.goto(`/polizas/${id}`);
+    await expect(page.getByTestId('btn-cancelar-poliza')).toBeVisible();
+    await page.context().clearCookies();
+
+    await entrarComo(page, 'tecnico');
+    await page.goto(`/polizas/${id}`);
+    await expect(page.getByTestId('btn-cancelar-poliza')).toBeVisible();
     expect((await cancelarPorApi(page, id)).estado).toBe(200);
   });
 });

@@ -248,7 +248,7 @@ def test_hu018_endpoint_consulta_periodo(cliente_admin, poliza_con, crear_vended
     )
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.TECNICO])
 def test_hu020_rn2_solo_con_comisiones_ver(rol, cliente_de, crear_usuario, poliza_con):
     otro = cliente_de(crear_usuario(correo="otro@amerseguros.com", rol=rol))
     poliza = poliza_con()

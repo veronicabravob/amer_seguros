@@ -30,11 +30,14 @@ orquesta la semilla de cada app (`apps/<app>/seed.py`, ver `apps/core/management
 | `laura.gomez@amerseguros.com` | Laura Gómez | Administrador | Duitama | Activo |
 | `carlos.rincon@amerseguros.com` | Carlos Rincón | Asesor comercial | Tunja | Activo |
 | `julian.castro@amerseguros.com` | Julián Castro | Cobros | Duitama | Activo |
-| `paula.ruiz@amerseguros.com` | Paula Ruiz | Recepción | Duitama | **Inactivo** |
+| `paula.ruiz@amerseguros.com` | Paula Ruiz | Técnico | Duitama | **Inactivo** |
+| `sofia.tellez@amerseguros.com` | Sofía Téllez | Técnico | Tunja | Activo |
 
 Contraseña de todas: `Amer2026*demo`. Volver a correr `seed` no cambia la contraseña de una
 cuenta que ya existe; `seed --limpiar` borra las cuentas de demo y las recrea con ella. La cuenta de Paula
-Ruiz está inactiva a propósito: es la que permite probar el CA-3 de la HU-001.
+Ruiz está inactiva a propósito: es la que permite probar el CA-3 de la HU-001. El perfil
+Técnico (antes Recepción, HU-049) tiene una cuenta activa, la de Sofía Téllez, para las
+pruebas que crean y editan clientes y pólizas.
 
 > Estas credenciales sólo valen para las bases de datos locales y de prueba. En cualquier
 > entorno real las cuentas las crea un administrador (HU-019) con contraseñas propias.

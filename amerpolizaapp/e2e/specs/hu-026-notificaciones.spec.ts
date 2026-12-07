@@ -31,7 +31,7 @@ const avisosEnActividad = (page: Page) =>
 
 test.describe('Requirement · Aviso de vencimiento', () => {
   test('@regresion CA-1 · póliza entra en los 30 días previos con aviso activo', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     const poliza = crearPolizaEnBase({ numero: numeroUnico('AV30'), clienteId: cliente.id, fin: 20 });
 
@@ -50,7 +50,7 @@ test.describe('Requirement · Aviso de vencimiento', () => {
 
 test.describe('Requirement · Respeto de la autorización de datos', () => {
   test('@regresion CA-2 · cliente sin autorización con interruptores activos', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page, { autoriza_datos: false });
     const poliza = crearPolizaEnBase({ numero: numeroUnico('SINAUT'), clienteId: cliente.id, fin: 10 });
 
@@ -67,7 +67,7 @@ test.describe('Requirement · Respeto de la autorización de datos', () => {
 
 test.describe('Requirement · Sin duplicados', () => {
   test('@regresion CA-3 · aviso ya enviado por el mismo hecho', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     const poliza = crearPolizaEnBase({ numero: numeroUnico('DUP'), clienteId: cliente.id, fin: 25 });
 
@@ -82,7 +82,7 @@ test.describe('Requirement · Sin duplicados', () => {
 
 test.describe('Requirement · Fallo de envío', () => {
   test('@regresion CA-4 · correo inválido o servicio caído', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     const poliza = crearPolizaEnBase({
       numero: numeroUnico('FALLA'),
@@ -104,11 +104,11 @@ test.describe('Requirement · Fallo de envío', () => {
 
 test.describe('Requirement · Preferencias por tipo de aviso', () => {
   test('@regresion CA-5 · desactivación de "cobros por vencer"', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     const poliza = crearPolizaEnBase({ numero: numeroUnico('PREF'), clienteId: cliente.id, fin: 18 });
 
-    // El asesor apaga "cobros por vencer" en la ficha.
+    // El Técnico apaga "cobros por vencer" en la ficha (HU-049: el asesor comercial no edita clientes).
     await page.goto(`/clientes/${cliente.id}`);
     const cobros = page.getByTestId('notif-notif_cobros_por_vencer');
     await expect(cobros).toHaveAttribute('aria-checked', 'true');
@@ -122,7 +122,7 @@ test.describe('Requirement · Preferencias por tipo de aviso', () => {
   });
 
   test('CA-5 · desactivar "póliza por vencer" deja de enviar ese aviso', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     crearPolizaEnBase({ numero: numeroUnico('NOPOL'), clienteId: cliente.id, fin: 18 });
 
@@ -137,7 +137,7 @@ test.describe('Requirement · Preferencias por tipo de aviso', () => {
 
 test.describe('Requirement · Proceso programado', () => {
   test('RN-2 · ejecución diaria con simulación', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     crearPolizaEnBase({ numero: numeroUnico('SIM'), clienteId: cliente.id, fin: 5 });
 
@@ -149,7 +149,7 @@ test.describe('Requirement · Proceso programado', () => {
 
 test.describe('Requirement · Envío manual desde la selección', () => {
   test('@regresion HU-024 CA-4 y CA-5 · envío a una selección con un cliente sin autorización', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const conAutorizacion = await clienteNotificable(page);
     const sinAutorizacion = await clienteNotificable(page, { autoriza_datos: false });
     const prefijo = numeroUnico('LOTE');
@@ -195,7 +195,7 @@ test.describe('Requirement · Envío manual desde la selección', () => {
 
 test.describe('Requirement · Registro de cada envío', () => {
   test('RN-3 · historial de un cliente', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
     const numero = numeroUnico('HIST');
     crearPolizaEnBase({ numero, clienteId: cliente.id, fin: 3 });

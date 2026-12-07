@@ -31,7 +31,7 @@ async function registrarPorApi(page: Page, polizaId: number, extra: Record<strin
 
 test.describe('Requirement · Número de radicado y observación de la gestión', () => {
   test('@regresion CA-1 · registrar con número de radicado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirSiniestros(page, poliza.id);
 
@@ -52,7 +52,7 @@ test.describe('Requirement · Número de radicado y observación de la gestión'
   });
 
   test('@regresion CA-2 · actualizar la gestión con su historial', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await registrarPorApi(page, poliza.id);
     await abrirSiniestros(page, poliza.id);
@@ -79,7 +79,7 @@ test.describe('Requirement · Número de radicado y observación de la gestión'
     await expect(ediciones).toHaveCount(3);
     await expect(ediciones.first()).toContainText(larga);
     await expect(ediciones.first()).toContainText('Antes: Se enviaron fotos');
-    await expect(ediciones.first()).toContainText('Carlos Rincón');
+    await expect(ediciones.first()).toContainText('Sofía Téllez');
     await page.screenshot({ path: testInfo.outputPath('hu-053-ca2-historial-gestion.png'), fullPage: true });
     await page.getByRole('button', { name: 'Cancelar' }).click();
     await expect(page.getByTestId('gestion-historial')).toHaveCount(0);
@@ -89,12 +89,12 @@ test.describe('Requirement · Número de radicado y observación de la gestión'
   });
 
   test('@regresion CA-3 · sin permiso de edición', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     const siniestro = await registrarPorApi(page, poliza.id, { numero_radicado: 'RAD-5', observacion: 'Pendiente de respuesta' });
 
     await page.context().clearCookies();
-    await entrarComo(page, 'cobros');
+    await entrarComo(page, 'asesor');
     await abrirSiniestros(page, poliza.id);
     await expect(page.getByTestId('siniestro-radicado')).toHaveText('RAD-5');
     await page.getByTestId('siniestro-gestion').click();

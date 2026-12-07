@@ -82,7 +82,10 @@ def test_hu041_ca1_crear_comercial_crea_su_vendedor_con_los_datos_de_la_cuenta(
     assert eventos_de(vendedor, Bitacora.Accion.CREAR).exists()
 
 
-def test_hu041_ca1_el_comercial_creado_puede_asignar_su_vendedor(cliente_admin, cliente_de, tunja):
+def test_hu041_ca1_el_comercial_creado_puede_asignar_su_vendedor(
+    cliente_admin, cliente_de, tunja, asesor_con_propias
+):
+    """Con la matriz previa a HU-049 (el asesor emitía): su vendedor es el único asignable."""
     cliente_admin.post(URL, cuerpo(tunja))
     cuenta = Usuario.objects.get(correo=CORREO)
 

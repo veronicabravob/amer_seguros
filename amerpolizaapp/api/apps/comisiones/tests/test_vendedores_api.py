@@ -125,8 +125,9 @@ def test_hu017_d7_404(cliente_admin, cuerpo):
     assert cliente_admin.put(f"{URL}/999999", cuerpo()).status_code == 404
 
 
-@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR, Usuario.Rol.COBROS, Usuario.Rol.RECEPCION])
+@pytest.mark.parametrize("rol", [Usuario.Rol.ASESOR])
 def test_hu017_d7_solo_el_administrador(rol, cliente_de, crear_usuario, crear_vendedor, cuerpo):
+    """HU-049: el asesor comercial no gestiona vendedores (Cobros y el Técnico sí)."""
     otro = cliente_de(crear_usuario(correo="otro@amerseguros.com", rol=rol))
     vendedor = crear_vendedor("V")
 
@@ -135,6 +136,74 @@ def test_hu017_d7_solo_el_administrador(rol, cliente_de, crear_usuario, crear_ve
     assert otro.post(URL, cuerpo()).status_code == 403
     assert otro.patch(f"{URL}/{vendedor.pk}/estado", {"activo": False}).status_code == 403
     assert Vendedor.objects.count() == 1
+
+
+# --- HU-049 D5: Cobros y el Técnico gestionan vendedores sin ver su esquema de comisión ---
+
+
+def test_hu049_sin_comisiones_ver_el_esquema_sale_en_null(cliente_tecnico, crear_vendedor):
+    vendedor = crear_vendedor("Con Esquema", pct_comision="12.50")
+
+    c = cliente_tecnico.get(f"{URL}/{vendedor.pk}").json()
+
+    assert c["nombre"] == "Con Esquema"
+    assert c["pct_comision"] is None
+    assert c["base_comision"] is None and c["base_comision_texto"] is None
+    assert c["comisiones_por_anio"] is None and c["comisiones_anuales"] is None
+    assert c["pct_iva"] == "19.00"
+    listado = cliente_tecnico.get(URL).json()["resultados"]
+    assert listado[0]["pct_comision"] is None
+
+
+def test_hu049_el_tecnico_crea_un_vendedor_con_comision_en_cero(cliente_tecnico, cuerpo):
+    r = cliente_tecnico.post(
+        URL,
+        cuerpo(
+            pct_comision="40", base_comision="agencia_con_deducciones", comisiones_por_anio=True
+        ),
+    )
+
+    assert r.status_code == 201, r.content
+    vendedor = Vendedor.objects.get()
+    assert vendedor.pct_comision == 0
+    assert vendedor.base_comision == Vendedor.BaseComision.PRIMA_NETA
+    assert vendedor.comisiones_por_anio is False
+
+
+def test_hu049_al_editar_sin_comisiones_ver_se_conserva_el_esquema(
+    cliente_de, crear_usuario, crear_vendedor, cuerpo
+):
+    from decimal import Decimal
+
+    from apps.comisiones.models import ComisionAnualVendedor
+
+    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
+    vendedor = crear_vendedor(
+        "Jair Ficticio",
+        pct_comision=Decimal("15"),
+        base_comision=Vendedor.BaseComision.AGENCIA_SIN_DEDUCCIONES,
+        comisiones_por_anio=True,
+    )
+    ComisionAnualVendedor.objects.create(vendedor=vendedor, anio=2, pct=Decimal("8"))
+    datos = cuerpo(nombre="Jair Ficticio Editado", documento=vendedor.documento, pct_comision=None)
+    datos.pop("base_comision")
+
+    r = cobros.put(f"{URL}/{vendedor.pk}", datos)
+
+    assert r.status_code == 200, r.content
+    vendedor.refresh_from_db()
+    assert vendedor.nombre == "Jair Ficticio Editado"
+    assert vendedor.pct_comision == Decimal("15")
+    assert vendedor.base_comision == Vendedor.BaseComision.AGENCIA_SIN_DEDUCCIONES
+    assert vendedor.comisiones_por_anio is True
+    assert [(c.anio, c.pct) for c in vendedor.comisiones_anuales.all()] == [(2, Decimal("8.00"))]
+
+
+def test_hu049_el_administrador_sigue_obligado_a_dar_el_porcentaje(cliente_admin, cuerpo):
+    r = cliente_admin.post(URL, cuerpo(pct_comision=None))
+
+    assert r.status_code == 422
+    assert r.json()["campo"] == "pct_comision"
 
 
 def test_hu017_sin_sesion_401(cliente_api):

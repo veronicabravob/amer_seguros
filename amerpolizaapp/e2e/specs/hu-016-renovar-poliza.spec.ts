@@ -32,11 +32,17 @@ const masDias = (dias: number, desde = new Date()) => {
   return iso(d);
 };
 
-/** Emite por el API una póliza que vence en 10 días (Por vencer), con la sesión de la página. */
+/**
+ * Emite por el API una póliza que vence en 10 días (Por vencer), con la sesión de la página.
+ * HU-049: emite el Técnico, que no tiene vendedor propio: se asigna el de Carlos Rincón.
+ */
 async function emitirPorVencer(page: Page, extra: Record<string, unknown> = {}) {
   const origen = await idDePoliza(page, '994-0024-14');
   const { cuerpo: config } = await llamarApi<{ ramo_id: number; aseguradora_id: number }>(page, 'GET', `/polizas/${origen}`);
+  const { cuerpo: vendedores } = await llamarApi<{ id: number; nombre: string }[]>(page, 'GET', '/polizas/vendedores');
+  const vendedor = vendedores.find((v) => v.nombre === 'Carlos Rincón') ?? vendedores[0];
   const { estado, cuerpo } = await llamarApi<Detalle>(page, 'POST', '/polizas', {
+    vendedor_id: vendedor.id,
     numero: numeroUnico('ORIG'),
     cliente_id: await crearClientePorApi(page),
     aseguradora_id: config.aseguradora_id,
@@ -61,7 +67,7 @@ async function renovarPorApi(page: Page, id: number, extra: Record<string, unkno
 
 test.describe('Requirement · Renovación con datos heredados', () => {
   test('@regresion CA-1 · acción "Renovar" sobre una póliza vigente', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const origen = await emitirPorVencer(page);
     await page.goto(`/polizas/${origen.id}`);
 
@@ -84,7 +90,7 @@ test.describe('Requirement · Renovación con datos heredados', () => {
 
 test.describe('Requirement · Marca y enlace de renovación', () => {
   test('@regresion CA-2 · confirmación de la renovación', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const origen = await emitirPorVencer(page);
     await page.goto(`/polizas/${origen.id}/renovar`);
     await expect(page.getByTestId('campo-cliente_id')).toHaveValue(/^Tomador E2E/);
@@ -105,7 +111,7 @@ test.describe('Requirement · Marca y enlace de renovación', () => {
 
 test.describe('Requirement · Cierre de la póliza anterior', () => {
   test('@regresion CA-3 · emisión de la renovación', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const origen = await emitirPorVencer(page);
     const { estado, cuerpo: nueva } = await renovarPorApi(page, origen.id);
     expect(estado).toBe(201);
@@ -126,7 +132,7 @@ test.describe('Requirement · Cierre de la póliza anterior', () => {
 
 test.describe('Requirement · Póliza no renovable', () => {
   test('@regresion CA-4 · marca de no renovable o motivo registrado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const noRenovable = await emitirPorVencer(page, { renovable: false });
     const conMotivo = await emitirPorVencer(page);
     enLaBaseDePruebas(

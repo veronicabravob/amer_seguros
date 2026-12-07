@@ -364,8 +364,9 @@ def test_hu032_valida_los_campos_antes_que_los_documentos(autos, admin, cliente_
 
 
 def test_hu032_sin_polizas_crear_responde_403(autos, cliente_de, crear_usuario, datos):
-    cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
-    r = cliente_de(cobros).post(URL, _multipart(datos()), content_type=MULTIPART_CONTENT)
+    # HU-049: el asesor comercial no emite pólizas.
+    asesor = crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR)
+    r = cliente_de(asesor).post(URL, _multipart(datos()), content_type=MULTIPART_CONTENT)
     assert r.status_code == 403
 
 

@@ -37,7 +37,7 @@ póliza (HU-028).
 **ENTONCES** obtiene el documento original sin alteraciones, por un endpoint que exige sesión.
 
 ### CA-5 — Eliminar con permiso
-**CUANDO** un usuario sin permiso (por ejemplo Recepción) intenta eliminar un archivo
+**CUANDO** un usuario sin permiso (por ejemplo el asesor comercial, HU-049) intenta eliminar un archivo
 **ENTONCES** la acción no está disponible y la API responde 403.
 
 ### CA-6 — Tipo de documento

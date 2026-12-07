@@ -31,17 +31,17 @@ def _seed(*args):
 # --- semilla de usuarios ----------------------------------------------------------------
 
 
-def test_crea_las_cuatro_cuentas(db):
+def test_crea_las_cinco_cuentas(db):
     _seed()
 
-    assert Usuario.objects.count() == 4
+    assert Usuario.objects.count() == 5
 
 
 def test_crea_una_cuenta_por_rol(db):
     _seed()
 
     roles = set(Usuario.objects.values_list("rol", flat=True))
-    assert roles == {"Administrador", "Asesor comercial", "Cobros", "Recepción"}
+    assert roles == {"Administrador", "Asesor comercial", "Cobros", "Técnico"}
 
 
 def test_incluye_la_cuenta_inactiva_para_probar_ca3(db):
@@ -63,7 +63,7 @@ def test_ejecutarlo_dos_veces_no_duplica_usuarios(db):
     _seed()
     _seed()
 
-    assert Usuario.objects.count() == 4
+    assert Usuario.objects.count() == 5
 
 
 def test_la_segunda_ejecucion_repone_los_datos_cambiados(db):
@@ -98,7 +98,7 @@ def test_limpiar_restaura_la_contrasena_de_demo_y_borra_los_intentos(db):
 
     _seed("--limpiar")
 
-    assert Usuario.objects.count() == 4
+    assert Usuario.objects.count() == 5
     assert not IntentoIngreso.objects.exists()
     assert services.autenticar("laura.gomez@amerseguros.com", PASSWORD_DEMO)
 
@@ -114,7 +114,7 @@ def test_limpiar_no_toca_otras_cuentas(crear_usuario):
 def test_informa_lo_que_hizo(db):
     salida = _seed()
 
-    assert "usuarios: cuentas creadas 4" in salida
+    assert "usuarios: cuentas creadas 5" in salida
     assert "Semilla aplicada (" in salida
     assert "usuarios" in salida.rsplit("Semilla aplicada", 1)[1]
 
@@ -143,7 +143,7 @@ def test_en_desarrollo_corre_sin_la_variable(db, monkeypatch, settings):
 
     _seed()
 
-    assert Usuario.objects.count() == 4
+    assert Usuario.objects.count() == 5
 
 
 # --- descubrimiento y orden ----------------------------------------------------------------

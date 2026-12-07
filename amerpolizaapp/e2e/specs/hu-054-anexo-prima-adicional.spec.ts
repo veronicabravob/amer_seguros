@@ -71,7 +71,7 @@ function fechaDe(dias: number): string {
 
 test.describe('Requirement · Anexo que modifica valores', () => {
   test('@regresion Cambio de prima o valor asegurado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     // El ejemplo de AMER: la póliza inicial vale 50.000 y el anexo 380.000.
     const poliza = await emitirPolizaPropia(page, { prima_neta: '50000' });
     await abrirAnexos(page, poliza.id);
@@ -103,7 +103,7 @@ test.describe('Requirement · Anexo que modifica valores', () => {
 
 test.describe('Requirement · Fecha fuera de la vigencia', () => {
   test('@regresion Fecha anterior al inicio o posterior al fin', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page); // vigencia de hoy − 30 a hoy + 300
     await abrirAnexos(page, poliza.id);
     await abrirDialogoAnexo(page, 'Fechas no válidas');
@@ -127,7 +127,7 @@ test.describe('Requirement · Fecha fuera de la vigencia', () => {
 
 test.describe('Requirement · Devolución en el anexo', () => {
   test('@regresion Retiro con devolución de prima', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page); // prima neta 1.000.000
     await abrirAnexos(page, poliza.id);
 
@@ -152,7 +152,7 @@ test.describe('Requirement · Devolución en el anexo', () => {
 
 test.describe('Requirement · Nueva liquidación por anexo', () => {
   test('@regresion Anexo que sube la prima neta', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page, { pct_iva: '19', gastos_expedicion: '0' });
 
     const { estado, cuerpo } = await anexoPorApi(page, poliza.id, { prima_neta: '200000' });
@@ -196,7 +196,7 @@ test.describe('Requirement · Regeneración sin tocar lo pagado', () => {
 });
 
 test.describe('Requirement · Indicadores calculados', () => {
-  test('@regresion Anexo expedido este mes sobre una póliza de otro mes', async ({ page }, testInfo) => {
+  test('@regresion Anexo expedido este mes sobre una póliza de otro mes', async ({ browser, page }, testInfo) => {
     // Un asesor nuevo: su cartera sólo tiene esta póliza, expedida hace unos cinco meses.
     const correo = crearAsesorEnBase();
     const id = crearPolizaEnBase({
@@ -211,8 +211,13 @@ test.describe('Requirement · Indicadores calculados', () => {
     const antes = await resumenPorApi(page);
     expect(valor(antes.indicadores.primas_mes.valor)).toBe(0);
 
-    const anexo = await anexoPorApi(page, id, { prima_neta: '380000' });
+    // HU-049: el asesor comercial sólo consulta; el anexo lo registra la administradora.
+    const contexto = await browser.newContext();
+    const admin = await contexto.newPage();
+    await entrarComo(admin, 'administradora');
+    const anexo = await anexoPorApi(admin, id, { prima_neta: '380000' });
     expect(anexo.estado, JSON.stringify(anexo.cuerpo)).toBe(201);
+    await contexto.close();
 
     const despues = await resumenPorApi(page);
     expect(valor(despues.indicadores.primas_mes.valor)).toBe(valor(anexo.cuerpo.prima_total));
