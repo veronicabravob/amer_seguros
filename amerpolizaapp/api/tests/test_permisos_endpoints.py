@@ -76,6 +76,9 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("GET", "/polizas/{poliza_id}/renovacion"): "polizas.editar",
     ("POST", "/polizas/{poliza_id}/renovar"): "polizas.editar",
     ("POST", "/polizas/{poliza_id}/renovar/con-documentos"): "polizas.editar",
+    # HU-056: editar una póliza emitida.
+    ("GET", "/polizas/{poliza_id}/edicion"): "polizas.editar",
+    ("PATCH", "/polizas/{poliza_id}"): "polizas.editar",
     ("GET", "/comisiones"): "comisiones.ver",
     ("GET", "/polizas/borrador"): "polizas.crear",
     ("POST", "/polizas/borrador"): "polizas.crear",
