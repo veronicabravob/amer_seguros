@@ -413,8 +413,12 @@ def test_hu050_rn6_endpoints_y_permisos(
     assert (
         cliente_asesor.post(f"/api/riesgos/{uno.pk}/retirar", {"fecha_retiro": HOY.isoformat()})
     ).status_code == 403
+    # HU-049: el Técnico y Cobros operan pólizas de toda la agencia.
+    tecnico = crear_usuario(correo="tecnico@amerseguros.com", rol=Usuario.Rol.TECNICO)
     cobros = crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS)
-    assert cliente_de(cobros).post(f"{URL}/{colectiva.pk}/riesgos", cuerpo).status_code == 403
+    for usuario, placa in ((tecnico, "TST106"), (cobros, "TST107")):
+        r = cliente_de(usuario).post(f"{URL}/{colectiva.pk}/riesgos", {**cuerpo, "placa": placa})
+        assert r.status_code == 201, r.content
 
     r = cliente_admin.post(f"{URL}/{colectiva.pk}/riesgos", cuerpo)
     assert r.status_code == 201, r.content

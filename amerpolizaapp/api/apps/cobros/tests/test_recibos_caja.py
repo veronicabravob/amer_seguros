@@ -97,7 +97,7 @@ def test_hu034_ca1_pago_recibido_por_amer_emite_recibo(cobrador, mensual):
         ("1/12", D("100000")),
         ("2/12", D("50000")),
     ]
-    assert detalle["puede_anular"] is False  # Cobros no anula (D7)
+    assert detalle["puede_anular"] is True  # HU-049: Cobros también anula recibos
     assert recibos.detalle(cobrador, recibo.pk)["emitido_por"] == "Julián Castro"
 
 
@@ -197,11 +197,15 @@ def test_hu034_ca4_no_se_anula_dos_veces_ni_sin_motivo(cobrador, admin, mensual)
     assert PagoCobro.objects.filter(reversa_de=pago).count() == 1
 
 
-def test_hu034_d7_cobros_no_anula(cobrador, mensual):
-    pago = pagar(cobrador, mensual, "100000")
+def test_hu049_cobros_anula_y_el_tecnico_no(cobrador, mensual, usuario_tecnico):
+    """HU-034 D7 + HU-049: anulan el Administrador y Cobros; el Técnico sólo registra pagos."""
+    pago = pagar(usuario_tecnico, mensual, "100000")
     with pytest.raises(AccesoNegado):
-        recibos.anular(cobrador, pago.recibo_id, "Recibo duplicado por error")
+        recibos.anular(usuario_tecnico, pago.recibo_id, "Recibo duplicado por error")
     assert ReciboCaja.objects.get(pk=pago.recibo_id).estado == ReciboCaja.Estado.EMITIDO
+
+    recibos.anular(cobrador, pago.recibo_id, "Recibo duplicado por error")
+    assert ReciboCaja.objects.get(pk=pago.recibo_id).estado == ReciboCaja.Estado.ANULADO
 
 
 def test_hu034_d5_integridad_del_signo(cobrador, mensual):
@@ -418,7 +422,7 @@ def test_hu034_endpoints(cliente_de, cobrador, admin, usuario_asesor, mensual):
     abierta = cobros_api.get("/api/cobros/caja")
     assert abierta.status_code == 200 and abierta.json()["efectivo_esperado"] == "150000.00"
     anular = f"/api/cobros/recibos/{pago.recibo_id}/anular"
-    assert cobros_api.post(anular, json.dumps({"motivo": "Recibo con error"})).status_code == 403
+    assert asesor_api.post(anular, json.dumps({"motivo": "Recibo con error"})).status_code == 403
     assert admin_api.post(anular, json.dumps({"motivo": "x"})).status_code == 422
 
     cerrada = cobros_api.post("/api/cobros/caja/cerrar", json.dumps({"efectivo_contado": "150000"}))

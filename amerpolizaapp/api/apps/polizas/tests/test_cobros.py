@@ -307,11 +307,13 @@ def test_hu029_endpoints(poliza, cobrador, cliente_de):
 
 def test_hu029_endpoints_permisos(poliza, cliente_asesor, cliente_de, crear_usuario):
     base = f"/api/polizas/{poliza.pk}"
-    recepcion = cliente_de(
-        crear_usuario(correo="recepcion@amerseguros.com", rol=Usuario.Rol.RECEPCION)
-    )
+    # HU-049: el Técnico consulta y registra gestiones; un perfil desconocido no ve la bitácora.
+    tecnico = cliente_de(crear_usuario(correo="tecnico@amerseguros.com", rol=Usuario.Rol.TECNICO))
+    heredado = cliente_de(crear_usuario(correo="heredado@amerseguros.com", rol="Recepción"))
 
     assert cliente_asesor.get(f"{base}/cobros").status_code == 200
     assert cliente_asesor.post(f"{base}/cobros", gestion()).status_code == 403
     assert cliente_asesor.post(f"{base}/pagos", {"valor": "10"}).status_code == 403
-    assert recepcion.get(f"{base}/cobros").status_code == 403
+    assert tecnico.get(f"{base}/cobros").status_code == 200
+    assert tecnico.post(f"{base}/cobros", gestion()).status_code == 201
+    assert heredado.get(f"{base}/cobros").status_code == 403

@@ -9,7 +9,9 @@ el mismo contrato:
     PATCH  /api/parametros/<catalogo>/{id}/estado      {"activo": bool}
     DELETE /api/parametros/<catalogo>/{id}
 
-Consultar: `parametros.ver` (todos los perfiles). Escribir: `parametros.gestionar` (HU-020).
+Consultar: `parametros.ver` (todos los perfiles). Escribir: `parametros.gestionar` (HU-020;
+Administrador y Técnico desde HU-049). Los tipos de afiliación usan `afiliacion.ver` y
+`afiliacion.gestionar` (HU-049 RN-7: no son catálogo de pólizas).
 Los ramos principales (HU-005 D13, `/api/parametros/ramos-principales`) usan el mismo contrato
 pero los permisos de los ramos: `ramos.ver` y `ramos.gestionar`.
 """
@@ -53,7 +55,7 @@ CATALOGOS = [
     Catalogo("coberturas", Cobertura, CatalogoIn, CatalogoOut),
     Catalogo("motivos", MotivoPoliza, MotivoIn, MotivoOut),
     Catalogo("estados-siniestro", EstadoSiniestro, EstadoSiniestroIn, EstadoSiniestroOut),
-    Catalogo("tipos-afiliacion", TipoAfiliacion, CatalogoIn, CatalogoOut),
+    Catalogo("tipos-afiliacion", TipoAfiliacion, CatalogoIn, CatalogoOut, "afiliacion"),
     Catalogo("ramos-principales", RamoPrincipal, RamoPrincipalIn, RamoPrincipalOut, "ramos"),
 ]
 

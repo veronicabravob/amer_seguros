@@ -248,3 +248,52 @@ def test_hu015_ca2_el_ramo_guarda_si_aplica_iva(cliente_admin):
     assert r.status_code == 201
     assert r.json()["aplica_iva"] is False
     assert Ramo.objects.get(pk=r.json()["id"]).aplica_iva is False
+
+
+# --- HU-049 D5: el Técnico gestiona ramos sin ver ni cambiar las comisiones ----------------
+
+
+def test_hu049_el_tecnico_edita_un_ramo_y_se_conservan_las_comisiones(
+    cliente_tecnico, ramo_con_comision, dos_aseguradoras
+):
+    axa, hdi = dos_aseguradoras
+    detalle = cliente_tecnico.get(f"{URL}/{ramo_con_comision['id']}").json()
+    assert detalle["comisiones"][0]["pct"] is None
+
+    r = cliente_tecnico.put(
+        f"{URL}/{ramo_con_comision['id']}",
+        ramo(
+            subramo="Livianos particulares",
+            # Lo que envía el formulario sin comisiones; un porcentaje recibido se ignora.
+            comisiones=[{"aseguradora_id": axa["id"], "pct": "99"}, {"aseguradora_id": hdi["id"]}],
+        ),
+    )
+
+    assert r.status_code == 200, r.content
+    guardado = Ramo.objects.get(pk=ramo_con_comision["id"])
+    assert guardado.subramo == "Livianos particulares"
+    comisiones = {
+        c.aseguradora_id: (str(c.pct), str(c.gastos_defecto)) for c in guardado.comisiones.all()
+    }
+    assert comisiones == {axa["id"]: ("12.50", "8000.00"), hdi["id"]: ("0.00", "0.00")}
+
+
+def test_hu049_el_tecnico_crea_un_ramo_con_comisiones_en_cero(cliente_tecnico, dos_aseguradoras):
+    axa, _ = dos_aseguradoras
+
+    r = cliente_tecnico.post(
+        URL, ramo(subramo="Pesados", comisiones=[{"aseguradora_id": axa["id"]}])
+    )
+
+    assert r.status_code == 201, r.content
+    comision = Ramo.objects.get(pk=r.json()["id"]).comisiones.get()
+    assert (comision.pct, comision.gastos_defecto) == (0, 0)
+
+
+def test_hu049_el_administrador_sigue_obligado_a_dar_el_porcentaje(cliente_admin, dos_aseguradoras):
+    axa, _ = dos_aseguradoras
+
+    r = cliente_admin.post(URL, ramo(comisiones=[{"aseguradora_id": axa["id"]}]))
+
+    assert r.status_code == 422
+    assert r.json()["campo"] == "comisiones"

@@ -1,16 +1,21 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import type { Accion } from '../../api/sesion';
+import { usePuede } from '../../components/auth/permisos';
 
 interface CardDef {
   to?: string;
   icon: ReactNode;
   title: string;
   desc: string;
+  /** HU-049: la tarjeta sólo se muestra a quien tiene esta acción (la misma que protege su ruta en `App.tsx`). */
+  accion: Accion;
 }
 
 const orgCards: CardDef[] = [
   {
     to: '/configuracion/usuarios',
+    accion: 'usuarios.ver',
     title: 'Usuarios',
     desc: 'Cuentas, roles y permisos del equipo',
     icon: (
@@ -23,6 +28,7 @@ const orgCards: CardDef[] = [
   },
   {
     to: '/configuracion/sedes',
+    accion: 'sedes.gestionar',
     title: 'Sedes',
     desc: 'Oficinas y puntos de atención',
     icon: (
@@ -33,6 +39,7 @@ const orgCards: CardDef[] = [
   },
   {
     to: '/configuracion/vendedores',
+    accion: 'vendedores.ver',
     title: 'Vendedores',
     desc: 'Asesores y esquema de comisiones',
     icon: (
@@ -44,6 +51,7 @@ const orgCards: CardDef[] = [
   },
   {
     to: '/configuracion/comisiones',
+    accion: 'comisiones.ver',
     title: 'Comisiones por vendedor',
     desc: 'Comisión liquidada por póliza y periodo',
     icon: (
@@ -54,6 +62,7 @@ const orgCards: CardDef[] = [
   },
   {
     to: '/configuracion/afiliacion',
+    accion: 'afiliacion.gestionar',
     title: 'Tipos de afiliación',
     desc: 'Categorías de vinculación de clientes',
     icon: (
@@ -68,6 +77,7 @@ const orgCards: CardDef[] = [
 const catalogCards: CardDef[] = [
   {
     to: '/configuracion/aseguradoras',
+    accion: 'aseguradoras.gestionar',
     title: 'Aseguradoras',
     desc: 'Compañías con las que operas',
     icon: (
@@ -78,6 +88,7 @@ const catalogCards: CardDef[] = [
   },
   {
     to: '/configuracion/ramos',
+    accion: 'ramos.gestionar',
     title: 'Ramos',
     desc: 'Líneas de negocio y subramos',
     icon: (
@@ -91,6 +102,7 @@ const catalogCards: CardDef[] = [
   },
   {
     to: '/configuracion/ramos-principales',
+    accion: 'ramos.gestionar',
     title: 'Ramos principales',
     desc: 'Líneas de negocio y beneficiario oneroso',
     icon: (
@@ -101,6 +113,7 @@ const catalogCards: CardDef[] = [
   },
   {
     to: '/configuracion/coberturas',
+    accion: 'parametros.gestionar',
     title: 'Coberturas',
     desc: 'Amparos disponibles por ramo',
     icon: (
@@ -112,6 +125,7 @@ const catalogCards: CardDef[] = [
   },
   {
     to: '/configuracion/motivos',
+    accion: 'parametros.gestionar',
     title: 'Motivos de estado de póliza',
     desc: 'Cancelación, no renovación, anexos',
     icon: (
@@ -123,6 +137,7 @@ const catalogCards: CardDef[] = [
   },
   {
     to: '/configuracion/siniestros',
+    accion: 'parametros.gestionar',
     title: 'Estados de siniestros',
     desc: 'Etapas del proceso de siniestro',
     icon: (
@@ -137,6 +152,8 @@ const catalogCards: CardDef[] = [
 const commsCards: CardDef[] = [
   {
     title: 'WhatsApp',
+    // Sin pantalla todavía: es configuración de la agencia, como las cuentas.
+    accion: 'usuarios.gestionar',
     desc: 'Conexión y plantillas de mensajes',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -146,6 +163,8 @@ const commsCards: CardDef[] = [
   },
   {
     title: 'Correos',
+    // Sin pantalla todavía: es configuración de la agencia, como las cuentas.
+    accion: 'usuarios.gestionar',
     desc: 'Remitentes y notificaciones por email',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -156,6 +175,8 @@ const commsCards: CardDef[] = [
   },
   {
     title: 'Mensajeros',
+    // Sin pantalla todavía: es configuración de la agencia, como las cuentas.
+    accion: 'usuarios.gestionar',
     desc: 'Envío y recepción de documentos',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -165,6 +186,8 @@ const commsCards: CardDef[] = [
   },
   {
     title: 'Plantillas',
+    // Sin pantalla todavía: es configuración de la agencia, como las cuentas.
+    accion: 'usuarios.gestionar',
     desc: 'Formatos de remisión y documentos',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -192,14 +215,31 @@ function CfgCard({ card }: { card: CardDef }) {
   );
   if (card.to) {
     return (
-      <Link to={card.to} className="card cfg-card">
+      <Link to={card.to} className="card cfg-card" data-testid="cfg-tarjeta">
         {inner}
       </Link>
     );
   }
   return (
-    <div className="card cfg-card" style={{ cursor: 'default' }}>
+    <div className="card cfg-card" style={{ cursor: 'default' }} data-testid="cfg-tarjeta">
       {inner}
+    </div>
+  );
+}
+
+function Grupo({ titulo, tarjetas }: { titulo: string; tarjetas: CardDef[] }) {
+  const puede = usePuede();
+  const visibles = tarjetas.filter((c) => puede(c.accion));
+  // HU-049 CA-5: un grupo sin tarjetas que el perfil pueda usar no aparece.
+  if (visibles.length === 0) return null;
+  return (
+    <div className="cfg-group" data-testid="cfg-grupo">
+      <p className="cfg-glbl">{titulo}</p>
+      <div className="cfg-grid">
+        {visibles.map((c) => (
+          <CfgCard key={c.title} card={c} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -214,32 +254,9 @@ export default function ConfigPanelPage() {
         </div>
       </div>
 
-      <div className="cfg-group">
-        <p className="cfg-glbl">Organización</p>
-        <div className="cfg-grid">
-          {orgCards.map((c) => (
-            <CfgCard key={c.title} card={c} />
-          ))}
-        </div>
-      </div>
-
-      <div className="cfg-group">
-        <p className="cfg-glbl">Catálogos de pólizas</p>
-        <div className="cfg-grid">
-          {catalogCards.map((c) => (
-            <CfgCard key={c.title} card={c} />
-          ))}
-        </div>
-      </div>
-
-      <div className="cfg-group">
-        <p className="cfg-glbl">Comunicaciones</p>
-        <div className="cfg-grid">
-          {commsCards.map((c) => (
-            <CfgCard key={c.title} card={c} />
-          ))}
-        </div>
-      </div>
+      <Grupo titulo="Organización" tarjetas={orgCards} />
+      <Grupo titulo="Catálogos de pólizas" tarjetas={catalogCards} />
+      <Grupo titulo="Comunicaciones" tarjetas={commsCards} />
     </>
   );
 }

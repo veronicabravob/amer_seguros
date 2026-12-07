@@ -48,7 +48,7 @@ function Poliza() {
   return <div>póliza {useParams().id}</div>;
 }
 
-function montar(rol = 'Asesor comercial', ruta = '/clientes/4') {
+function montar(rol = 'Técnico', ruta = '/clientes/4') {
   return render(
     <ConSesion usuario={usuarioDePrueba(rol)}>
       <MemoryRouter initialEntries={[ruta]}>
@@ -90,8 +90,8 @@ describe('ClienteDetailPage', () => {
     expect(screen.getByTestId('btn-crear-poliza')).toHaveAttribute('href', '/polizas/nueva?cliente=4');
   });
 
-  it('CA-3 · quien no puede crear no ve la acción', async () => {
-    montar('Cobros');
+  it('CA-3 · quien no puede crear (el asesor, HU-049) no ve la acción', async () => {
+    montar('Asesor comercial');
 
     await screen.findByTestId('polizas-vacio');
     expect(screen.queryByTestId('btn-crear-poliza')).toBeNull();
@@ -128,8 +128,8 @@ describe('ClienteDetailPage', () => {
     expect(api.actividadDelCliente).toHaveBeenCalledTimes(2);
   });
 
-  it('HU-020 CA-4 · Recepción ve las preferencias pero no puede cambiarlas', async () => {
-    montar('Recepción');
+  it('HU-049 · el asesor ve las preferencias pero no puede cambiarlas', async () => {
+    montar('Asesor comercial');
 
     const interruptor = await screen.findByTestId('notif-notif_cumpleanos');
     expect(interruptor).toHaveAttribute('aria-disabled', 'true');

@@ -79,10 +79,9 @@ la vigencia ya terminó se reactiva igual y se ve Vencida. Después se puede vol
 
 ## Reglas de negocio
 
-- RN-1 — Permiso `polizas.cancelar` (cancelar, ver la devolución sugerida y reactivar), hoy sólo
-  para el Administrador. AMER pidió también el «perfil técnico», que no existe en la aplicación
-  (roles: Administrador, Asesor comercial, Cobros, Recepción): no se crea hasta que AMER defina
-  qué hace.
+- RN-1 — Permiso `polizas.cancelar` (cancelar, ver la devolución sugerida y reactivar). Desde
+  HU-049 lo tienen el Administrador, Cobros y el Técnico (el «perfil técnico» que pidió AMER,
+  antes Recepción).
 - RN-2 — La cancelación se revierte con «Reactivar póliza»; cada cancelación y reactivación queda
   en el historial.
 - RN-3 — La devolución es un registro: no cambia la liquidación de la póliza ni las cuotas ya
@@ -113,14 +112,15 @@ el detalle (no en el listado) porque exige leer la póliza y escribir la observa
 
 ## Respuestas de AMER (30-nov)
 
-1. ¿Quién cancela? **Administrador y «perfil técnico»** → por ahora sólo Administrador (RN-1).
+1. ¿Quién cancela? **Administrador y «perfil técnico»** → Administrador, Cobros y Técnico desde
+   HU-049 (RN-1).
 2. ¿Revertir? **Sí** (cancelada por no pago, el cliente paga y se reactiva) → CA-8.
 3. ¿Devolución? **Sí, a prorrata** de la prima no causada; la agencia suele devolver la comisión de
    esa prima → CA-7.
 
 ## Preguntas abiertas para AMER
 
-1. ¿Qué hace el «perfil técnico» y qué más puede hacer además de cancelar y reactivar?
+1. ~~¿Qué hace el «perfil técnico»?~~ Respondida el 02-dic: ver HU-049.
 2. ¿Los gastos de expedición se devuelven alguna vez? Hoy no se incluyen en la devolución.
 3. ¿El ajuste de comisión debe descontarse de las comisiones por cobrar a la aseguradora (HU-036)?
    Hoy se calcula y se guarda, pero no toca esa cartera.

@@ -213,7 +213,10 @@ def test_hu028_rn3_no_se_elimina_dos_veces(poliza, usuario_admin):
         archivos.eliminar(usuario_admin, registro.pk)
 
 
-def test_hu028_ca5_el_asesor_solo_en_sus_polizas(crear_poliza, usuario_asesor, usuario):
+def test_hu028_ca5_el_asesor_solo_en_sus_polizas(
+    crear_poliza, usuario_asesor, usuario, asesor_con_propias
+):
+    """Alcance «Propias», con la matriz previa a HU-049 (hoy el asesor no carga archivos)."""
     ajena = crear_poliza(asesor=usuario)
     propia = crear_poliza(asesor=usuario_asesor)
     de_otro = archivos.subir(usuario, ajena.pk, subido())
@@ -272,14 +275,15 @@ def test_hu028_endpoint_rechaza_tipo_y_tamano(poliza, cliente_admin):
 
 def test_hu028_endpoint_permisos(poliza, usuario_admin, cliente_de, crear_usuario, cliente_api):
     registro = archivos.subir(usuario_admin, poliza.pk, subido())
-    cobros = cliente_de(crear_usuario(correo="cobros@amerseguros.com", rol=Usuario.Rol.COBROS))
+    # HU-049: el asesor comercial consulta, pero no carga ni elimina.
+    asesor = cliente_de(crear_usuario(correo="asesor@amerseguros.com", rol=Usuario.Rol.ASESOR))
     url = f"/api/polizas/{poliza.pk}/archivos"
 
-    assert cobros.get(url).status_code == 200
+    assert asesor.get(url).status_code == 200
     assert (
-        cobros.post(url, {"archivo": subido()}, content_type=MULTIPART_CONTENT).status_code == 403
+        asesor.post(url, {"archivo": subido()}, content_type=MULTIPART_CONTENT).status_code == 403
     )
-    r = cobros.delete(f"/api/archivos/{registro.pk}")
+    r = asesor.delete(f"/api/archivos/{registro.pk}")
     assert r.status_code == 403 and r.json()["codigo"] == "sin_permiso"
     assert cliente_api.get(url).status_code == 401
     assert ArchivoPoliza.objects.filter(eliminado=False).count() == 1

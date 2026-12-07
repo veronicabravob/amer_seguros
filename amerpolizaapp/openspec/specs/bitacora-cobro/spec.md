@@ -53,7 +53,8 @@ mostrarse como «Anulado» junto a su reverso, sin desaparecer de la bitácora.
 ### Requirement: Permisos de la bitácora
 
 El asesor comercial DEBE (MUST) ver la cartera y la bitácora de cobro en modo lectura, sin poder
-registrar gestiones ni pagos; el API DEBE responderle `403` si lo intenta. Recepción no la ve.
+registrar gestiones ni pagos; el API DEBE responderle `403` si lo intenta. Cobros y el Técnico
+(HU-049) las ven y registran gestiones y pagos.
 
 #### Scenario: Asesor comercial en modo lectura
 

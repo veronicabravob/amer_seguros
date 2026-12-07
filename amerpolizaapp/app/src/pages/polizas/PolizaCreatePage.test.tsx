@@ -976,7 +976,16 @@ describe('HU-044 · contrato, número único, cliente nuevo y observaciones', ()
   });
 
   it('D3 · sin clientes.crear no se ofrece crear el cliente', async () => {
-    montar('/polizas/nueva', 'Cobros');
+    // HU-049: hoy todo perfil que emite crea clientes; se simula uno sin `clientes.crear`.
+    render(
+      <ConSesion usuario={usuarioDePrueba('Cobros', undefined, ['polizas.ver', 'polizas.crear'])}>
+        <MemoryRouter initialEntries={['/polizas/nueva']}>
+          <Routes>
+            <Route path="/polizas/nueva" element={<PolizaCreatePage />} />
+          </Routes>
+        </MemoryRouter>
+      </ConSesion>,
+    );
     await screen.findByTestId('campo-cliente_id');
     expect(screen.queryByTestId('btn-crear-cliente-rapido')).not.toBeInTheDocument();
   });

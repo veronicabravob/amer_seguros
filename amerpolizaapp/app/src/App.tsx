@@ -105,33 +105,47 @@ function App() {
             </Route>
           </Route>
 
+          {/* HU-049: cada tarjeta de Configuración detrás de su acción (la misma que decide si el
+              panel la muestra, `ConfigPanelPage`). */}
           <Route path="configuracion" element={<RutaConPermiso seccion="configuracion" />}>
             <Route index element={<ConfigPanelPage />} />
-            <Route path="usuarios">
+            <Route path="usuarios" element={<RutaConPermiso accion="usuarios.ver" />}>
               <Route index element={<UsuariosListPage />} />
-              <Route path="nuevo" element={<UsuarioFormPage />} />
+              <Route element={<RutaConPermiso accion="usuarios.gestionar" />}>
+                <Route path="nuevo" element={<UsuarioFormPage />} />
+              </Route>
             </Route>
-            <Route path="sedes" element={<SedesPage />} />
-            <Route path="vendedores">
+            <Route element={<RutaConPermiso accion="sedes.gestionar" />}>
+              <Route path="sedes" element={<SedesPage />} />
+            </Route>
+            <Route path="vendedores" element={<RutaConPermiso accion="vendedores.ver" />}>
               <Route index element={<VendedoresListPage />} />
-              <Route path="nuevo" element={<VendedorFormPage />} />
+              <Route element={<RutaConPermiso accion="vendedores.gestionar" />}>
+                <Route path="nuevo" element={<VendedorFormPage />} />
+              </Route>
             </Route>
             <Route element={<RutaConPermiso accion="comisiones.ver" />}>
               <Route path="comisiones" element={<ComisionesPage />} />
             </Route>
-            <Route path="afiliacion" element={<AfiliacionPage />} />
-            <Route path="aseguradoras">
+            <Route element={<RutaConPermiso accion="afiliacion.gestionar" />}>
+              <Route path="afiliacion" element={<AfiliacionPage />} />
+            </Route>
+            <Route path="aseguradoras" element={<RutaConPermiso accion="aseguradoras.gestionar" />}>
               <Route index element={<AseguradorasListPage />} />
               <Route path="nueva" element={<AseguradoraFormPage />} />
             </Route>
-            <Route path="ramos">
-              <Route index element={<RamosListPage />} />
-              <Route path="nuevo" element={<RamoFormPage />} />
+            <Route element={<RutaConPermiso accion="ramos.gestionar" />}>
+              <Route path="ramos">
+                <Route index element={<RamosListPage />} />
+                <Route path="nuevo" element={<RamoFormPage />} />
+              </Route>
+              <Route path="ramos-principales" element={<RamosPrincipalesPage />} />
             </Route>
-            <Route path="ramos-principales" element={<RamosPrincipalesPage />} />
-            <Route path="coberturas" element={<CoberturasPage />} />
-            <Route path="motivos" element={<MotivosPage />} />
-            <Route path="siniestros" element={<SiniestrosPage />} />
+            <Route element={<RutaConPermiso accion="parametros.gestionar" />}>
+              <Route path="coberturas" element={<CoberturasPage />} />
+              <Route path="motivos" element={<MotivosPage />} />
+              <Route path="siniestros" element={<SiniestrosPage />} />
+            </Route>
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -31,8 +31,10 @@ export const pesos = (texto: string | null) => Number((texto ?? '').replace(/[^\
 export const valor = (decimal: string | null | undefined) => Math.round(Number(decimal ?? 0));
 
 /**
- * Emite por el API una póliza vigente propia de quien tiene la sesión (asesor o administradora),
- * con la configuración de la 994-0024-14 de la semilla (Berkley · Cumplimiento).
+ * Emite por el API una póliza vigente con la sesión de la página (Técnico, Cobros o
+ * administradora; HU-049: el asesor comercial ya no emite), con la configuración de la
+ * 994-0024-14 de la semilla (Berkley · Cumplimiento). Sin `vendedor_id`, asigna el primer vendedor
+ * que el API le ofrece (el propio, si la cuenta tiene uno enlazado).
  */
 export async function emitirPolizaPropia(
   page: Page,
@@ -44,7 +46,9 @@ export async function emitirPolizaPropia(
     'GET',
     `/polizas/${origen}`,
   );
+  const { cuerpo: vendedores } = await llamarApi<{ id: number }[]>(page, 'GET', '/polizas/vendedores');
   const { estado, cuerpo } = await llamarApi<DetalleApi>(page, 'POST', '/polizas', {
+    vendedor_id: vendedores[0]?.id,
     numero: numeroUnico('EXP'),
     cliente_id: await crearClientePorApi(page),
     aseguradora_id: config.aseguradora_id,

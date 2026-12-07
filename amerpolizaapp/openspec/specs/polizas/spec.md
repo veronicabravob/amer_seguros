@@ -214,15 +214,15 @@ mostrar "Póliza no encontrada" con un enlace al listado, sin error técnico.
 ### Requirement: Edición limitada a las pólizas propias
 
 Las acciones Editar y Renovar DEBEN (MUST) aparecer sólo cuando el usuario puede editar esa póliza:
-el Administrador cualquiera, el Asesor comercial sólo aquellas donde figura como asesor asignado,
-y Cobros y Recepción ninguna. El backend DEBE verificarlo con la matriz de permisos y el asesor
-asignado.
+el Administrador, Cobros y el Técnico cualquiera (HU-049), y el Asesor comercial ninguna. El backend
+DEBE verificarlo con la matriz de permisos; el alcance «Propias» (sólo las pólizas donde figura como
+asesor asignado) sigue disponible en la matriz para un perfil que lo tenga.
 
 #### Scenario: Asesor con una póliza propia y una ajena
 
-- **WHEN** un asesor abre una póliza donde es el asesor asignado y otra de otro asesor (de su sede o de otra)
-- **THEN** ve "Editar" y "Renovar" en la propia
-- **AND** no los ve en la ajena
+- **WHEN** un asesor abre una póliza donde es el asesor asignado y otra de otro asesor
+- **THEN** no ve "Editar" ni "Renovar" en ninguna
+- **AND** un usuario Técnico sí los ve en ambas
 
 ### Requirement: Cadena de renovaciones en el detalle
 

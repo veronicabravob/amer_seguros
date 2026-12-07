@@ -47,7 +47,8 @@ export type Ramo = {
   riesgos_con_placa?: boolean;
 };
 
-export type ComisionEntrada = { aseguradora_id: number; pct: string; gastos_defecto: string };
+/** HU-049 D5: sin `comisiones.ver` sólo se envía la aseguradora; el API conserva el porcentaje y los gastos. */
+export type ComisionEntrada = { aseguradora_id: number; pct?: string; gastos_defecto?: string };
 
 export type RamoEntrada = {
   ramo_principal_id: number;

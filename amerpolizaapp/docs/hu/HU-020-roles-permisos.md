@@ -22,13 +22,22 @@
 **CUANDO** ingresa un asesor comercial
 **ENTONCES** ve Inicio, Clientes y Pólizas, no ve Configuración, y sólo puede editar las pólizas donde figura como asesor.
 
+> **HU-049 (02-dic):** el asesor comercial pasa a sólo consultar (no crea ni edita clientes ni
+> pólizas). Ver la matriz vigente en [HU-049](HU-049-perfil-tecnico.md).
+
 ### CA-3 — Cobros
 **CUANDO** ingresa un usuario de Cobros
 **ENTONCES** ve pólizas y bitácora de cobro en modo lectura y puede registrar gestiones de cobro, sin crear ni editar pólizas.
 
-### CA-4 — Recepción
+> **HU-049 (02-dic):** Cobros crea y edita clientes y pólizas, cancela, anula recibos y
+> gestiona vendedores.
+
+### CA-4 — Recepción (hoy Técnico)
 **CUANDO** ingresa un usuario de Recepción
 **ENTONCES** puede crear y consultar clientes, y consultar pólizas, sin ver valores de comisión.
+
+> **HU-049 (02-dic):** Recepción se llama ahora **Técnico** y además edita clientes, opera
+> pólizas, registra pagos y gestiona los catálogos de pólizas y los vendedores.
 
 ### CA-5 — Acceso directo denegado
 **CUANDO** un usuario sin permiso abre una ruta protegida o llama a su endpoint
@@ -45,6 +54,9 @@
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/api/auth/me` | Devuelve rol y matriz de permisos |
+
+La matriz vigente (perfiles Administrador, Asesor comercial, Cobros y Técnico) está en
+[HU-049](HU-049-perfil-tecnico.md) y en `api/apps/usuarios/permisos.py`.
 
 ## Hecho cuando
 

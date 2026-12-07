@@ -6,26 +6,35 @@ const LECTURA: Accion[] = [
   'dashboard.ver',
   'clientes.ver',
   'polizas.ver',
+  'cobros.ver',
   'aseguradoras.ver',
   'ramos.ver',
   'sedes.ver',
   'parametros.ver',
+  'afiliacion.ver',
+];
+
+/** Lo que opera Cobros y el Técnico (HU-049): clientes y pólizas de cualquier asesor. */
+const OPERACION: Accion[] = [
+  'clientes.crear',
+  'clientes.editar',
+  'polizas.crear',
+  'polizas.editar',
+  'polizas.cancelar',
+  'cobros.registrar',
+  'configuracion.ver',
+  'vendedores.ver',
+  'vendedores.gestionar',
 ];
 
 /**
  * Acciones de cada perfil como las entrega `GET /api/auth/me` (copia de prueba de la matriz de
- * `api/apps/usuarios/permisos.py`). La interfaz sólo decide con `acciones`, nunca con el rol.
+ * `api/apps/usuarios/permisos.py`, HU-049). La interfaz sólo decide con `acciones`, nunca con el rol.
  */
 export const ACCIONES_POR_ROL: Record<string, Accion[]> = {
   Administrador: [
     ...LECTURA,
-    'clientes.crear',
-    'clientes.editar',
-    'polizas.crear',
-    'polizas.editar',
-    'polizas.cancelar',
-    'cobros.ver',
-    'cobros.registrar',
+    ...OPERACION,
     'caja.cuadrar',
     'caja.anular',
     'giros.registrar',
@@ -33,29 +42,27 @@ export const ACCIONES_POR_ROL: Record<string, Accion[]> = {
     'comisiones.ver',
     'comisiones.cobrar',
     'comisiones.anular',
-    'configuracion.ver',
     'aseguradoras.gestionar',
     'ramos.gestionar',
     'sedes.gestionar',
     'parametros.gestionar',
+    'afiliacion.gestionar',
     'usuarios.ver',
     'usuarios.gestionar',
     'notificaciones.enviar',
     'notificaciones.procesar',
-    'vendedores.ver',
-    'vendedores.gestionar',
   ],
-  'Asesor comercial': [
+  // HU-049: el asesor comercial sólo consulta (y envía avisos).
+  'Asesor comercial': [...LECTURA, 'notificaciones.enviar'],
+  Cobros: [...LECTURA, ...OPERACION, 'caja.cuadrar', 'caja.anular', 'giros.registrar'],
+  Técnico: [
     ...LECTURA,
-    'clientes.crear',
-    'clientes.editar',
-    'polizas.crear',
-    'polizas.editar',
-    'cobros.ver',
+    ...OPERACION,
     'notificaciones.enviar',
+    'aseguradoras.gestionar',
+    'ramos.gestionar',
+    'parametros.gestionar',
   ],
-  Cobros: [...LECTURA, 'cobros.ver', 'cobros.registrar', 'caja.cuadrar', 'giros.registrar'],
-  Recepción: [...LECTURA, 'clientes.crear'],
 };
 
 export function usuarioDePrueba(

@@ -112,7 +112,7 @@ def usuario_inactivo(crear_usuario):
     return crear_usuario(
         correo="paula.ruiz@amerseguros.com",
         nombre="Paula Ruiz",
-        rol=Usuario.Rol.RECEPCION,
+        rol=Usuario.Rol.TECNICO,
         estado=Usuario.Estado.INACTIVO,
     )
 
@@ -132,6 +132,36 @@ def usuario_asesor(crear_usuario):
         rol=Usuario.Rol.ASESOR,
         sede="Tunja",
     )
+
+
+@pytest.fixture
+def usuario_tecnico(crear_usuario):
+    """Sofía Téllez, Técnico de la sede Tunja (HU-049: opera clientes, pólizas y catálogos)."""
+    return crear_usuario(
+        correo="sofia.tellez@amerseguros.com",
+        nombre="Sofía Téllez",
+        rol=Usuario.Rol.TECNICO,
+        sede="Tunja",
+    )
+
+
+@pytest.fixture
+def asesor_con_propias(monkeypatch):
+    """El Asesor comercial con los derechos previos a HU-049 (crear y editar sus pólizas).
+
+    HU-049 dejó al asesor sólo en consulta, pero el alcance «Propias» sigue soportado por la
+    matriz (`apps.usuarios.permisos`). Las pruebas del alcance lo usan con esta matriz simulada.
+    """
+    from apps.usuarios import permisos
+
+    asesor, propias, todas = permisos.ASESOR, permisos.Alcance.PROPIAS, permisos.Alcance.TODAS
+    for accion, nivel in (
+        ("clientes.crear", todas),
+        ("clientes.editar", todas),
+        ("polizas.crear", todas),
+        ("polizas.editar", propias),
+    ):
+        monkeypatch.setitem(permisos.MATRIZ, accion, {**permisos.MATRIZ[accion], asesor: nivel})
 
 
 @pytest.fixture
@@ -167,6 +197,11 @@ def cliente_admin(cliente_de, usuario_admin):
 @pytest.fixture
 def cliente_asesor(cliente_de, usuario_asesor):
     return cliente_de(usuario_asesor)
+
+
+@pytest.fixture
+def cliente_tecnico(cliente_de, usuario_tecnico):
+    return cliente_de(usuario_tecnico)
 
 
 @pytest.fixture

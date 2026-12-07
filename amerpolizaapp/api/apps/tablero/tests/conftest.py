@@ -47,9 +47,10 @@ def cobrador(crear_usuario):
 
 
 @pytest.fixture
-def recepcion(crear_usuario):
+def tecnico(crear_usuario):
+    """HU-049: el Técnico (antes Recepción)."""
     return crear_usuario(
-        correo="paula.diaz@amerseguros.com", nombre="Paula Díaz", rol=Usuario.Rol.RECEPCION
+        correo="paula.diaz@amerseguros.com", nombre="Paula Díaz", rol=Usuario.Rol.TECNICO
     )
 
 

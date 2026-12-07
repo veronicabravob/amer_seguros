@@ -16,6 +16,7 @@ from apps.core.busqueda import normalizar
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
+from apps.usuarios.permisos import puede
 
 from .models import Aseguradora, ComisionRamo, Ramo, RamoPrincipal
 from .nit import normalizar_nit, solo_digitos
@@ -288,11 +289,35 @@ def _reemplazar_comisiones(ramo: Ramo, comisiones: list[dict], previas: set[int]
         comision.save()
 
 
+def _comisiones_de(usuario, comisiones: list[dict], guardadas: dict[int, ComisionRamo]) -> list:
+    """HU-049 D5: sólo quien tiene `comisiones.ver` fija el porcentaje y los gastos.
+
+    Para los demás se ignoran los recibidos: una aseguradora que el ramo ya tenía conserva los
+    suyos y una nueva queda en 0. Con `comisiones.ver` el porcentaje es obligatorio.
+    """
+    if puede(usuario, "comisiones.ver"):
+        if any(c.get("pct") is None for c in comisiones):
+            raise _error_de_comisiones("El porcentaje de comisión es obligatorio")
+        return comisiones
+    cero = Decimal("0.00")
+    resultado = []
+    for comision in comisiones:
+        previa = guardadas.get(comision["aseguradora_id"])
+        resultado.append(
+            {
+                "aseguradora_id": comision["aseguradora_id"],
+                "pct": previa.pct if previa else cero,
+                "gastos_defecto": previa.gastos_defecto if previa else cero,
+            }
+        )
+    return resultado
+
+
 @transaction.atomic
 def crear_ramo(usuario, datos: dict) -> Ramo:
     """Alta (CA-1) con sus comisiones (CA-2); combinación única (CA-3)."""
     datos = dict(datos)
-    comisiones = datos.pop("comisiones", [])
+    comisiones = _comisiones_de(usuario, datos.pop("comisiones", []), guardadas={})
     ramo = Ramo(activo=True, ramo_principal=_ramo_principal(datos))
     _aplicar(ramo, datos)
     _ramo_unico(ramo)
@@ -312,9 +337,10 @@ def crear_ramo(usuario, datos: dict) -> Ramo:
 def actualizar_ramo(usuario, ramo_id: int, datos: dict) -> Ramo:
     """Edición: mismas reglas del alta; la lista de comisiones reemplaza a la anterior."""
     ramo = obtener_ramo(usuario, ramo_id)
-    previas = {c.aseguradora_id for c in ramo.comisiones.all()}
+    guardadas = {c.aseguradora_id: c for c in ramo.comisiones.all()}
+    previas = set(guardadas)
     datos = dict(datos)
-    comisiones = datos.pop("comisiones", [])
+    comisiones = _comisiones_de(usuario, datos.pop("comisiones", []), guardadas)
     datos.pop("activo", None)
     ramo.ramo_principal = _ramo_principal(datos, actual=ramo.ramo_principal)
     _aplicar(ramo, datos)

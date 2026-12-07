@@ -43,6 +43,19 @@ def asesor(crear_usuario, crear_sede, crear_vendedor):
 
 
 @pytest.fixture
+def tecnico(crear_usuario, crear_sede, crear_vendedor):
+    """HU-049: el Técnico emite pólizas sin ver comisiones."""
+    usuario = crear_usuario(
+        correo="tecnico.tunja@amerseguros.com",
+        nombre="Técnico Tunja",
+        rol=Usuario.Rol.TECNICO,
+        sede=crear_sede("Tunja"),
+    )
+    crear_vendedor(usuario=usuario)
+    return usuario
+
+
+@pytest.fixture
 def config(crear_ramo, crear_aseguradora):
     ramo = crear_ramo(calcular_iva_gastos=True)
     aseguradora = crear_aseguradora(pct_iva=D("19"), pct_retencion=D("11"))
@@ -113,11 +126,11 @@ def test_hu014_ca7_emitir_borra_el_borrador(admin, datos):
     assert not BorradorPoliza.objects.filter(usuario=admin).exists()
 
 
-def test_hu014_rn4_el_asesor_no_ajusta_la_comision(asesor, datos):
-    poliza = emision.crear_poliza(asesor, datos(pct_comision=D("50")))
+def test_hu014_rn4_sin_comisiones_ver_no_ajusta_la_comision(tecnico, datos):
+    poliza = emision.crear_poliza(tecnico, datos(pct_comision=D("50")))
 
     assert poliza.pct_comision == D("20")
-    assert poliza.asesor == asesor and poliza.sede == asesor.sede
+    assert poliza.asesor == tecnico and poliza.sede == tecnico.sede
 
 
 def test_hu014_rn4_la_administradora_ajusta_iva_comision_y_gastos(admin, datos):

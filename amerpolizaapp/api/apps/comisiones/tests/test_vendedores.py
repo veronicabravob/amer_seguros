@@ -338,8 +338,10 @@ def test_hu017_d1_asignables_y_vendedor_de(usuario, usuario_asesor, crear_vended
     assert list(vendedores.asignables(usuario)) == [externo, del_asesor]
     propio = crear_vendedor("Zoe", usuario=usuario)
     assert list(vendedores.asignables(usuario)) == [propio, externo, del_asesor]
+    # El asesor comercial (sin `polizas.editar` Todas) sólo el suyo.
     assert list(vendedores.asignables(usuario_asesor)) == [del_asesor]
-    assert list(vendedores.asignables(cobros)) == []
+    # HU-049 D6: Cobros (y el Técnico) editan pólizas con alcance Todas: asignan cualquiera.
+    assert list(vendedores.asignables(cobros)) == [externo, del_asesor, propio]
     assert vendedores.vendedor_de(usuario_asesor) == del_asesor
     assert vendedores.vendedor_de(usuario) == propio
     assert vendedores.vendedor_de(cobros) is None

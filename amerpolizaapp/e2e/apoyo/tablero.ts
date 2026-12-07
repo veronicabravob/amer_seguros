@@ -55,15 +55,18 @@ export function crearAsesorEnBase(): string {
   return correo;
 }
 
-/** Una cuenta de Recepción activa (sin `cobros.ver` ni `comisiones.ver`) en la base E2E. */
-export function crearRecepcionEnBase(): string {
-  const correo = `recepcion.${sufijo()}@amerseguros.com`.toLowerCase();
+/**
+ * Una cuenta Técnico activa (HU-049, el antiguo perfil Recepción) en la base E2E: ve la cartera
+ * y el cobro (`cobros.ver`) pero no las comisiones (`comisiones.ver`).
+ */
+export function crearTecnicoEnBase(): string {
+  const correo = `tecnico.${sufijo()}@amerseguros.com`.toLowerCase();
   enLaBaseDePruebas(
     [
       'from apps.sedes.models import Sede',
       'from apps.usuarios.models import Usuario',
       `Usuario.objects.create_user(correo="${correo}", password="${PASSWORD}",`,
-      '    nombre="Recepción E2E", rol=Usuario.Rol.RECEPCION,',
+      '    nombre="Técnico E2E", rol=Usuario.Rol.TECNICO,',
       '    sede=Sede.objects.get(nombre="Duitama"), estado=Usuario.Estado.ACTIVO)',
       'print("ok")',
     ].join('\n'),

@@ -170,7 +170,7 @@ test.describe('Requirement · Autorización de tratamiento de datos', () => {
     const cuerpo = await respuesta.json();
     expect(respuesta.status()).toBe(201);
     expect(cuerpo.autoriza_datos).toBe(true);
-    expect(cuerpo.autoriza_datos_por).toBe(CUENTAS.asesor.nombre);
+    expect(cuerpo.autoriza_datos_por).toBe(CUENTAS.tecnico.nombre);
     expect(Date.now() - Date.parse(cuerpo.autoriza_datos_en)).toBeLessThan(5 * 60_000);
   });
 
