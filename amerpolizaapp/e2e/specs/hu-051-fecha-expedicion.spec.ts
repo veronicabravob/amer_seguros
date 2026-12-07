@@ -28,6 +28,8 @@ async function configCumplimiento(page: Page) {
 async function datosEmision(page: Page, extra: Record<string, unknown> = {}) {
   return {
     numero: numeroUnico('EXP51'),
+    // HU-049: el Técnico no tiene vendedor enlazado; se asigna el primero que ofrece el API.
+    vendedor_id: (await llamarApi<{ id: number }[]>(page, 'GET', '/polizas/vendedores')).cuerpo[0]?.id,
     cliente_id: await crearClientePorApi(page),
     ...(await configCumplimiento(page)),
     fecha_inicio: masDias(0),
