@@ -17,6 +17,18 @@
 
 «Necesito que la fecha de expedición en la creación de cada póliza también sea obligatoria.»
 
+## Ajuste pedido por AMER (06-dic, audio de WhatsApp)
+
+«La fecha de expedición se deje modificar como hacia atrás; ejemplo, la fecha de inicio es el
+30 de noviembre pero se expidió el 5 de diciembre, y hay una validación que dice que la fecha
+de expedición no puede ser mayor a la fecha de inicio; dejar libre esa fecha de expedición, que
+se pueda colocar cualquiera.»
+
+Con este ajuste se retira la regla «la fecha de expedición no puede ser posterior al inicio»
+(antes HU-014 RN-2) en la póliza y en el anexo (HU-054). La fecha sigue obligatoria y con año
+entre 1900 y 2100. Cambio OpenSpec:
+`openspec/changes/archive/2026-12-07-hu-051-expedicion-libre/`.
+
 ## Contexto
 
 La fecha de expedición se pedía en el paso 4 «Vendedor y resumen», pero era opcional y el asistente
@@ -39,11 +51,11 @@ póliza. Al escribirla, la póliza se crea con esa fecha.
 **ENTONCES** responde 422 en `fecha_expedicion` con «La fecha de expedición es obligatoria» y no
 crea nada (en la renovación, la póliza anterior sigue Vigente).
 
-### CA-3 — Se conservan las reglas de la fecha
-**CUANDO** la fecha de expedición es posterior al inicio de la vigencia, o su año está fuera de
-1900–2100
-**ENTONCES** el asistente y el API la rechazan («La fecha de expedición no puede ser posterior al
-inicio» / «La fecha debe estar entre los años 1900 y 2100»). Igual al inicio se acepta.
+### CA-3 — Fecha libre frente al inicio (ajuste 06-dic)
+**CUANDO** la fecha de expedición es posterior al inicio de la vigencia (inicia el 30-nov y se
+expidió el 5-dic), igual o anterior
+**ENTONCES** el asistente y el API la aceptan y la guardan tal cual. Sólo se rechaza un año fuera
+de 1900–2100 («La fecha debe estar entre los años 1900 y 2100»).
 
 ### CA-4 — La renovación no la hereda
 **CUANDO** se abre la renovación de una póliza
@@ -58,8 +70,11 @@ inicio» / «La fecha debe estar entre los años 1900 y 2100»). Igual al inicio
   ese respaldo para altas internas que no pasan por la emisión (semilla, pruebas).
 - RN-3 — La póliza no tiene edición de la fecha de expedición, así que no se puede vaciar después
   de emitida.
-- RN-4 — El campo se queda en el paso 4, donde AMER lo mostró en su captura; el calendario no deja
-  elegir después del inicio de la vigencia.
+- RN-4 — El campo se queda en el paso 4, donde AMER lo mostró en su captura; el calendario no
+  limita la fecha frente al inicio (ajuste 06-dic).
+- RN-5 — (ajuste 06-dic) La expedición de la póliza y la del anexo son libres frente al inicio; el
+  anexo tampoco se compara con la expedición de la póliza. La importación de cartera ya no avisa
+  «Expedición posterior al inicio de vigencia».
 
 ## Datos y API
 
@@ -85,10 +100,11 @@ vive en `emision.campos_faltantes`, que usan la emisión, la emisión con docume
 
 ## Hecho cuando
 
-- [x] Unitarias: emisión sin fecha (vacía o nula), fecha capturada respetada, igual al inicio,
-  año fuera de rango, API JSON y multipart, renovación por el API
-  (`apps/polizas/tests/test_emision.py`, `test_emision_api.py`, `test_renovacion.py`).
-- [x] Vitest: el paso 4 no la propone, la exige y valida contra el inicio
+- [x] Unitarias: emisión sin fecha (vacía o nula), fecha capturada respetada, igual o posterior
+  al inicio, año fuera de rango, API JSON y multipart, renovación por el API; anexo con
+  expedición libre (`apps/polizas/tests/test_emision.py`, `test_emision_api.py`,
+  `test_renovacion.py`, `test_modelo.py`, `test_anexos_prima_adicional.py`).
+- [x] Vitest: el paso 4 no la propone, la exige y acepta una posterior al inicio
   (`PolizaCreatePage.test.tsx`).
 - [x] E2E `e2e/specs/hu-051-fecha-expedicion.spec.ts`, un test por escenario; los recorridos de
   emisión y renovación existentes la capturan.

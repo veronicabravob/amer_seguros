@@ -97,22 +97,25 @@ test.describe('Requirement · Fecha de expedición obligatoria', () => {
     expect(cuerpo.total).toBe(0);
   });
 
-  test('@regresion CA-3 · la expedición no puede ser posterior al inicio', async ({ page }) => {
+  // Ajuste de AMER del 06-dic: la vigencia empieza el 30-nov y la póliza se expide el 5-dic.
+  test('@regresion CA-3 · la expedición puede ser posterior al inicio', async ({ page }) => {
     await entrarComo(page, 'asesor');
-    await hastaElPasoCuatro(page, await crearClientePorApi(page), masDias(5));
+    const numero = await hastaElPasoCuatro(page, await crearClientePorApi(page), masDias(-5));
 
-    await page.getByTestId('campo-fecha_expedicion').fill(masDias(6));
+    await page.getByTestId('campo-fecha_expedicion').fill(masDias(0));
     await page.getByTestId('btn-confirmar-poliza').click();
+    await expect(page).toHaveURL(/\/polizas$/);
+    const { cuerpo: creada } = await llamarApi<DetalleApi>(page, 'GET', `/polizas/${await idDePoliza(page, numero)}`);
+    expect(creada.fecha_expedicion).toBe(masDias(0));
 
-    await expect(page.getByTestId('error-fecha_expedicion')).toHaveText('La fecha de expedición no puede ser posterior al inicio');
-    const posterior = await llamarApi<{ campo: string }>(
+    const posterior = await llamarApi<DetalleApi>(
       page,
       'POST',
       '/polizas',
       await datosEmision(page, { fecha_inicio: masDias(5), fecha_expedicion: masDias(6) }),
     );
-    expect(posterior.estado).toBe(422);
-    expect(posterior.cuerpo.campo).toBe('fecha_expedicion');
+    expect(posterior.estado).toBe(201);
+    expect(posterior.cuerpo.fecha_expedicion).toBe(masDias(6));
   });
 });
 

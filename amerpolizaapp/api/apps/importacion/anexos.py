@@ -223,8 +223,9 @@ def _importar_uno(ctx: Contexto, fila: Fila) -> None:
     valores = {
         "motivo": motivo,
         "fecha_inicio": fecha,
-        # HU-054: la expedición del origen si no es posterior al inicio; si no, el inicio.
-        "fecha_expedicion": expedicion if expedicion and expedicion <= fecha else fecha,
+        # HU-054: la expedición del origen; si no viene, el inicio. HU-051 (06-dic): puede
+        # ser posterior al inicio.
+        "fecha_expedicion": expedicion or fecha,
         "descripcion": texto,
         "prima_neta": None,
         "valor_asegurado": None,

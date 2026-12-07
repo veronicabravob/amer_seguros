@@ -507,7 +507,9 @@ def test_hu050_ca12_renovacion_hereda_los_activos_y_sus_tarjetas(colectiva, usua
     assert {r["fecha_ingreso"] for r in propuesta["datos"]["riesgos"]} == {inicio}
 
     datos = {k: v for k, v in propuesta["datos"].items() if k != "cliente_nombre"}
-    nueva = renovacion.renovar(usuario_admin, colectiva.pk, {**datos, "numero": "COL-0050-27", "fecha_expedicion": HOY})
+    nueva = renovacion.renovar(
+        usuario_admin, colectiva.pk, {**datos, "numero": "COL-0050-27", "fecha_expedicion": HOY}
+    )
 
     assert nueva.prima_neta == D("1200000") and nueva.numero_asegurados == 2
     assert list(nueva.riesgos.values_list("placa", flat=True)) == ["TST101", "TST102"]

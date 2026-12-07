@@ -276,11 +276,15 @@ def test_hu014_rn2_vigencia_minima_de_un_dia(admin, datos):
     assert emision.crear_poliza(admin, datos(fecha_fin=HOY + timedelta(days=1))).pk
 
 
-def test_hu014_rn2_expedicion_posterior_al_inicio(admin, datos):
-    with pytest.raises(ValidationError) as error:
-        emision.crear_poliza(admin, datos(fecha_expedicion=HOY + timedelta(days=1)))
+def test_hu051_expedicion_posterior_al_inicio_se_acepta(admin, datos):
+    """HU-051 (ajuste 06-dic, reemplaza HU-014 RN-2): inicia el 30-nov y se expide el 5-dic."""
+    inicio = HOY - timedelta(days=5)
+    poliza = emision.crear_poliza(
+        admin,
+        datos(fecha_inicio=inicio, fecha_expedicion=HOY, fecha_fin=inicio + timedelta(days=365)),
+    )
 
-    assert "fecha_expedicion" in error.value.message_dict
+    assert (poliza.fecha_inicio, poliza.fecha_expedicion) == (inicio, HOY)
 
 
 # --- CA-5: número único ---------------------------------------------------------------------

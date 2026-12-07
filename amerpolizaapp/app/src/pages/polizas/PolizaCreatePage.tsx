@@ -1072,7 +1072,6 @@ export default function PolizaCreatePage() {
                         type="date"
                         required
                         aria-required="true"
-                        max={form.fecha_inicio || undefined}
                         value={form.fecha_expedicion}
                         onChange={(e) => cambiar('fecha_expedicion', e.target.value)}
                         data-testid="campo-fecha_expedicion"

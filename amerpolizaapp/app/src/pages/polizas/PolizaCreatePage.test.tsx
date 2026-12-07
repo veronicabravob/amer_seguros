@@ -392,11 +392,10 @@ describe('HU-014 · asistente de emisión', () => {
     await usuario.click(screen.getByTestId('btn-siguiente'));
     await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
-    fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: '2026-12-02' } });
+    // HU-051 (ajuste 06-dic): una expedición posterior al inicio no detiene la confirmación.
+    fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: '2026-12-05' } });
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
-    expect(screen.getByTestId('error-fecha_expedicion')).toHaveTextContent('no puede ser posterior al inicio');
-    fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: '2026-11-30' } });
-    await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
+    expect(screen.queryByTestId('error-fecha_expedicion')).not.toBeInTheDocument();
 
     expect(await screen.findByTestId('poliza-error-general')).toHaveTextContent('Falla del servidor');
   });
@@ -490,11 +489,9 @@ describe('api/emision', () => {
       vendedor_id: 'Este campo es obligatorio',
       fecha_expedicion: 'La fecha de expedición es obligatoria',
     });
-    // HU-051: obligatoria y no posterior al inicio.
+    // HU-051: obligatoria; desde el ajuste del 06-dic, libre frente al inicio.
     expect(emision.validarPaso(4, { ...f, vendedor_id: 1, fecha_expedicion: '2026-01-01', fecha_inicio: '2026-01-01' })).toEqual({});
-    expect(emision.validarPaso(4, { ...f, vendedor_id: 1, fecha_expedicion: '2026-01-02', fecha_inicio: '2026-01-01' })).toEqual({
-      fecha_expedicion: 'La fecha de expedición no puede ser posterior al inicio',
-    });
+    expect(emision.validarPaso(4, { ...f, vendedor_id: 1, fecha_expedicion: '2026-12-05', fecha_inicio: '2026-11-30' })).toEqual({});
     expect(emision.validarPaso(3, { ...f, prima_neta: '0' })).toEqual({ prima_neta: 'La prima debe ser mayor que cero' });
     expect(emision.validarPaso(2, { ...f, fecha_inicio: '2026-01-01', fecha_fin: '2027-01-01' })).toEqual({});
     const cuerpo = emision.cuerpoDeEmision({ ...f, pct_iva: ' 19,5 ', polizas_a_agrupar: '4', valor_asegurado: '' });

@@ -113,13 +113,15 @@ test.describe('Requirement · Fecha fuera de la vigencia', () => {
     await page.getByTestId('btn-guardar-anexo').click();
     await expect(page.getByTestId('anexo-fecha-inicio-error')).toContainText('debe estar dentro de la vigencia');
 
+    await page.screenshot({ path: testInfo.outputPath('hu-054-fechas.png'), fullPage: true });
+    expect((await detallePorApi(page, poliza.id)).contadores.anexos).toBe(0);
+
+    // HU-051 (ajuste 06-dic): la expedición puede ser posterior al inicio del anexo.
     await page.getByTestId('anexo-fecha-inicio').fill(masDias(0));
     await page.getByTestId('anexo-fecha-expedicion').fill(masDias(1));
     await page.getByTestId('btn-guardar-anexo').click();
-    await expect(page.getByTestId('anexo-fecha-expedicion-error')).toContainText('no puede ser posterior a la de inicio');
-    await expect(page.getByTestId('anexo-fecha-expedicion')).toHaveAttribute('aria-invalid', 'true');
-    await page.screenshot({ path: testInfo.outputPath('hu-054-fechas.png'), fullPage: true });
-    expect((await detallePorApi(page, poliza.id)).contadores.anexos).toBe(0);
+    await expect(page.getByTestId('anexo-fila')).toHaveCount(1);
+    expect((await detallePorApi(page, poliza.id)).contadores.anexos).toBe(1);
   });
 });
 

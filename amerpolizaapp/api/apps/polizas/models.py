@@ -23,7 +23,6 @@ from apps.core.models import ModeloAuditable
 
 DIAS_EXPEDICION_ANTES_DEL_INICIO = 8  # HU-013 RN-1
 MENSAJE_FIN_ANTES_DEL_INICIO = "La fecha de fin debe ser posterior al inicio"
-MENSAJE_EXPEDICION_POSTERIOR = "La fecha de expedición no puede ser posterior al inicio"
 MENSAJE_NUMERO_DUPLICADO = "Ya existe una póliza con este número en la aseguradora"
 MAX_OBSERVACIONES = 2000  # HU-044 D4
 
@@ -344,9 +343,8 @@ class Poliza(ModeloAuditable):
         errores = {}
         if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
             errores["fecha_fin"] = MENSAJE_FIN_ANTES_DEL_INICIO
-        expedicion, inicio = self.fecha_expedicion, self.fecha_inicio
-        if inicio and expedicion and expedicion > inicio:
-            errores["fecha_expedicion"] = MENSAJE_EXPEDICION_POSTERIOR
+        # HU-051 (ajuste 06-dic): la expedición puede ser posterior al inicio (se expide
+        # después de que la vigencia empezó); sólo se exigen sus años razonables.
         if self.prima_neta is not None and self.prima_neta <= 0:
             errores["prima_neta"] = "La prima debe ser mayor que cero"
         if errores:

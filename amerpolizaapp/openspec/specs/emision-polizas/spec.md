@@ -51,8 +51,9 @@ un ramo de vehículos) el número de asegurados NO DEBE escribirse: DEBE ser la 
 
 ### Requirement: Vigencia coherente
 
-La fecha de fin DEBE (MUST) ser posterior a la de inicio (vigencia mínima de un día) y la fecha de
-expedición NO DEBE ser posterior al inicio.
+La fecha de fin DEBE (MUST) ser posterior a la de inicio (vigencia mínima de un día). La fecha de
+expedición es libre frente al inicio: puede ser anterior, igual o posterior (HU-051, ajuste del
+06-dic).
 
 #### Scenario: Fecha de fin anterior o igual al inicio
 
@@ -187,8 +188,9 @@ El paso 4 del asistente DEBE (MUST) pedir la «Fecha de expedición» como oblig
 asterisco) y sin valor propuesto. Sin ella NO DEBE crear la póliza y DEBE mostrar «La fecha de
 expedición es obligatoria». El API de emisión DEBE responder `422` en `fecha_expedicion` con el
 mismo mensaje cuando no llega, y `422` cuando su año está fuera de 1900–2100. La fecha de
-expedición NO DEBE ser posterior al inicio de la vigencia. La importación de cartera y los datos
-anteriores conservan su comportamiento (la que falte se completa con inicio − 8 días).
+expedición PUEDE ser posterior al inicio de la vigencia (la aseguradora expide una póliza cuya
+vigencia ya empezó). La importación de cartera y los datos anteriores conservan su comportamiento
+(la que falte se completa con inicio − 8 días).
 
 #### Scenario: Paso 4 sin fecha de expedición
 
@@ -203,5 +205,5 @@ anteriores conservan su comportamiento (la que falte se completa con inicio − 
 
 #### Scenario: Expedición posterior al inicio
 
-- **WHEN** el asesor captura una fecha de expedición posterior al inicio de la vigencia
-- **THEN** el asistente muestra «La fecha de expedición no puede ser posterior al inicio» y el API responde `422` en `fecha_expedicion`
+- **WHEN** el asesor captura una fecha de inicio del 30 de noviembre y una de expedición del 5 de diciembre
+- **THEN** el asistente y el API aceptan la póliza y la guardan con esa fecha de expedición

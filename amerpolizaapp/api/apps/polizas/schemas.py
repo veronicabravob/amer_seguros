@@ -325,7 +325,7 @@ class PolizaIn(Schema):
     )
     fecha_expedicion: date | None = Field(
         None,
-        description="HU-051: obligatoria (422 si falta); no posterior al inicio, año 1900–2100",
+        description="HU-051: obligatoria (422 si falta), libre frente al inicio; año 1900–2100",
     )
     periodicidad: Periodicidad | None = Field(
         None,

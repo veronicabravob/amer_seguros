@@ -160,14 +160,14 @@ describe('HU-027 · anexos', () => {
     vi.mocked(api.registrarAnexo).mockRejectedValue(
       new ApiError(422, {
         codigo: 'entrada_invalida',
-        mensaje: 'La fecha de expedición no puede ser posterior a la de inicio',
+        mensaje: 'La fecha debe estar entre los años 1900 y 2100',
         campo: 'fecha_expedicion',
       }),
     );
     montar();
     await usuario.click(await screen.findByTestId('btn-crear-anexo'));
     await usuario.click(screen.getByTestId('btn-guardar-anexo'));
-    expect(await screen.findByTestId('anexo-fecha-expedicion-error')).toHaveTextContent('posterior a la de inicio');
+    expect(await screen.findByTestId('anexo-fecha-expedicion-error')).toHaveTextContent('entre los años 1900 y 2100');
   });
 
   it('HU-054 CA-1 · la vista previa liquida el IVA con el % de la póliza', async () => {
