@@ -22,7 +22,7 @@ from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut, LoteIn, LoteOut
 
-from . import cancelacion, documentos, emision, renovacion, services
+from . import cancelacion, documentos, edicion, emision, renovacion, services
 from .schemas import (
     BorradorIn,
     BorradorOut,
@@ -43,6 +43,7 @@ from .schemas import (
     ReactivarIn,
     VendedorAsignableOut,
 )
+from .schemas_edicion import EdicionOut, PolizaEdicionIn
 
 router = Router(tags=["polizas"])
 
@@ -286,6 +287,36 @@ def acciones_masivas(request, data: LoteIn):
 @requiere_permiso("polizas.ver")
 def detalle(request, poliza_id: int):
     """Resumen, partes, beneficiario, liquidación y contadores. Inexistente → 404."""
+    return services.detalle(request.auth, poliza_id)
+
+
+# --- HU-056: edición -----------------------------------------------------------------------
+
+
+@router.get(
+    "/{poliza_id}/edicion",
+    response={200: EdicionOut, **ERRORES_LECTURA},
+    summary="Datos para editar la póliza (HU-056)",
+)
+@requiere_permiso("polizas.editar")
+def datos_edicion(request, poliza_id: int):
+    """Valores editables (prima inicial, sin anexos), opciones y bloqueos. 403 si el usuario no
+    puede editar esa póliza."""
+    return edicion.datos_para_editar(request.auth, poliza_id, request)
+
+
+@router.patch(
+    "/{poliza_id}",
+    response={200: PolizaDetalleOut, **ERRORES_ESCRITURA},
+    summary="Editar una póliza emitida (HU-056)",
+)
+@requiere_permiso("polizas.editar")
+def editar(request, poliza_id: int, data: PolizaEdicionIn):
+    """Sólo cambian los campos enviados, con las validaciones de la emisión (422 por campo; 409
+    `numero_duplicado`). Re-liquida la prima inicial y suma los anexos; regenera las cuotas sin
+    abonos. 409 `poliza_cancelada`, `poliza_renovada`, `aseguradora_con_movimientos`,
+    `fechas_fuera_de_anexos` o `fechas_fuera_de_riesgos`. Queda en el historial."""
+    edicion.editar(request.auth, poliza_id, data.dict(exclude_unset=True), request)
     return services.detalle(request.auth, poliza_id)
 
 
