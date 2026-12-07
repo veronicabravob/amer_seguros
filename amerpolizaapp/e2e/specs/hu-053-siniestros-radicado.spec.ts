@@ -81,7 +81,8 @@ test.describe('Requirement · Número de radicado y observación de la gestión'
     await expect(ediciones.first()).toContainText('Antes: Se enviaron fotos');
     await expect(ediciones.first()).toContainText('Carlos Rincón');
     await page.screenshot({ path: testInfo.outputPath('hu-053-ca2-historial-gestion.png'), fullPage: true });
-    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByTestId('gestion-historial')).toHaveCount(0);
 
     await abrirPestana(page, 'bitacora');
     await expect(page.getByTestId('historial-item').first()).toContainText('Siniestro N.º 1: actualizó observación');
