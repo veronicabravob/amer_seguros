@@ -54,6 +54,7 @@ export async function emitirPolizaPropia(
     aseguradora_id: config.aseguradora_id,
     ramo_id: config.ramo_id,
     fecha_inicio: masDias(-30),
+    fecha_expedicion: masDias(-30), // HU-051: obligatoria
     fecha_fin: masDias(300),
     riesgo: 'Contrato del expediente',
     prima_neta: '1000000',

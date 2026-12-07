@@ -140,6 +140,8 @@ describe('HU-050 · riesgos en el asistente', { timeout: 30_000 }, () => {
 
     await usuario.click(screen.getByTestId('btn-siguiente'));
     expect(screen.getByTestId('resumen-riesgos')).toHaveTextContent('3 riesgos · $ 1.500.000');
+    // HU-051: la fecha de expedición es obligatoria en el paso 4.
+    fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: '2026-11-25' } });
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
     expect(await screen.findByText('listado')).toBeInTheDocument();
     const [formulario] = vi.mocked(emision.emitirPoliza).mock.calls[0];
@@ -183,6 +185,8 @@ describe('HU-050 · riesgos en el asistente', { timeout: 30_000 }, () => {
     await agregarRiesgo(usuario, 0, 'TST101', '500000');
     await usuario.click(screen.getByTestId('btn-siguiente'));
     await usuario.click(screen.getByTestId('btn-siguiente'));
+    // HU-051: la fecha de expedición es obligatoria en el paso 4.
+    fireEvent.change(screen.getByTestId('campo-fecha_expedicion'), { target: { value: '2026-11-25' } });
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
 
     await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));

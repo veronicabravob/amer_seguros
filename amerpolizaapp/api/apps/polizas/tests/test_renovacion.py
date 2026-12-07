@@ -136,7 +136,8 @@ def escenario_base(
 
 def _datos(propuesta, **extra):
     datos = {k: v for k, v in propuesta["datos"].items() if k != "cliente_nombre"}
-    return {**datos, "numero": "REN-2027", **extra}
+    expedicion = min(HOY, datos["fecha_inicio"])  # HU-051: obligatoria
+    return {**datos, "numero": "REN-2027", "fecha_expedicion": expedicion, **extra}
 
 
 def test_hu016_ca1_propuesta_con_datos_heredados(escenario):
@@ -236,7 +237,8 @@ def test_hu016_d7_detalle_con_la_cadena_y_la_disponibilidad(escenario, usuario):
 
 def _cuerpo(propuesta: dict, **extra) -> dict:
     datos = {k: v for k, v in propuesta["datos"].items() if k != "cliente_nombre"}
-    return {**datos, "numero": "REN-API-1", **extra}
+    expedicion = min(HOY.isoformat(), datos["fecha_inicio"])  # HU-051: obligatoria
+    return {**datos, "numero": "REN-API-1", "fecha_expedicion": expedicion, **extra}
 
 
 def test_hu016_endpoints_propuesta_y_renovar(escenario, cliente_de):
@@ -260,6 +262,21 @@ def test_hu016_endpoints_propuesta_y_renovar(escenario, cliente_de):
     r = cliente.post(f"/api/polizas/{origen.pk}/renovar", _cuerpo(propuesta, numero="REN-API-2"))
     assert r.status_code == 409
     assert r.json()["codigo"] == "no_renovable"
+
+
+def test_hu051_ca2_renovar_sin_expedicion_422(escenario, cliente_de):
+    asesor, _, _, origen = escenario
+    cliente = cliente_de(asesor)
+    propuesta = cliente.get(f"/api/polizas/{origen.pk}/renovacion").json()
+    assert "fecha_expedicion" not in propuesta["datos"]  # no se propone: se captura
+
+    r = cliente.post(f"/api/polizas/{origen.pk}/renovar", _cuerpo(propuesta, fecha_expedicion=None))
+
+    assert r.status_code == 422
+    assert r.json()["campo"] == "fecha_expedicion"
+    assert r.json()["mensaje"] == "La fecha de expedición es obligatoria"
+    origen.refresh_from_db()
+    assert origen.estado == Poliza.Estado.VIGENTE
 
 
 def test_hu016_endpoint_valida_como_la_emision(escenario, cliente_de):

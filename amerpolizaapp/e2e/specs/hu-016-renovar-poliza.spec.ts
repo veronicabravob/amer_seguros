@@ -48,6 +48,7 @@ async function emitirPorVencer(page: Page, extra: Record<string, unknown> = {}) 
     aseguradora_id: config.aseguradora_id,
     ramo_id: config.ramo_id,
     fecha_inicio: masDias(-355),
+    fecha_expedicion: masDias(-355), // HU-051: obligatoria
     fecha_fin: masDias(10),
     riesgo: 'Contrato a renovar',
     prima_neta: '1000000',
@@ -61,7 +62,7 @@ async function emitirPorVencer(page: Page, extra: Record<string, unknown> = {}) 
 async function renovarPorApi(page: Page, id: number, extra: Record<string, unknown> = {}) {
   const { cuerpo: propuesta } = await llamarApi<{ datos: Record<string, unknown> }>(page, 'GET', `/polizas/${id}/renovacion`);
   const { cliente_nombre: _nombre, ...datos } = propuesta.datos;
-  return llamarApi<Detalle>(page, 'POST', `/polizas/${id}/renovar`, { ...datos, numero: numeroUnico('REN'), ...extra });
+  return llamarApi<Detalle>(page, 'POST', `/polizas/${id}/renovar`, { ...datos, numero: numeroUnico('REN'), fecha_expedicion: masDias(0), ...extra });
 }
 
 test.describe('Requirement · Renovación con datos heredados', () => {
@@ -97,6 +98,7 @@ test.describe('Requirement · Marca y enlace de renovación', () => {
 
     await page.getByTestId('campo-numero').fill(numero);
     await page.getByTestId('paso-4').click();
+    await page.getByTestId('campo-fecha_expedicion').fill(masDias(0)); // HU-051: obligatoria
     await page.getByTestId('btn-confirmar-poliza').click();
 
     await expect(page.getByTestId('poliza-numero')).toHaveText(numero);

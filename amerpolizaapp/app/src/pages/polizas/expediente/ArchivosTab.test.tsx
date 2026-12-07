@@ -12,6 +12,7 @@ vi.mock('../../../api/expediente', async (importOriginal) => ({
   listarArchivos: vi.fn(),
   subirArchivo: vi.fn(),
   eliminarArchivo: vi.fn(),
+  renombrarArchivo: vi.fn(),
 }));
 
 const archivo = (extra: Partial<api.ArchivoPoliza> = {}): api.ArchivoPoliza => ({
@@ -21,6 +22,7 @@ const archivo = (extra: Partial<api.ArchivoPoliza> = {}): api.ArchivoPoliza => (
   tipo_contenido: 'application/pdf',
   tipo_documento: null,
   tipo_documento_texto: null,
+  descripcion: null,
   subido_por: 'Laura Gómez',
   subido_en: new Date().toISOString(),
   ...extra,
@@ -38,6 +40,7 @@ beforeEach(() => {
   vi.mocked(api.listarArchivos).mockReset().mockResolvedValue([]);
   vi.mocked(api.subirArchivo).mockReset().mockResolvedValue(archivo());
   vi.mocked(api.eliminarArchivo).mockReset().mockResolvedValue(undefined);
+  vi.mocked(api.renombrarArchivo).mockReset().mockResolvedValue(archivo());
 });
 
 describe('HU-028 · archivos', () => {
@@ -50,7 +53,7 @@ describe('HU-028 · archivos', () => {
     const elegido = pdf();
     await usuario.upload(screen.getByTestId('archivo-carga'), elegido);
 
-    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, ''));
+    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, '', ''));
     const fila = await screen.findByTestId('archivo-fila');
     expect(fila).toHaveTextContent('poliza-firmada.pdf');
     expect(screen.getByTestId('archivo-tamano')).toHaveTextContent('2 KB');
@@ -147,7 +150,85 @@ describe('HU-032 · tipo de documento en los archivos de la póliza', () => {
     const elegido = pdf('tarjeta.pdf');
     await usuario.upload(screen.getByTestId('archivo-carga'), elegido);
 
-    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, 'tarjeta_propiedad'));
+    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, 'tarjeta_propiedad', ''));
     expect(await screen.findByTestId('archivo-tipo-documento')).toHaveTextContent('Tarjeta de propiedad');
+  });
+});
+
+describe('HU-052 · nombre del documento', () => {
+  it('CA-3 · carga un «Otro» con su nombre y lo muestra como etiqueta principal', async () => {
+    const usuario = userEvent.setup();
+    const cargado = archivo({ nombre: 'IMG_2041.pdf', tipo_documento: 'otro', tipo_documento_texto: 'Otro', descripcion: 'Cámara de comercio' });
+    vi.mocked(api.listarArchivos).mockResolvedValueOnce([]).mockResolvedValueOnce([cargado]);
+    montar();
+    await screen.findByTestId('archivos-vacio');
+
+    await usuario.selectOptions(screen.getByTestId('archivo-tipo'), 'otro');
+    expect(screen.getByTestId('archivo-descripcion')).toHaveAttribute('aria-required', 'true');
+    await usuario.type(screen.getByTestId('archivo-descripcion'), 'Cámara de comercio');
+    const elegido = pdf('IMG_2041.pdf');
+    await usuario.upload(screen.getByTestId('archivo-carga'), elegido);
+
+    await waitFor(() => expect(api.subirArchivo).toHaveBeenCalledWith(7, elegido, 'otro', 'Cámara de comercio'));
+    expect(await screen.findByTestId('archivo-nombre')).toHaveTextContent('Cámara de comercio');
+    expect(screen.getByTestId('archivo-original')).toHaveTextContent('IMG_2041.pdf');
+    expect(screen.getByTestId('archivo-descargar')).toHaveAttribute('download', 'Cámara de comercio.pdf');
+    expect(screen.getByTestId('archivo-descripcion')).toHaveValue('');
+  });
+
+  it('CA-3 · un «Otro» sin nombre no se carga', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findByTestId('archivos-vacio');
+    await usuario.selectOptions(screen.getByTestId('archivo-tipo'), 'otro');
+    await usuario.upload(screen.getByTestId('archivo-carga'), pdf());
+
+    expect(await screen.findByTestId('archivo-error')).toHaveTextContent('Escribe el nombre del documento');
+    expect(api.subirArchivo).not.toHaveBeenCalled();
+  });
+
+  it('CA-4 · cambia el nombre de un archivo ya cargado', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarArchivos)
+      .mockResolvedValueOnce([archivo()])
+      .mockResolvedValueOnce([archivo({ descripcion: 'Pagaré' })]);
+    const { alCambiar } = montar();
+    await usuario.click(await screen.findByTestId('archivo-renombrar'));
+    await usuario.type(screen.getByTestId('archivo-descripcion-editar'), 'Pagaré');
+    await usuario.click(screen.getByTestId('btn-guardar-descripcion'));
+
+    await waitFor(() => expect(api.renombrarArchivo).toHaveBeenCalledWith(3, 'Pagaré'));
+    expect(await screen.findByTestId('archivo-nombre')).toHaveTextContent('Pagaré');
+    expect(alCambiar).toHaveBeenCalled();
+  });
+
+  it('CA-4 · un «Otro» no se puede dejar sin nombre y sin permiso no se renombra', async () => {
+    const usuario = userEvent.setup();
+    const otro = archivo({ tipo_documento: 'otro', tipo_documento_texto: 'Otro', descripcion: 'Pagaré' });
+    vi.mocked(api.listarArchivos).mockResolvedValue([otro]);
+    montar();
+    await usuario.click(await screen.findByTestId('archivo-renombrar'));
+    await usuario.clear(screen.getByTestId('archivo-descripcion-editar'));
+    await usuario.click(screen.getByTestId('btn-guardar-descripcion'));
+    expect(screen.getByTestId('archivo-descripcion-error')).toHaveTextContent('Escribe el nombre del documento');
+    expect(api.renombrarArchivo).not.toHaveBeenCalled();
+  });
+
+  it('sin permiso de edición no aparece «Cambiar nombre»', async () => {
+    vi.mocked(api.listarArchivos).mockResolvedValue([archivo({ descripcion: 'Pagaré' })]);
+    montar(false);
+    await screen.findByTestId('archivo-fila');
+    expect(screen.queryByTestId('archivo-renombrar')).not.toBeInTheDocument();
+  });
+
+  it('un error del API al renombrar se muestra en el diálogo', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarArchivos).mockResolvedValue([archivo()]);
+    vi.mocked(api.renombrarArchivo).mockRejectedValue(new ApiError(403, { mensaje: 'Tu rol no tiene permiso para esta operación' }));
+    montar();
+    await usuario.click(await screen.findByTestId('archivo-renombrar'));
+    await usuario.type(screen.getByTestId('archivo-descripcion-editar'), 'Factura');
+    await usuario.click(screen.getByTestId('btn-guardar-descripcion'));
+    expect(await screen.findByTestId('archivo-descripcion-error')).toHaveTextContent('permiso');
   });
 });

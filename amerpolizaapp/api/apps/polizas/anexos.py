@@ -33,10 +33,6 @@ MENSAJE_RENOVADA = "La póliza ya fue renovada: registra el anexo en su renovaci
 MENSAJE_VENCIDA = "La póliza está vencida: no admite anexos"
 MENSAJE_FECHA = "La fecha de inicio del anexo debe estar dentro de la vigencia ({inicio} a {fin})"
 MENSAJE_EXPEDICION = "Indica la fecha de expedición del anexo"
-MENSAJE_EXPEDICION_POSTERIOR = "La fecha de expedición no puede ser posterior a la de inicio"
-MENSAJE_EXPEDICION_ANTERIOR = (
-    "La fecha de expedición no puede ser anterior a la expedición de la póliza ({fecha})"
-)
 MENSAJE_MOTIVO = "Elige un motivo activo marcado como «Creación de anexo»"
 MENSAJE_DESCRIPCION = "Describe el cambio que hace el anexo"
 MENSAJE_PRIMA = "La prima neta del anexo debe ser mayor que cero"
@@ -169,16 +165,12 @@ def _validar_fechas(poliza: Poliza, inicio, expedicion, errores: dict) -> None:
         errores["fecha_inicio"] = MENSAJE_FECHA.format(
             inicio=_fecha(poliza.fecha_inicio), fin=_fecha(poliza.fecha_fin)
         )
+    # HU-051 (ajuste 06-dic): la expedición es libre frente al inicio del anexo y a la
+    # expedición de la póliza; sólo es obligatoria y con un año razonable.
     if expedicion is None:
         errores["fecha_expedicion"] = MENSAJE_EXPEDICION
     elif not fecha_razonable(expedicion):
         errores["fecha_expedicion"] = MENSAJE_ANIO
-    elif inicio is not None and expedicion > inicio:
-        errores["fecha_expedicion"] = MENSAJE_EXPEDICION_POSTERIOR
-    elif poliza.fecha_expedicion and expedicion < poliza.fecha_expedicion:
-        errores["fecha_expedicion"] = MENSAJE_EXPEDICION_ANTERIOR.format(
-            fecha=_fecha(poliza.fecha_expedicion)
-        )
 
 
 def _validar(poliza: Poliza, datos: dict) -> MotivoPoliza:

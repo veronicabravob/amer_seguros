@@ -181,11 +181,12 @@ def marcar_eliminado(registro, usuario):
     return guardar(registro, usuario)
 
 
-def respuesta_descarga(registro) -> FileResponse:
-    """CA-4 (D5): el documento tal cual se cargó, como adjunto con su nombre original."""
+def respuesta_descarga(registro, nombre: str | None = None) -> FileResponse:
+    """CA-4 (D5): el documento tal cual se cargó, como adjunto con su nombre original (o con
+    `nombre`, p. ej. el nombre del documento de HU-052)."""
     return FileResponse(
         registro.archivo.open("rb"),
         as_attachment=True,
-        filename=registro.nombre,
+        filename=nombre or registro.nombre,
         content_type=registro.tipo_contenido,
     )

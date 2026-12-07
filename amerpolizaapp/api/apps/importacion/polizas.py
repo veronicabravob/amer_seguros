@@ -261,15 +261,6 @@ def mapear(fila: Fila, hoy: date) -> Mapeo:
                 INFO,
             )
         )
-    elif expedicion > inicio:
-        avisos.append(
-            Aviso(
-                fila.columna(*C_EXPEDICION),
-                expedicion,
-                "Expedición posterior al inicio de vigencia",
-                INFO,
-            )
-        )
 
     estado_texto = normalizar(v.texto(fila.get(*C_ESTADO)))
     estado = ESTADOS.get(estado_texto)

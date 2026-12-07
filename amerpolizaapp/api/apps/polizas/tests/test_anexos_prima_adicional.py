@@ -163,26 +163,14 @@ def test_hu054_ca3_la_fecha_de_expedicion_es_obligatoria(crear_poliza, motivo, u
     assert error.value.message_dict["fecha_expedicion"] == [anexos.MENSAJE_EXPEDICION]
 
 
-def test_hu054_ca3_expedicion_no_posterior_al_inicio(crear_poliza, motivo, usuario_admin):
-    poliza = crear_poliza()
-    with pytest.raises(ValidationError) as error:
-        anexos.registrar(
-            usuario_admin,
-            poliza.pk,
-            datos(motivo, fecha_expedicion=HOY + timedelta(days=1)),
-        )
-    assert error.value.message_dict["fecha_expedicion"] == [anexos.MENSAJE_EXPEDICION_POSTERIOR]
-
-
-def test_hu054_ca3_expedicion_no_anterior_a_la_de_la_poliza(crear_poliza, motivo, usuario_admin):
+@pytest.mark.parametrize("dias", [1, -41], ids=["posterior-al-inicio", "antes-de-la-poliza"])
+def test_hu051_expedicion_del_anexo_libre(crear_poliza, motivo, usuario_admin, dias):
+    """HU-051 (ajuste 06-dic): la expedición del anexo puede ser posterior a su inicio o
+    anterior a la expedición de la póliza."""
     poliza = crear_poliza(fecha_expedicion=HOY - timedelta(days=40))
-    with pytest.raises(ValidationError) as error:
-        anexos.registrar(
-            usuario_admin, poliza.pk, datos(motivo, fecha_expedicion=HOY - timedelta(days=41))
-        )
-    assert error.value.message_dict["fecha_expedicion"][0].startswith(
-        "La fecha de expedición no puede ser anterior"
-    )
+    expedicion = HOY + timedelta(days=dias)
+    anexos.registrar(usuario_admin, poliza.pk, datos(motivo, fecha_expedicion=expedicion))
+    assert poliza.anexos.get().fecha_expedicion == expedicion
 
 
 def test_hu054_ca3_fechas_fuera_de_los_anios_razonables(crear_poliza, motivo, usuario_admin):

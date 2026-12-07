@@ -57,7 +57,8 @@ Barra de progreso "Paso N de 4" y marca "Borrador guardado".
 ## Reglas de negocio
 
 - RN-1 — El número de póliza es único por aseguradora.
-- RN-2 — La vigencia mínima es de un día; la fecha de expedición no puede ser posterior al inicio.
+- RN-2 — La vigencia mínima es de un día. *(La regla «la fecha de expedición no puede ser
+  posterior al inicio» se retiró el 06-dic a pedido de AMER; ver HU-051.)*
 - RN-3 — El cliente debe existir y estar activo; el asesor asignado debe ser un vendedor activo.
 - RN-4 — Los porcentajes de IVA y comisión se proponen desde el ramo y la aseguradora, y pueden ajustarse.
 

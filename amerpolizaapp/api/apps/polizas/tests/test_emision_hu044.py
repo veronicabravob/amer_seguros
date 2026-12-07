@@ -60,7 +60,7 @@ def datos(config, tomador):
     ramo, aseguradora = config
 
     def _datos(**extra):
-        return {
+        datos = {
             "tipo": "Individual",
             "numero": "CUM-4401-26",
             "cliente_id": tomador.pk,
@@ -72,6 +72,9 @@ def datos(config, tomador):
             "prima_neta": D("1000000"),
             **extra,
         }
+        # HU-051: obligatoria; por omisión, hoy o el inicio si es anterior.
+        datos.setdefault("fecha_expedicion", min(HOY, datos.get("fecha_inicio") or HOY))
+        return datos
 
     return _datos
 
@@ -168,7 +171,8 @@ def origen(admin, config, crear_poliza):
 def _datos_renovacion(admin, origen, **extra):
     propuesta = renovacion.propuesta(admin, origen.pk)
     datos = {k: v for k, v in propuesta["datos"].items() if k != "cliente_nombre"}
-    return {**datos, "numero": "CUM-4400-26", **extra}
+    expedicion = min(HOY, datos["fecha_inicio"])  # HU-051: obligatoria
+    return {**datos, "numero": "CUM-4400-26", "fecha_expedicion": expedicion, **extra}
 
 
 def test_hu044_d2_la_renovacion_no_reutiliza_el_numero_de_la_anterior(admin, origen):

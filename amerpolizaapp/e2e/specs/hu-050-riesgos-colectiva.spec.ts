@@ -65,6 +65,7 @@ async function emitirColectiva(page: Page, riesgos: ReturnType<typeof riesgo>[],
     ramo_id: ramoId,
     fecha_inicio: masDias(0),
     fecha_fin: masDias(365),
+    fecha_expedicion: masDias(0),
     prima_neta: '1',
     riesgos,
     ...extra,
@@ -156,6 +157,7 @@ test.describe('Requirement · Riesgos de la colectiva en el asistente', () => {
     await page.screenshot({ path: testInfo.outputPath('hu-050-paso-3.png'), fullPage: true });
     await siguiente(page, 4);
     await expect(page.getByTestId('resumen-riesgos')).toHaveText('3 riesgos · $ 1.500.000');
+    await page.getByTestId('campo-fecha_expedicion').fill(masDias(0));
     await cargarDocumentosEnAsistente(page, SIN_TARJETA);
     await expect(page.getByTestId('documento-tarjeta_propiedad-archivo')).toHaveCount(0);
     await page.getByTestId('btn-confirmar-poliza').click();
@@ -200,6 +202,7 @@ test.describe('Requirement · Riesgos de la colectiva en el asistente', () => {
         ramo_id: ramoId,
         fecha_inicio: masDias(0),
         fecha_fin: masDias(365),
+        fecha_expedicion: masDias(0),
         riesgos: [riesgo(placa, '500000'), riesgo(placa, '100000', masDias(0), 2), riesgo(placaUnica(), '100000', masDias(400), 3)],
       },
       SIN_TARJETA,
@@ -231,6 +234,7 @@ test.describe('Requirement · Riesgos de la colectiva en el asistente', () => {
         ramo_id: ramoId,
         fecha_inicio: masDias(0),
         fecha_fin: masDias(365),
+        fecha_expedicion: masDias(0),
         prima_neta: '1000000',
         riesgos: [],
       },
@@ -462,6 +466,7 @@ test.describe('Requirement · Renovar una colectiva con riesgos', () => {
     await expect(page.getByTestId('campo-prima_neta')).toHaveValue('700.000');
     await siguiente(page, 4);
     // La cédula se toma de la póliza anterior; la póliza nueva se carga.
+    await page.getByTestId('campo-fecha_expedicion').fill(masDias(0));
     await cargarDocumentosEnAsistente(page, ['poliza']);
     await page.getByTestId('btn-confirmar-poliza').click();
     await expect(page).toHaveURL(/\/polizas\/\d+$/);

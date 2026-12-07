@@ -4,6 +4,8 @@
   estado "Solicitado" (CA-1). Una ocurrencia fuera de la vigencia exige confirmación (CA-3).
 - `cambiar_estado(usuario, siniestro_id, estado_id)`: cualquier estado activo del catálogo distinto
   del actual (RN-3, D3), con quién y cuándo (CA-2, RN-1).
+- `actualizar_gestion(usuario, siniestro_id, datos)` (HU-053): número de radicado y observación
+  de la gestión; cada cambio queda en `EdicionSiniestro` y en la actividad de la póliza.
 """
 
 from datetime import date
@@ -19,7 +21,13 @@ from apps.core.services import guardar, registrar_evento
 from apps.parametros.models import EstadoSiniestro
 
 from . import services
-from .models import CambioEstadoSiniestro, Siniestro
+from .models import (
+    LARGO_RADICADO,
+    MAX_OBSERVACION_SINIESTRO,
+    CambioEstadoSiniestro,
+    EdicionSiniestro,
+    Siniestro,
+)
 
 ESTADO_INICIAL = "Solicitado"
 
@@ -36,6 +44,8 @@ MENSAJE_DESCRIPCION = "Describe qué ocurrió"
 MENSAJE_VALOR = "El valor reclamado debe ser mayor que cero"
 MENSAJE_ESTADO = "Elige un estado activo del catálogo"
 MENSAJE_MISMO_ESTADO = "El siniestro ya está en ese estado"
+MENSAJE_RADICADO_LARGO = f"El número de radicado admite hasta {LARGO_RADICADO} caracteres"
+MENSAJE_OBSERVACION_LARGA = f"La observación admite hasta {MAX_OBSERVACION_SINIESTRO} caracteres"
 
 
 def _dia(fecha: date) -> str:
@@ -60,10 +70,29 @@ def listar(usuario, poliza_id: int):
     return list(
         poliza.siniestros.select_related("estado", "creado_por")
         .prefetch_related(
-            "cambios__estado_anterior", "cambios__estado_nuevo", "cambios__creado_por"
+            "cambios__estado_anterior",
+            "cambios__estado_nuevo",
+            "cambios__creado_por",
+            "ediciones__creado_por",
         )
         .order_by("-numero")
     )
+
+
+def limpiar_radicado(valor: str | None) -> str:
+    """HU-053: sin espacios a los lados ni repetidos; hasta 40 caracteres (422 si no cabe)."""
+    texto = " ".join((valor or "").split())
+    if len(texto) > LARGO_RADICADO:
+        raise ValidationError({"numero_radicado": MENSAJE_RADICADO_LARGO})
+    return texto
+
+
+def limpiar_observacion(valor: str | None) -> str:
+    """HU-053: sin espacios a los lados (se conservan los saltos de línea); hasta 2000."""
+    texto = (valor or "").strip()
+    if len(texto) > MAX_OBSERVACION_SINIESTRO:
+        raise ValidationError({"observacion": MENSAJE_OBSERVACION_LARGA})
+    return texto
 
 
 def _validar(poliza, datos: dict) -> None:
@@ -88,6 +117,8 @@ def registrar(usuario, poliza_id: int, datos: dict, request=None) -> Siniestro:
     poliza = services.obtener_poliza(usuario, poliza_id)
     services.exigir_edicion(usuario, poliza, request)
     _validar(poliza, datos)
+    radicado = limpiar_radicado(datos.get("numero_radicado"))
+    observacion = limpiar_observacion(datos.get("observacion"))
     fecha = datos["fecha_ocurrencia"]
     fuera = fuera_de_vigencia(poliza, fecha)
     if fuera and not datos.get("confirmar_fuera_de_vigencia"):
@@ -109,6 +140,8 @@ def registrar(usuario, poliza_id: int, datos: dict, request=None) -> Siniestro:
             valor_reclamado=datos["valor_reclamado"],
             estado=estado,
             fuera_de_vigencia=fuera,
+            numero_radicado=radicado,
+            observacion=observacion,
         ),
         usuario,
     )
@@ -157,6 +190,66 @@ def cambiar_estado(usuario, siniestro_id: int, estado_id: int | None, request=No
             "tipo": "siniestro",
             "siniestro_id": siniestro.pk,
             "cambios": {"estado": {"antes": anterior.nombre, "despues": nuevo.nombre}},
+        },
+    )
+    return siniestro
+
+
+# --- HU-053: número de radicado y observación de la gestión ---------------------------------
+
+CAMPOS_GESTION = {
+    EdicionSiniestro.Campo.NUMERO_RADICADO: limpiar_radicado,
+    EdicionSiniestro.Campo.OBSERVACION: limpiar_observacion,
+}
+
+
+@transaction.atomic
+def actualizar_gestion(usuario, siniestro_id: int, datos: dict, request=None) -> Siniestro:
+    """`PATCH /api/siniestros/{id}` (HU-053): cambia el radicado y/o la observación.
+
+    Sólo se tocan los campos que vienen (no `None`). Cada valor que cambia deja una
+    `EdicionSiniestro` (antes, después, quién y cuándo) y un evento en la actividad de la póliza;
+    si nada cambia no escribe nada.
+    """
+    siniestro = (
+        Siniestro.objects.select_related("poliza")
+        .select_for_update()
+        .get(pk=siniestro_id, poliza__in=services.polizas_visibles(usuario))
+    )
+    services.exigir_edicion(usuario, siniestro.poliza, request)
+    nuevos = {
+        campo: limpiar(datos[campo])
+        for campo, limpiar in CAMPOS_GESTION.items()
+        if datos.get(campo) is not None
+    }
+    cambios = {
+        campo: (getattr(siniestro, campo), valor)
+        for campo, valor in nuevos.items()
+        if getattr(siniestro, campo) != valor
+    }
+    if not cambios:
+        return siniestro
+    for campo, (_antes, despues) in cambios.items():
+        setattr(siniestro, campo, despues)
+    guardar(siniestro, usuario)
+    for campo, (antes, despues) in cambios.items():
+        guardar(
+            EdicionSiniestro(siniestro=siniestro, campo=campo, antes=antes, despues=despues),
+            usuario,
+        )
+    etiquetas = [EdicionSiniestro.Campo(c).label.lower() for c in cambios]
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.EDITAR,
+        siniestro.poliza,
+        resumen=f"Siniestro N.º {siniestro.numero}: actualizó {' y '.join(etiquetas)}",
+        datos={
+            "tipo": "siniestro",
+            "siniestro_id": siniestro.pk,
+            "cambios": {
+                EdicionSiniestro.Campo(c).label: {"antes": antes, "despues": despues}
+                for c, (antes, despues) in cambios.items()
+            },
         },
     )
     return siniestro

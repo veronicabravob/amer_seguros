@@ -20,7 +20,8 @@ export const CRITERIOS_AGRUPACION = ['Por cliente', 'Por ramo', 'Por aseguradora
 
 export const MENSAJE_OBLIGATORIO = 'Este campo es obligatorio';
 export const MENSAJE_FIN = 'La fecha de fin debe ser posterior al inicio';
-export const MENSAJE_EXPEDICION = 'La fecha de expedición no puede ser posterior al inicio';
+/** HU-051: la expedición se captura siempre (no se propone hoy ni el inicio). */
+export const MENSAJE_EXPEDICION_OBLIGATORIA = 'La fecha de expedición es obligatoria';
 export const MENSAJE_PRIMA = 'La prima debe ser mayor que cero';
 export const MENSAJE_ASEGURADOS = 'Debe haber al menos un asegurado';
 
@@ -145,9 +146,8 @@ export function validarPaso(paso: number, f: FormularioPoliza, contexto: Context
   }
   if (paso === 4) {
     if (f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
-    if (!vacio(f.fecha_expedicion) && !vacio(f.fecha_inicio) && f.fecha_expedicion > f.fecha_inicio) {
-      e.fecha_expedicion = MENSAJE_EXPEDICION;
-    }
+    // HU-051: obligatoria; desde el ajuste del 06-dic puede ser posterior al inicio.
+    if (vacio(f.fecha_expedicion)) e.fecha_expedicion = MENSAJE_EXPEDICION_OBLIGATORIA;
   }
   return e;
 }
@@ -231,23 +231,50 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
 export type ArchivosDocumentos = Partial<Record<DocumentoExigible, File | null>>;
 
 /**
+ * HU-052: un documento adicional (tipo «Otro») con el nombre que lo identifica («Cámara de
+ * comercio», «Pagaré»…). `clave` sólo identifica la fila en la pantalla.
+ */
+export type OtroDocumento = { clave: number; archivo: File; nombre: string };
+
+/** HU-052: el backend admite hasta 120 caracteres por nombre y 20 documentos adicionales. */
+export const MAX_NOMBRE_DOCUMENTO = 120;
+export const MAX_OTROS_DOCUMENTOS = 20;
+export const MENSAJE_NOMBRE_DOCUMENTO = 'Escribe el nombre del documento (p. ej. «Cámara de comercio»)';
+
+/** Campo de los errores del API para el documento adicional `indice`: `otro_documento_<i>`. */
+export const campoOtroDocumento = (indice: number) => `otro_documento_${indice}`;
+
+/**
  * HU-032 D3: el multipart de la emisión con documentos: `datos` lleva el mismo JSON de
  * `POST /api/polizas` y cada archivo va en `documento_<tipo>`.
  */
-export function formularioConDocumentos(f: FormularioPoliza, archivos: ArchivosDocumentos): FormData {
+export function formularioConDocumentos(
+  f: FormularioPoliza,
+  archivos: ArchivosDocumentos,
+  otros: readonly OtroDocumento[] = [],
+): FormData {
   const formulario = new FormData();
   formulario.append('datos', JSON.stringify(cuerpoDeEmision(f)));
   for (const [tipo, archivo] of Object.entries(archivos) as [DocumentoExigible, File | null][]) {
     if (archivo) formulario.append(campoDocumento(tipo), archivo);
   }
+  // HU-052: cada adicional en `otros_documentos` y sus nombres, en el mismo orden, en JSON.
+  if (otros.length > 0) {
+    for (const otro of otros) formulario.append('otros_documentos', otro.archivo);
+    formulario.append('otros_nombres', JSON.stringify(otros.map((o) => o.nombre.trim())));
+  }
   return formulario;
 }
 
 /** `POST /api/polizas/con-documentos`: la emisión siempre viaja con sus documentos (D3). */
-export function emitirPoliza(f: FormularioPoliza, archivos: ArchivosDocumentos = {}): Promise<PolizaDetalle> {
+export function emitirPoliza(
+  f: FormularioPoliza,
+  archivos: ArchivosDocumentos = {},
+  otros: readonly OtroDocumento[] = [],
+): Promise<PolizaDetalle> {
   return pedir<PolizaDetalle>('/polizas/con-documentos', {
     metodo: 'POST',
-    cuerpo: formularioConDocumentos(f, archivos),
+    cuerpo: formularioConDocumentos(f, archivos, otros),
   });
 }
 
@@ -402,9 +429,10 @@ export function renovarPoliza(
   id: number,
   f: FormularioPoliza,
   archivos: ArchivosDocumentos = {},
+  otros: readonly OtroDocumento[] = [],
 ): Promise<PolizaDetalle> {
   return pedir<PolizaDetalle>(`/polizas/${id}/renovar/con-documentos`, {
     metodo: 'POST',
-    cuerpo: formularioConDocumentos(f, archivos),
+    cuerpo: formularioConDocumentos(f, archivos, otros),
   });
 }

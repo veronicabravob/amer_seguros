@@ -15,6 +15,7 @@ from . import anexos, archivos, cobros, historial, siniestros
 from .schemas_expediente import (
     AnexoIn,
     AnexoOut,
+    ArchivoDescripcionIn,
     ArchivoOut,
     BitacoraCobroOut,
     EntradaHistorialOut,
@@ -24,6 +25,7 @@ from .schemas_expediente import (
     PagoIn,
     PagoOut,
     PeriodicidadIn,
+    SiniestroGestionIn,
     SiniestroIn,
     SiniestroOut,
 )
@@ -88,13 +90,19 @@ def cargar_archivo(
     poliza_id: int,
     archivo: UploadedFile | None = File(None),
     tipo_documento: str | None = Form(None),
+    descripcion: str | None = Form(None),
 ):
     """PDF, JPG, PNG, DOCX o XLSX de hasta 70 MB, validado por contenido → 201; si no, 422.
 
     `tipo_documento` (opcional, HU-032): `poliza`, `tarjeta_propiedad`, `cedula`, `contrato`
     (HU-044) u `otro`; otro valor → 422 en `tipo_documento`.
+
+    `descripcion` (HU-052): el nombre del documento («Cámara de comercio»), hasta 120 caracteres;
+    obligatorio con el tipo `otro` (422 en `descripcion`).
     """
-    registro = archivos.subir(request.auth, poliza_id, archivo, request, tipo_documento)
+    registro = archivos.subir(
+        request.auth, poliza_id, archivo, request, tipo_documento, descripcion
+    )
     return Status(201, registro)
 
 
@@ -105,8 +113,21 @@ def cargar_archivo(
 )
 @requiere_permiso("polizas.ver")
 def descargar_archivo(request, archivo_id: int):
-    """El documento tal cual se cargó, como adjunto con su nombre original. Eliminado → 404."""
-    return adjuntos.respuesta_descarga(archivos.para_descargar(request.auth, archivo_id))
+    """El documento tal cual se cargó, como adjunto. Se nombra con el nombre del documento y la
+    extensión del original (HU-052) o, si no tiene, con el nombre original. Eliminado → 404."""
+    registro = archivos.para_descargar(request.auth, archivo_id)
+    return adjuntos.respuesta_descarga(registro, archivos.nombre_descarga(registro))
+
+
+@archivos_router.patch(
+    "/{archivo_id}",
+    response={200: ArchivoOut, **ERRORES_LECTURA},
+    summary="Cambiar el nombre del documento de un archivo (HU-052)",
+)
+@requiere_permiso("polizas.editar")
+def renombrar_archivo(request, archivo_id: int, data: ArchivoDescripcionIn):
+    """Vacío sólo si el archivo no es de tipo «Otro» (422). El cambio queda en la actividad."""
+    return archivos.renombrar(request.auth, archivo_id, data.descripcion, request)
 
 
 @archivos_router.delete(
@@ -208,6 +229,18 @@ def registrar_siniestro(request, poliza_id: int, data: SiniestroIn):
 def cambiar_estado_siniestro(request, siniestro_id: int, data: EstadoSiniestroIn):
     """Cualquier estado activo del catálogo distinto del actual; deja autor y fecha."""
     return siniestros.cambiar_estado(request.auth, siniestro_id, data.estado_id, request)
+
+
+@siniestros_router.patch(
+    "/{siniestro_id}",
+    response={200: SiniestroOut, **ERRORES_ESCRITURA},
+    summary="Número de radicado y observación de la gestión del siniestro (HU-053)",
+)
+@requiere_permiso("polizas.editar")
+def actualizar_gestion_siniestro(request, siniestro_id: int, data: SiniestroGestionIn):
+    """Sólo cambia los campos que vienen. Cada cambio queda con quién y cuándo en el siniestro
+    (`ediciones`) y en la actividad de la póliza. Radicado > 40 u observación > 2000 → 422."""
+    return siniestros.actualizar_gestion(request.auth, siniestro_id, data.dict(), request)
 
 
 @router.get(

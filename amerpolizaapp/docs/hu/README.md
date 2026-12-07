@@ -95,6 +95,9 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 
 ### E12 — Ajustes pedidos por AMER (02-dic)
 - [HU-049 — Perfil Técnico y nueva matriz de permisos](HU-049-perfil-tecnico.md)
+- [HU-051 — Fecha de expedición obligatoria al crear y renovar la póliza](HU-051-fecha-expedicion-obligatoria.md)
+- [HU-052 — Documentos adicionales con nombre](HU-052-documentos-adicionales-con-nombre.md)
+- [HU-053 — Siniestros: número de radicado y observación de la gestión](HU-053-siniestros-radicado-observacion.md)
 - [HU-054 — La prima del anexo es un valor adicional y cuenta en la producción del mes](HU-054-anexo-prima-adicional.md)
 - [HU-055 — Ramo principal y subramo en columnas separadas en la exportación](HU-055-ramo-subramo-exportacion.md)
 

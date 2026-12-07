@@ -6,9 +6,12 @@ lo decide `services.polizas_visibles` (design D4): todo usuario ve todas las sed
 Las rutas fijas (`resumen`) se declaran antes que las de `/{poliza_id}`.
 """
 
+import json
 from datetime import date
+from itertools import zip_longest
 
 import pydantic
+from django.core.exceptions import ValidationError
 from ninja import Field, File, Form, Query, Router, Schema, Status
 from ninja.errors import ValidationError as EntradaInvalida
 from ninja.files import UploadedFile
@@ -128,11 +131,29 @@ def _documentos(poliza, tarjeta, cedula, contrato=None) -> dict:
     }
 
 
+MENSAJE_OTROS_NOMBRES = "Los nombres de los documentos adicionales no son válidos"
+
+
+def _otros(archivos: list[UploadedFile] | None, nombres: str | None) -> list[tuple]:
+    """HU-052: `otros_documentos` (archivos) y `otros_nombres` (JSON con un nombre por archivo,
+    en el mismo orden) → `[(archivo, nombre)]`."""
+    try:
+        lista = json.loads(nombres) if nombres else []
+    except ValueError:
+        lista = None
+    if not isinstance(lista, list) or not all(isinstance(n, str) for n in lista):
+        raise ValidationError({"otros_nombres": MENSAJE_OTROS_NOMBRES})
+    return list(zip_longest(archivos or [], lista))
+
+
 DESCRIPCION_MULTIPART = (
     "`multipart/form-data`: `datos` lleva el mismo JSON de la emisión; `documento_poliza`, "
     "`documento_tarjeta_propiedad` y `documento_cedula`, los archivos (PDF, JPG, PNG, DOCX o XLSX "
     "de hasta 70 MB). Falta un documento obligatorio de la línea o no es válido → 422 en "
-    "`documento_<tipo>`. Atómico: si falla, no quedan ni la póliza ni archivos."
+    "`documento_<tipo>`. HU-052: `otros_documentos` (repetido) y `otros_nombres` (JSON con el "
+    "nombre de cada uno, en el mismo orden) para documentos adicionales de tipo «Otro»; sin nombre "
+    "o con un archivo no válido → 422 en `otro_documento_<i>`. Atómico: si falla, no quedan ni la "
+    "póliza ni archivos."
 )
 
 
@@ -150,6 +171,8 @@ def crear_con_documentos(
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
     documento_contrato: UploadedFile | None = File(None),
+    otros_documentos: list[UploadedFile] | None = File(None),
+    otros_nombres: str = Form(""),
 ):
     poliza = emision.crear_poliza(
         request.auth,
@@ -158,6 +181,7 @@ def crear_con_documentos(
         documentos=_documentos(
             documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
         ),
+        otros=_otros(otros_documentos, otros_nombres),
     )
     return Status(201, services.detalle(request.auth, poliza.pk))
 
@@ -409,6 +433,8 @@ def renovar_con_documentos(
     documento_tarjeta_propiedad: UploadedFile | None = File(None),
     documento_cedula: UploadedFile | None = File(None),
     documento_contrato: UploadedFile | None = File(None),
+    otros_documentos: list[UploadedFile] | None = File(None),
+    otros_nombres: str = Form(""),
 ):
     nueva = renovacion.renovar(
         request.auth,
@@ -418,5 +444,6 @@ def renovar_con_documentos(
         documentos=_documentos(
             documento_poliza, documento_tarjeta_propiedad, documento_cedula, documento_contrato
         ),
+        otros=_otros(otros_documentos, otros_nombres),
     )
     return Status(201, services.detalle(request.auth, nueva.pk))

@@ -113,7 +113,7 @@ test.describe('Requirement · Historial completo', () => {
     const { cuerpo: propuesta } = await llamarApi<{ datos: Record<string, unknown> }>(page, 'GET', `${base}/renovacion`);
     const { cliente_nombre: _n, ...datosRenovacion } = propuesta.datos;
     const numeroRenovacion = numeroUnico('REN');
-    expect((await llamarApi(page, 'POST', `${base}/renovar`, { ...datosRenovacion, numero: numeroRenovacion })).estado).toBe(201);
+    expect((await llamarApi(page, 'POST', `${base}/renovar`, { ...datosRenovacion, numero: numeroRenovacion, fecha_expedicion: masDias(0) })).estado).toBe(201);
 
     await page.goto(`/polizas/${poliza.id}`);
     await abrirPestana(page, 'bitacora');

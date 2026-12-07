@@ -132,6 +132,8 @@ export type ArchivoPoliza = {
   /** HU-032 D1: Póliza, Tarjeta de propiedad, Cédula u Otro; `null` en los anteriores. */
   tipo_documento: string | null;
   tipo_documento_texto: string | null;
+  /** HU-052: nombre del documento («Cámara de comercio»); `null` si no se le dio. */
+  descripcion: string | null;
   subido_por: string | null;
   subido_en: string;
 };
@@ -172,12 +174,23 @@ export function listarArchivos(polizaId: number, signal?: AbortSignal): Promise<
   return pedir<ArchivoPoliza[]>(`/polizas/${polizaId}/archivos`, { signal });
 }
 
-/** Multipart con `archivo` y, si se eligió, `tipo_documento` (HU-032). */
-export function subirArchivo(polizaId: number, archivo: File, tipoDocumento = ''): Promise<ArchivoPoliza> {
+/** Multipart con `archivo` y, si se eligieron, `tipo_documento` (HU-032) y `descripcion` (HU-052). */
+export function subirArchivo(
+  polizaId: number,
+  archivo: File,
+  tipoDocumento = '',
+  descripcion = '',
+): Promise<ArchivoPoliza> {
   const formulario = new FormData();
   formulario.append('archivo', archivo);
   if (tipoDocumento !== '') formulario.append('tipo_documento', tipoDocumento);
+  if (descripcion.trim() !== '') formulario.append('descripcion', descripcion.trim());
   return pedir<ArchivoPoliza>(`/polizas/${polizaId}/archivos`, { metodo: 'POST', cuerpo: formulario });
+}
+
+/** HU-052: cambia el nombre del documento (vacío lo quita, salvo en el tipo «Otro»). */
+export function renombrarArchivo(id: number, descripcion: string): Promise<ArchivoPoliza> {
+  return pedir<ArchivoPoliza>(`/archivos/${id}`, { metodo: 'PATCH', cuerpo: { descripcion: descripcion.trim() } });
 }
 
 export function eliminarArchivo(id: number): Promise<void> {
@@ -438,6 +451,17 @@ export type CambioSiniestro = {
   fecha: string;
 };
 
+/** HU-053: un cambio del número de radicado o de la observación, con quién y cuándo. */
+export type EdicionSiniestro = {
+  id: number;
+  campo: 'numero_radicado' | 'observacion';
+  campo_texto: string;
+  antes: string;
+  despues: string;
+  usuario: string | null;
+  fecha: string;
+};
+
 export type Siniestro = {
   id: number;
   numero: number;
@@ -446,8 +470,13 @@ export type Siniestro = {
   valor_reclamado: string;
   estado: EstadoSiniestroRef;
   fuera_de_vigencia: boolean;
+  /** HU-053: radicado ante la aseguradora ('' si aún no se radica) y nota de la gestión. */
+  numero_radicado: string;
+  observacion: string;
   /** Traza de estados, del más reciente al más antiguo (RN-1). */
   cambios: CambioSiniestro[];
+  /** HU-053: cambios de radicado y observación, del más reciente al más antiguo. */
+  ediciones: EdicionSiniestro[];
 };
 
 export type EntradaSiniestro = {
@@ -455,7 +484,22 @@ export type EntradaSiniestro = {
   descripcion: string;
   valor_reclamado: string | null;
   confirmar_fuera_de_vigencia: boolean;
+  /** HU-053: opcionales al registrar. */
+  numero_radicado?: string;
+  observacion?: string;
 };
+
+/** HU-053: límites del backend. */
+export const MAX_RADICADO = 40;
+export const MAX_OBSERVACION_SINIESTRO = 2000;
+
+/** HU-053: `PATCH /api/siniestros/{id}`; sólo cambia lo que se envía. */
+export function actualizarGestionSiniestro(
+  id: number,
+  gestion: { numero_radicado?: string; observacion?: string },
+): Promise<Siniestro> {
+  return pedir<Siniestro>(`/siniestros/${id}`, { metodo: 'PATCH', cuerpo: gestion });
+}
 
 export function listarSiniestros(polizaId: number, signal?: AbortSignal): Promise<Siniestro[]> {
   return pedir<Siniestro[]>(`/polizas/${polizaId}/siniestros`, { signal });
