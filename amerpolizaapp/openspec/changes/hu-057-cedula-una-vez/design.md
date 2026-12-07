@@ -46,6 +46,13 @@ una en sus pólizas, copia la más reciente. Por omisión sólo informa cuántas
 necesario para la regla (D1); sólo completa las fichas. No se ejecuta sobre datos reales en este
 cambio.
 
+### D4 — Renovación: la ficha sigue primero
+
+Se conserva el orden de HU-032 D5 (ficha → póliza anterior). Como la emisión ahora deja la cédula
+en la ficha (D2), la renovación de una póliza emitida desde HU-057 ya no copia la cédula a su
+expediente: cuenta desde la ficha. Se ajusta el escenario «Renovación con los documentos de la
+anterior» de `documentos-obligatorios`.
+
 ## Risks / Trade-offs
 
 - [Una cédula equivocada cargada en una póliza cuenta para todas las del cliente] → se corrige

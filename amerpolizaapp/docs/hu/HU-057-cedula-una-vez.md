@@ -61,6 +61,8 @@ las fichas.
   la póliza ni al revés; mientras quede alguna, la cédula cuenta como entregada.
 - RN-3 — Las demás exigencias (póliza, tarjeta de propiedad, contrato) no cambian: se piden con
   cada póliza (salvo la herencia de la renovación, HU-032).
+- RN-4 — En la renovación la cédula de la ficha sigue teniendo prioridad (HU-032 D5): como la
+  emisión ya la dejó en la ficha, la renovación no lleva otra copia de la cédula en su expediente.
 
 ## Datos y API
 

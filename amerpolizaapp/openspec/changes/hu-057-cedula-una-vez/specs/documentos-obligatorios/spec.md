@@ -20,6 +20,27 @@ ficha. La copia y el original SHALL eliminarse por separado.
 - **WHEN** se emite una póliza cargando la cédula de un cliente que no tiene cédula en su ficha
 - **THEN** la póliza tiene la cédula en sus archivos y la ficha del cliente tiene una copia
 
+### Requirement: La renovación exige los documentos y hereda los del vehículo y el tomador
+Renovar una póliza de una línea con documentos obligatorios SHALL exigir los mismos documentos.
+La tarjeta de propiedad, la cédula y el contrato que tenga la póliza anterior (o la cédula de la
+ficha del cliente) SHALL contar automáticamente; los de la póliza anterior SHALL copiarse a la
+nueva, salvo la cédula cuando la ficha del tomador ya tiene la suya (HU-032 D5: la ficha tiene
+prioridad y no se duplica; desde HU-057 la emisión deja la cédula en la ficha). El contrato de la
+póliza anterior SHALL copiarse aunque la línea no lo exija, salvo que se cargue otro con la
+renovación. El documento Póliza SHALL cargarse siempre con la renovación.
+
+#### Scenario: Renovación con los documentos de la anterior
+- **WHEN** se renueva una póliza de autos emitida con tarjeta de propiedad y cédula, cargando sólo la póliza nueva
+- **THEN** la renovación se crea, su expediente tiene la póliza nueva y una copia de la tarjeta de propiedad, y la cédula cuenta desde la ficha del cliente
+
+#### Scenario: Renovación sin la póliza nueva
+- **WHEN** se renueva una póliza de autos sin cargar el documento Póliza
+- **THEN** el sistema responde 422 en `documento_poliza` y no crea la renovación
+
+#### Scenario: Renovación de cumplimiento con el mismo contrato
+- **WHEN** se renueva una póliza que tiene su contrato sin cargar uno nuevo
+- **THEN** la renovación lleva una copia del contrato, que cuenta como entregado si la línea lo exige
+
 ### Requirement: Indicador de documentos pendientes
 Las pólizas existentes no SHALL bloquearse por documentos faltantes, ni cambiar su ramo o eliminar
 uno de sus archivos SHALL impedirse. Una póliza cuya línea exige documentos que no tiene (sin

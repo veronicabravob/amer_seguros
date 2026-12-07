@@ -292,7 +292,8 @@ test.describe('Requirement · La renovación exige los documentos y hereda los d
     await page.getByTestId('paso-4').click();
 
     await expect(page.getByTestId('documento-tarjeta_propiedad-cumplido')).toHaveText('Se toma de la póliza anterior');
-    await expect(page.getByTestId('documento-cedula-cumplido')).toHaveText('Se toma de la póliza anterior');
+    // HU-057: la emisión de la anterior dejó la cédula en la ficha, que tiene prioridad (HU-032 D5).
+    await expect(page.getByTestId('documento-cedula-cumplido')).toHaveText('Ya está en la ficha del cliente');
     await cargarDocumentosEnAsistente(page, ['poliza']);
     await page.screenshot({ path: testInfo.outputPath('hu-032-renovacion-paso4.png'), fullPage: true });
     await page.getByTestId('btn-confirmar-poliza').click();
@@ -300,9 +301,9 @@ test.describe('Requirement · La renovación exige los documentos y hereda los d
     await expect(page.getByTestId('poliza-numero')).toHaveText(numero);
     await expect(page.getByTestId('poliza-documentos-pendientes')).toHaveCount(0);
     await abrirPestana(page, 'archivos');
-    await expect(page.getByTestId('archivo-fila')).toHaveCount(3);
+    await expect(page.getByTestId('archivo-fila')).toHaveCount(2);
     const nombres = (await page.getByTestId('archivo-nombre').allTextContents()).sort();
-    expect(nombres).toEqual(['cedula-ficticio.pdf', 'poliza-ficticio.pdf', 'tarjeta_propiedad-ficticio.pdf']);
+    expect(nombres).toEqual(['poliza-ficticio.pdf', 'tarjeta_propiedad-ficticio.pdf']);
     await page.screenshot({ path: testInfo.outputPath('hu-032-renovacion-archivos.png'), fullPage: true });
   });
 
@@ -360,11 +361,18 @@ test.describe('Requirement · Indicador de documentos pendientes', () => {
 
     await page.goto('/polizas');
     await expect(page.getByTestId('poliza-fila').first()).toBeVisible();
-    await page.getByTestId('poliza-filtro-documentos').selectOption('pendientes');
+    // Se cuenta después de la respuesta filtrada: antes la tabla todavía es la de sin filtro.
+    const [filtrada] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/polizas' && new URL(r.url()).searchParams.get('documentos') === 'pendientes',
+      ),
+      page.getByTestId('poliza-filtro-documentos').selectOption('pendientes'),
+    ]);
 
     await expect(page).toHaveURL(/documentos=pendientes/);
+    const { resultados } = (await filtrada.json()) as { resultados: unknown[] };
     const filas = page.getByTestId('poliza-fila');
-    await expect(filas.first()).toBeVisible();
+    await expect(filas).toHaveCount(resultados.length);
     const cantidad = await filas.count();
     for (let i = 0; i < cantidad; i += 1) {
       await expect(filas.nth(i).getByTestId('poliza-tag-documentos')).toHaveText('DOCS');
