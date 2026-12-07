@@ -54,8 +54,9 @@ esos valores y la devolución no puede dejar la prima neta de la póliza en cero
 ### CA-3 — Fechas del anexo
 **CUANDO** se registra un anexo
 **ENTONCES** la **fecha de expedición** y la **fecha de inicio** son obligatorias; el inicio debe
-estar dentro de la vigencia de la póliza, la expedición no puede ser posterior al inicio ni
-anterior a la expedición de la póliza, y ambas entre los años 1900 y 2100 (422 en el campo).
+estar dentro de la vigencia de la póliza y ambas entre los años 1900 y 2100 (422 en el campo).
+La expedición es libre frente al inicio del anexo y a la expedición de la póliza (ajuste de
+AMER del 06-dic, ver HU-051).
 
 ### CA-4 — Lo que se cobra
 **CUANDO** el anexo tiene prima

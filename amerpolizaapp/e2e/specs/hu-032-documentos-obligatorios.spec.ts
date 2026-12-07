@@ -54,6 +54,7 @@ async function datosAutos(page: Page, extra: Record<string, unknown> = {}) {
     cliente_id: await crearClientePorApi(page),
     ...(await configAutos(page)),
     fecha_inicio: masDias(0),
+    fecha_expedicion: (extra.fecha_inicio as string | undefined) ?? masDias(0), // HU-051: obligatoria
     fecha_fin: masDias(365),
     riesgo: 'Placa FIC-032',
     prima_neta: '1000000',
@@ -80,6 +81,7 @@ async function asistenteHastaElPasoCuatro(page: Page, clienteId: number): Promis
   await page.getByTestId('campo-prima_neta').fill('1000000');
   await page.getByTestId('btn-siguiente').click();
   await expect(page.getByTestId('paso-actual')).toHaveText('Paso 4 de 4');
+  await page.getByTestId('campo-fecha_expedicion').fill(masDias(0)); // HU-051: obligatoria
   await expect(page.getByTestId('documentos-obligatorios')).toBeVisible();
   return numero;
 }
@@ -234,6 +236,7 @@ test.describe('Requirement · La emisión exige los documentos de la línea', ()
       aseguradora_id: cumplimiento.comisiones[0].aseguradora_id,
       ramo_id: cumplimiento.id,
       fecha_inicio: masDias(0),
+      fecha_expedicion: masDias(0), // HU-051: obligatoria
       fecha_fin: masDias(365),
       riesgo: 'Contrato ficticio',
       prima_neta: '1000000',
@@ -290,6 +293,7 @@ test.describe('Requirement · La renovación exige los documentos y hereda los d
     const numero = numeroUnico('REN32');
     await page.getByTestId('campo-numero').fill(numero);
     await page.getByTestId('paso-4').click();
+    await page.getByTestId('campo-fecha_expedicion').fill(masDias(0)); // HU-051: obligatoria
 
     await expect(page.getByTestId('documento-tarjeta_propiedad-cumplido')).toHaveText('Se toma de la póliza anterior');
     // HU-057: la emisión de la anterior dejó la cédula en la ficha, que tiene prioridad (HU-032 D5).
@@ -319,7 +323,7 @@ test.describe('Requirement · La renovación exige los documentos y hereda los d
 
     const { estado, cuerpo } = await emitirConDocumentosPorApi<{ campo: string }>(
       page,
-      { ...datos, numero: numeroUnico('REN32') },
+      { ...datos, numero: numeroUnico('REN32'), fecha_expedicion: masDias(0) },
       [],
       `/polizas/${origen.id}/renovar/con-documentos`,
     );

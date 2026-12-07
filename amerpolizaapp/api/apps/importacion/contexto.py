@@ -175,7 +175,7 @@ def persistir(
     """Valida los campos y guarda si es nuevo o cambió. Cuenta el resultado.
 
     Valida con `clean_fields` (longitudes, opciones, rangos) y no con `full_clean`: las reglas
-    de `clean()` del alta en pantalla (p. ej. expedición no posterior al inicio) no aplican a la
+    de `clean()` del alta en pantalla (p. ej. la prima mayor que cero) no aplican a la
     historia que ya existe; quien llama las reporta como advertencias. Un error deja la fila sin
     importar (`False`) y no aborta la corrida.
     """

@@ -63,6 +63,7 @@ def emitir(admin, config, crear_cliente_poliza):
             "cliente_id": crear_cliente_poliza(nombre="Tomador Ficticio SAS").pk,
             "aseguradora_id": aseguradora.pk,
             "ramo_id": ramo.pk,
+            "fecha_expedicion": HOY,  # HU-051: obligatoria
             "fecha_inicio": HOY,
             "fecha_fin": HOY + timedelta(days=365),
             "riesgo": "Placa FIC-056",
@@ -286,6 +287,16 @@ def test_hu056_ca2_fin_antes_del_inicio_responde_422(emitir, admin):
     with pytest.raises(ValidationError) as error:
         edicion.editar(admin, poliza.pk, {"fecha_fin": HOY - timedelta(days=1)})
     assert "fecha_fin" in error.value.message_dict
+
+
+def test_hu056_hu051_la_expedicion_es_obligatoria_y_puede_ser_posterior_al_inicio(emitir, admin):
+    poliza = emitir()
+    with pytest.raises(ValidationError) as error:
+        edicion.editar(admin, poliza.pk, {"fecha_expedicion": None})
+    assert error.value.message_dict["fecha_expedicion"] == [emision.MENSAJE_EXPEDICION_OBLIGATORIA]
+    posterior = poliza.fecha_inicio + timedelta(days=10)
+    edicion.editar(admin, poliza.pk, {"fecha_expedicion": posterior})
+    assert releer(poliza).fecha_expedicion == posterior
 
 
 def test_hu056_ca5_vigencia_que_deja_un_anexo_por_fuera(emitir, admin):

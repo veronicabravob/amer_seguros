@@ -353,7 +353,7 @@ export default function PolizaEditPage() {
                 data-testid="campo-fecha_fin"
               />
             </Campo>
-            <Campo id="fecha_expedicion" label="Fecha de expedición" error={err('fecha_expedicion')}>
+            <Campo id="fecha_expedicion" label="Fecha de expedición" requerido error={err('fecha_expedicion')}>
               <input
                 id="fecha_expedicion"
                 type="date"

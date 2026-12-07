@@ -117,6 +117,17 @@ test.describe('Requirement · Validaciones de la emisión al editar', () => {
     expect((await detallePorApi(page, segunda.id)).numero).toBe(segunda.numero);
   });
 
+  test('@regresion Expedición vacía o posterior al inicio', async ({ page }) => {
+    const poliza = await emitirPolizaPropia(page);
+
+    const vacia = await editarPorApi(page, poliza.id, { fecha_expedicion: null });
+    expect(vacia.estado).toBe(422);
+    expect(vacia.cuerpo.campo).toBe('fecha_expedicion');
+
+    const posterior = await editarPorApi(page, poliza.id, { fecha_expedicion: masDias(5) });
+    expect(posterior.estado, JSON.stringify(posterior.cuerpo)).toBe(200);
+  });
+
   test('@regresion Prima en cero', async ({ page }) => {
     const poliza = await emitirPolizaPropia(page);
 

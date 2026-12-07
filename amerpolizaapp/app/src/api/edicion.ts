@@ -4,7 +4,7 @@
  */
 
 import { pedir } from './client';
-import { MENSAJE_FIN, MENSAJE_OBLIGATORIO, MENSAJE_PRIMA, soloDigitos, porcentajeDe } from './emision';
+import { MENSAJE_EXPEDICION_OBLIGATORIA, MENSAJE_FIN, MENSAJE_OBLIGATORIO, MENSAJE_PRIMA, soloDigitos, porcentajeDe } from './emision';
 import type { Periodicidad } from './expediente';
 import type { PolizaDetalle } from './polizas';
 
@@ -240,6 +240,8 @@ export function validarEdicion(
   if (cambiado('vendedor_id') && f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
   if (cambiado('fecha_inicio') && vacio(f.fecha_inicio)) e.fecha_inicio = MENSAJE_OBLIGATORIO;
   if (cambiado('fecha_fin') && vacio(f.fecha_fin)) e.fecha_fin = MENSAJE_OBLIGATORIO;
+  // HU-051: la expedición es obligatoria y puede ser posterior al inicio.
+  if (cambiado('fecha_expedicion') && vacio(f.fecha_expedicion)) e.fecha_expedicion = MENSAJE_EXPEDICION_OBLIGATORIA;
   if ((cambiado('fecha_inicio') || cambiado('fecha_fin')) && !e.fecha_inicio && !e.fecha_fin && f.fecha_fin <= f.fecha_inicio) {
     e.fecha_fin = MENSAJE_FIN;
   }

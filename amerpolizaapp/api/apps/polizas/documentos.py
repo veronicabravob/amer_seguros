@@ -8,6 +8,8 @@
   escribir nada.
 - `adjuntar(...)`: guarda los cargados y copia los heredados de la póliza anterior, con su
   evento en la actividad. Debe correr dentro de `adjuntos.atomico()` (D3).
+- `verificar_otros(otros)` y `adjuntar_otros(...)` (HU-052): documentos adicionales de tipo «Otro»
+  con su nombre (cámara de comercio, pagaré, factura…), tantos como se necesiten.
 - `pendientes(poliza)`, `pendientes_por_poliza(polizas)` y `condicion_pendientes()`: lo que le
   falta a una póliza ya registrada, calculado y nunca guardado (D6).
 
@@ -34,7 +36,7 @@ from apps.core import adjuntos
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 
-from .models import ArchivoPoliza, Poliza
+from .models import LARGO_DESCRIPCION_ARCHIVO, ArchivoPoliza, Poliza
 
 TIPOS = TipoDocumentoPoliza
 CEDULA = TIPOS.CEDULA
@@ -230,6 +232,82 @@ def adjuntar(
                 f"de la póliza {origen.numero}",
             )
             guardados.append(registro)
+    return guardados
+
+
+# --- HU-052: otros documentos con nombre ---------------------------------------------------
+
+MENSAJE_DESCRIPCION_OBLIGATORIA = "Escribe el nombre del documento (p. ej. «Cámara de comercio»)"
+MENSAJE_DESCRIPCION_LARGA = (
+    f"El nombre del documento admite hasta {LARGO_DESCRIPCION_ARCHIVO} caracteres"
+)
+
+
+def limpiar_descripcion(valor: str | None, tipo: str = "", campo: str = "descripcion") -> str:
+    """HU-052: espacios normalizados, hasta 120 caracteres; obligatoria en el tipo «Otro»."""
+    texto = " ".join("".join(c for c in (valor or "") if c.isprintable()).split())
+    if len(texto) > LARGO_DESCRIPCION_ARCHIVO:
+        raise ValidationError({campo: MENSAJE_DESCRIPCION_LARGA})
+    if not texto and tipo == TIPOS.OTRO:
+        raise ValidationError({campo: MENSAJE_DESCRIPCION_OBLIGATORIA})
+    return texto
+
+
+# Tope de documentos adicionales por emisión (cada uno hasta 70 MB).
+MAXIMO_OTROS = 20
+MENSAJE_MAXIMO_OTROS = f"Puedes cargar hasta {MAXIMO_OTROS} documentos adicionales a la vez"
+
+
+def campo_otro(indice: int) -> str:
+    """Campo de los errores del documento adicional `indice` (desde 0): `otro_documento_<i>`."""
+    return f"otro_documento_{indice}"
+
+
+def verificar_otros(otros: list[tuple[UploadedFile | None, str | None]]) -> list[tuple]:
+    """422 en `otro_documento_<i>` si falta el archivo, el nombre o el archivo no es válido.
+
+    Devuelve `[(archivo, nombre limpio)]` listo para `adjuntar_otros`.
+    """
+    if len(otros) > MAXIMO_OTROS:
+        raise ValidationError({"otros_documentos": MENSAJE_MAXIMO_OTROS})
+    errores, limpios = {}, []
+    for indice, (archivo, nombre) in enumerate(otros):
+        campo_i = campo_otro(indice)
+        try:
+            texto = limpiar_descripcion(nombre, TIPOS.OTRO, campo_i)
+            adjuntos.validar(archivo)
+        except ValidationError as error:
+            mensajes = error.message_dict
+            errores[campo_i] = (mensajes.get(campo_i) or mensajes.get("archivo"))[0]
+            continue
+        limpios.append((archivo, texto))
+    if errores:
+        raise ValidationError(errores)
+    return limpios
+
+
+def adjuntar_otros(usuario, poliza: Poliza, otros: list[tuple]) -> list[ArchivoPoliza]:
+    """Guarda los documentos adicionales (tipo «Otro») con su nombre. Dentro de `atomico()`."""
+    guardados = []
+    for archivo, nombre in otros:
+        registro = adjuntos.preparar(
+            ArchivoPoliza(poliza=poliza, tipo_documento=TIPOS.OTRO, descripcion=nombre), archivo
+        )
+        guardar(registro, usuario)
+        registrar_evento(
+            usuario,
+            Bitacora.Accion.CREAR,
+            poliza,
+            resumen=f"Cargó el archivo {nombre} ({registro.nombre})",
+            datos={
+                "tipo": "archivo",
+                "archivo_id": registro.pk,
+                "nombre": registro.nombre,
+                "tipo_documento": TIPOS.OTRO,
+                "descripcion": nombre,
+            },
+        )
+        guardados.append(registro)
     return guardados
 
 

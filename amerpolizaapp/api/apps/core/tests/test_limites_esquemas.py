@@ -36,9 +36,24 @@ from apps.comisiones.models import ComisionAnualVendedor, Vendedor
 from apps.comisiones.schemas import ComisionAnualIn, VendedorIn
 from apps.parametros.models import Cobertura, EstadoSiniestro, MotivoPoliza
 from apps.parametros.schemas import CatalogoIn, EstadoSiniestroIn, MotivoIn
-from apps.polizas.models import Anexo, GestionCobro, PagoCobro, Poliza, RiesgoPoliza, Siniestro
+from apps.polizas.models import (
+    Anexo,
+    ArchivoPoliza,
+    GestionCobro,
+    PagoCobro,
+    Poliza,
+    RiesgoPoliza,
+    Siniestro,
+)
 from apps.polizas.schemas import PolizaIn
-from apps.polizas.schemas_expediente import AnexoIn, GestionIn, PagoIn, SiniestroIn
+from apps.polizas.schemas_expediente import (
+    AnexoIn,
+    ArchivoDescripcionIn,
+    GestionIn,
+    PagoIn,
+    SiniestroGestionIn,
+    SiniestroIn,
+)
 from apps.polizas.schemas_riesgos import RetiroRiesgoIn, RiesgoIn
 from apps.sedes.models import Sede
 from apps.sedes.schemas import SedeIn
@@ -66,6 +81,8 @@ PARES = [
     (GestionIn, GestionCobro),
     (PagoIn, PagoCobro),
     (SiniestroIn, Siniestro),
+    (SiniestroGestionIn, Siniestro),  # HU-053
+    (ArchivoDescripcionIn, ArchivoPoliza),  # HU-052
     (RiesgoIn, RiesgoPoliza),  # HU-050
     (RetiroRiesgoIn, RiesgoPoliza),
     (SedeIn, Sede),

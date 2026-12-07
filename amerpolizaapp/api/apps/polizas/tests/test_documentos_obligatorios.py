@@ -82,7 +82,7 @@ def datos(config, tomador):
     ramo, aseguradora = config
 
     def _datos(**extra):
-        return {
+        datos = {
             "tipo": "Individual",
             "numero": "AUT-3201-26",
             "cliente_id": tomador.pk,
@@ -94,6 +94,9 @@ def datos(config, tomador):
             "prima_neta": D("1000000"),
             **extra,
         }
+        # HU-051: obligatoria; por omisión, hoy o el inicio si es anterior.
+        datos.setdefault("fecha_expedicion", min(HOY, datos.get("fecha_inicio") or HOY))
+        return datos
 
     return _datos
 
@@ -428,7 +431,8 @@ def origen(autos, admin, config, crear_poliza):
 def _datos_renovacion(admin, origen, **extra):
     propuesta = renovacion.propuesta(admin, origen.pk)
     datos = {k: v for k, v in propuesta["datos"].items() if k != "cliente_nombre"}
-    return {**datos, "numero": "REN-3201-27", **extra}
+    expedicion = min(HOY, datos["fecha_inicio"])  # HU-051: obligatoria
+    return {**datos, "numero": "REN-3201-27", "fecha_expedicion": expedicion, **extra}
 
 
 def test_hu032_d5_renovar_copia_tarjeta_y_cedula_y_exige_la_poliza(admin, origen, medios):

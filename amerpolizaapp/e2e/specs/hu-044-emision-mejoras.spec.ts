@@ -64,6 +64,7 @@ async function hastaElPasoCuatro(page: Page, clienteId: number, observaciones = 
   await page.getByTestId('campo-prima_neta').fill('1000000');
   await page.getByTestId('btn-siguiente').click();
   await expect(page.getByTestId('paso-actual')).toHaveText('Paso 4 de 4');
+  await page.getByTestId('campo-fecha_expedicion').fill(masDias(0)); // HU-051: obligatoria
   return numero;
 }
 
@@ -115,6 +116,7 @@ test.describe('Requirement · Número de póliza único', () => {
       aseguradora_id: otra.id,
       ramo_id: ramos.cuerpo.find((r) => r.subramo === 'Vehículos livianos')!.id,
       fecha_inicio: masDias(0),
+      fecha_expedicion: masDias(0), // HU-051: obligatoria
       fecha_fin: masDias(365),
       riesgo: 'Placa FIC-044',
       prima_neta: '1000000',
@@ -333,6 +335,7 @@ test.describe('Requirement · Documentos obligatorios configurables por ramo pri
       aseguradora_id,
       ramo_id: ramo.cuerpo.id,
       fecha_inicio: masDias(0),
+      fecha_expedicion: masDias(0), // HU-051: obligatoria
       fecha_fin: masDias(365),
       riesgo: 'Contrato de obra ficticio',
       prima_neta: '1000000',

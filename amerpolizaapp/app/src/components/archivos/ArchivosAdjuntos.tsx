@@ -3,6 +3,10 @@
  *
  * La usan la pestaña "Archivos" de la póliza y la sección "Archivos del cliente" de su ficha; de
  * dónde salen los datos lo decide `fuente`.
+ *
+ * HU-052 (`conDescripcion`): cada archivo puede llevar el nombre del documento («Cámara de
+ * comercio», «Pagaré»…), obligatorio en el tipo «Otro». Se muestra como etiqueta principal (el
+ * nombre original queda debajo), nombra la descarga y se puede cambiar después.
  */
 
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -21,16 +25,36 @@ export type Adjunto = {
   subido_en: string;
   /** HU-031 / HU-032: tipo de documento del archivo (cliente o póliza). */
   tipo_documento_texto?: string | null;
+  /** HU-052: nombre del documento; `null` o ausente si no se le dio. */
+  descripcion?: string | null;
 };
 
 export type FuenteAdjuntos<A extends Adjunto> = {
   /** Cambia cuando cambia el dueño (póliza o cliente): vuelve a consultar. */
   clave: string;
   listar: (signal: AbortSignal) => Promise<A[]>;
-  subir: (archivo: File, tipoDocumento: string) => Promise<A>;
+  subir: (archivo: File, tipoDocumento: string, descripcion: string) => Promise<A>;
   eliminar: (archivo: A) => Promise<void>;
   urlDescarga: (archivo: A) => string;
+  /** HU-052: cambia el nombre del documento; sin ella no se ofrece «Cambiar nombre». */
+  renombrar?: (archivo: A, descripcion: string) => Promise<A>;
 };
+
+/** HU-052: el backend admite hasta 120 caracteres. */
+const MAX_DESCRIPCION_ARCHIVO = 120;
+const MENSAJE_DESCRIPCION_ARCHIVO = 'Escribe el nombre del documento (p. ej. «Cámara de comercio»)';
+
+/** HU-052: lo que se muestra del archivo: el nombre del documento o, si no tiene, el original. */
+const nombreVisible = (a: Adjunto) => a.descripcion?.trim() || a.nombre;
+
+/** HU-052: «<nombre del documento>.<extensión del original>» (como la descarga del backend). */
+function nombreDescarga(a: Adjunto): string {
+  const descripcion = a.descripcion?.trim();
+  if (!descripcion) return a.nombre;
+  const punto = a.nombre.lastIndexOf('.');
+  const extension = punto > 0 ? a.nombre.slice(punto) : '';
+  return `${descripcion.replace(/[\\/]/g, '-')}${extension}`;
+}
 
 /** Etiqueta y color del icono según el formato del archivo. */
 function formatoDe(a: Adjunto): { etiqueta: string; clase: string } {
@@ -58,6 +82,10 @@ type Props<A extends Adjunto> = {
   /** Muestra el contador de archivos junto al título. */
   contador?: boolean;
   testId?: string;
+  /** HU-052: pide el nombre del documento al cargar (obligatorio en `tipoConNombre`). */
+  conDescripcion?: boolean;
+  /** HU-052: tipo de documento que exige el nombre (por omisión, «otro»). */
+  tipoConNombre?: string;
 };
 
 export default function ArchivosAdjuntos<A extends Adjunto>({
@@ -70,11 +98,16 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
   tipos,
   contador = false,
   testId = 'archivos',
+  conDescripcion = false,
+  tipoConNombre = 'otro',
 }: Props<A>) {
   // `fuente.clave` identifica al dueño: las funciones de `fuente` dependen sólo de él.
   const archivos = useConsulta((signal) => fuente.listar(signal), [fuente.clave]);
   const entrada = useRef<HTMLInputElement>(null);
   const [tipo, setTipo] = useState('');
+  const [descripcion, setDescripcion] = useState('');
+  const [porRenombrar, setPorRenombrar] = useState<A | null>(null);
+  const nombreObligatorio = conDescripcion && tipo === tipoConNombre;
   const [error, setError] = useState<string | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [arrastrando, setArrastrando] = useState(false);
@@ -91,10 +124,16 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
       if (entrada.current) entrada.current.value = '';
       return;
     }
+    if (nombreObligatorio && descripcion.trim() === '') {
+      setError(MENSAJE_DESCRIPCION_ARCHIVO);
+      if (entrada.current) entrada.current.value = '';
+      return;
+    }
     setSubiendo(true);
     try {
-      await fuente.subir(archivo, tipo);
+      await fuente.subir(archivo, tipo, conDescripcion ? descripcion.trim() : '');
       setTipo('');
+      setDescripcion('');
       archivos.recargar();
       alCambiar?.();
     } catch (fallo) {
@@ -183,6 +222,21 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
             data-testid="archivo-carga"
           />
           <div className="upz-acc">
+            {conDescripcion && (
+              <input
+                className="inp"
+                style={{ width: 230 }}
+                maxLength={MAX_DESCRIPCION_ARCHIVO}
+                placeholder={nombreObligatorio ? 'Nombre del documento *' : 'Nombre del documento (opcional)'}
+                aria-label="Nombre del documento"
+                aria-required={nombreObligatorio || undefined}
+                title="Ej.: Cámara de comercio, Pagaré, Factura"
+                value={descripcion}
+                onChange={(ev) => setDescripcion(ev.target.value)}
+                disabled={subiendo}
+                data-testid="archivo-descripcion"
+              />
+            )}
             {conTipo && (
               <select
                 className="sel"
@@ -255,11 +309,16 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
                           {formato.etiqueta}
                         </span>
                         <div style={{ minWidth: 0 }}>
-                          <div className="fnm-t" title={a.nombre} data-testid="archivo-nombre">
-                            {a.nombre}
+                          <div className="fnm-t" title={nombreVisible(a)} data-testid="archivo-nombre">
+                            {nombreVisible(a)}
                           </div>
-                          <div className="fnm-s" data-testid="archivo-tamano">
-                            {tamanoLegible(a.tamano)}
+                          <div className="fnm-s">
+                            {a.descripcion?.trim() && (
+                              <span data-testid="archivo-original" title={a.nombre}>
+                                {a.nombre} ·{' '}
+                              </span>
+                            )}
+                            <span data-testid="archivo-tamano">{tamanoLegible(a.tamano)}</span>
                           </div>
                         </div>
                       </div>
@@ -278,8 +337,8 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
                         <a
                           className="actbtn"
                           href={fuente.urlDescarga(a)}
-                          download={a.nombre}
-                          aria-label={`Descargar ${a.nombre}`}
+                          download={nombreDescarga(a)}
+                          aria-label={`Descargar ${nombreVisible(a)}`}
                           title="Descargar"
                           data-testid="archivo-descargar"
                         >
@@ -287,11 +346,25 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
                             <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
                           </svg>
                         </a>
+                        {puedeEditar && conDescripcion && fuente.renombrar && (
+                          <button
+                            className="actbtn"
+                            type="button"
+                            aria-label={`Cambiar el nombre de ${nombreVisible(a)}`}
+                            title="Cambiar nombre"
+                            onClick={() => setPorRenombrar(a)}
+                            data-testid="archivo-renombrar"
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+                            </svg>
+                          </button>
+                        )}
                         {puedeEditar && (
                           <button
                             className="actbtn del"
                             type="button"
-                            aria-label={`Eliminar ${a.nombre}`}
+                            aria-label={`Eliminar ${nombreVisible(a)}`}
                             title="Eliminar"
                             onClick={() => {
                               setErrorEliminar(null);
@@ -313,11 +386,24 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
           </table>
         </div>
       )}
+      {porRenombrar !== null && fuente.renombrar && (
+        <DialogoRenombrar
+          archivo={porRenombrar}
+          obligatorio={esDelTipo(porRenombrar, tipos, tipoConNombre)}
+          onCerrar={() => setPorRenombrar(null)}
+          onGuardar={async (texto) => {
+            await fuente.renombrar!(porRenombrar, texto);
+            setPorRenombrar(null);
+            archivos.recargar();
+            alCambiar?.();
+          }}
+        />
+      )}
       {porEliminar !== null && (
-        <Modal title={`Eliminar ${porEliminar.nombre}`} onClose={() => setPorEliminar(null)}>
+        <Modal title={`Eliminar ${nombreVisible(porEliminar)}`} onClose={() => setPorEliminar(null)}>
           {errorEliminar !== null && <AvisoError mensaje={errorEliminar} testid="archivo-eliminar-error" />}
           <p style={{ fontSize: 13.5, color: 'var(--ink2)' }}>
-            ¿Eliminar <b>{porEliminar.nombre}</b>? Deja de verse en {donde}, pero se conserva para auditoría.
+            ¿Eliminar <b>{nombreVisible(porEliminar)}</b>? Deja de verse en {donde}, pero se conserva para auditoría.
           </p>
           <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
             <button className="btn" style={{ flex: 1 }} type="button" onClick={() => setPorEliminar(null)}>
@@ -336,5 +422,83 @@ export default function ArchivosAdjuntos<A extends Adjunto>({
         </Modal>
       )}
     </div>
+  );
+}
+
+/** ¿El archivo es del tipo `valor` de la lista fija? (se compara con su etiqueta). */
+function esDelTipo(a: Adjunto, tipos: readonly OpcionTipo[] | undefined, valor: string): boolean {
+  const etiqueta = tipos?.find((t) => t.valor === valor)?.etiqueta;
+  return etiqueta !== undefined && a.tipo_documento_texto === etiqueta;
+}
+
+/** HU-052: cambia el nombre del documento de un archivo ya cargado. */
+function DialogoRenombrar({
+  archivo,
+  obligatorio,
+  onCerrar,
+  onGuardar,
+}: {
+  archivo: Adjunto;
+  obligatorio: boolean;
+  onCerrar: () => void;
+  onGuardar: (descripcion: string) => Promise<void>;
+}) {
+  const [texto, setTexto] = useState(archivo.descripcion ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    if (obligatorio && texto.trim() === '') {
+      setError(MENSAJE_DESCRIPCION_ARCHIVO);
+      return;
+    }
+    setGuardando(true);
+    setError(null);
+    try {
+      await onGuardar(texto.trim());
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo cambiar el nombre');
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <Modal title="Nombre del documento" onClose={onCerrar}>
+      <div className="field">
+        <label className="lbl" htmlFor="archivo-descripcion-editar">
+          Nombre del documento {obligatorio && <span className="req">*</span>}
+        </label>
+        <input
+          id="archivo-descripcion-editar"
+          className={`inp${error ? ' err' : ''}`}
+          maxLength={MAX_DESCRIPCION_ARCHIVO}
+          placeholder="Ej.: Cámara de comercio, Pagaré, Factura"
+          value={texto}
+          onChange={(ev) => setTexto(ev.target.value)}
+          data-testid="archivo-descripcion-editar"
+        />
+        <span className="hint">Archivo original: {archivo.nombre}</span>
+        {error && (
+          <span className="hint err" role="alert" data-testid="archivo-descripcion-error">
+            {error}
+          </span>
+        )}
+      </div>
+      <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+        <button className="btn" style={{ flex: 1 }} type="button" onClick={onCerrar}>
+          Cancelar
+        </button>
+        <button
+          className="btn btn-pri"
+          style={{ flex: 2, justifyContent: 'center' }}
+          type="button"
+          disabled={guardando}
+          onClick={guardar}
+          data-testid="btn-guardar-descripcion"
+        >
+          {guardando ? 'Guardando…' : 'Guardar nombre'}
+        </button>
+      </div>
+    </Modal>
   );
 }

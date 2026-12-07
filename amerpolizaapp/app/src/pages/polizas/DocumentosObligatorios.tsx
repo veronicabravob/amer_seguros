@@ -6,10 +6,15 @@
  * Los archivos se envían con la póliza al guardar (design D3); aquí sólo se eligen.
  *
  * HU-044 D1: debajo, los documentos adicionales (opcionales) que la línea no exige: el Contrato.
+ *
+ * HU-052: «Cargar otro documento» agrega tantos soportes como se necesiten (cámara de comercio,
+ * pagaré, facturas…), cada uno con el nombre que lo identifica; se puede corregir o quitar antes
+ * de guardar la póliza.
  */
 
 import { useRef } from 'react';
 import type { DocumentoExigible, DocumentoRequerido } from '../../api/documentos';
+import { MAX_NOMBRE_DOCUMENTO, MAX_OTROS_DOCUMENTOS, type OtroDocumento } from '../../api/emision';
 import { FORMATOS_ARCHIVO, tamanoLegible, TAMANO_MAXIMO_ARCHIVO } from '../../api/expediente';
 
 export type ErroresDocumentos = Partial<Record<DocumentoExigible, string>>;
@@ -28,6 +33,15 @@ type Props = {
   adicionales?: readonly DocumentoRequerido[];
   /** HU-044: en una renovación el contrato de la póliza anterior se copia si no se carga otro. */
   renovacion?: boolean;
+  /** HU-052: otros documentos con nombre; sin `onAgregarOtro` no se ofrece cargarlos. */
+  otros?: readonly OtroDocumento[];
+  /** HU-052: error de cada otro documento, por su `clave`. */
+  erroresOtros?: Readonly<Record<number, string>>;
+  /** HU-052: error al elegir un archivo (formato o tamaño) antes de agregarlo. */
+  errorOtro?: string | null;
+  onAgregarOtro?: (archivo: File) => void;
+  onNombreOtro?: (clave: number, nombre: string) => void;
+  onQuitarOtro?: (clave: number) => void;
 };
 
 const CUMPLIDO: Record<Exclude<DocumentoRequerido['origen'], 'cargar'>, string> = {
@@ -48,7 +62,14 @@ export default function DocumentosObligatorios({
   onReintentar,
   adicionales = [],
   renovacion = false,
+  otros = [],
+  erroresOtros = {},
+  errorOtro = null,
+  onAgregarOtro,
+  onNombreOtro,
+  onQuitarOtro,
 }: Props) {
+  const entradaOtro = useRef<HTMLInputElement>(null);
   if (error !== null) {
     return (
       <div className="hint err" role="alert" style={{ marginBottom: 18 }} data-testid="documentos-error">
@@ -59,8 +80,9 @@ export default function DocumentosObligatorios({
       </div>
     );
   }
+  const conOtros = onAgregarOtro !== undefined;
   const opcionales =
-    adicionales.length === 0 ? null : (
+    adicionales.length === 0 && !conOtros ? null : (
       <div style={{ marginBottom: 22 }} data-testid="documentos-adicionales">
         <div className="lbl">Documentos adicionales</div>
         <p className="hint" style={{ margin: '2px 0 4px' }}>
@@ -77,6 +99,56 @@ export default function DocumentosObligatorios({
             onElegir={(archivo) => onElegir(d.tipo, archivo)}
           />
         ))}
+        {conOtros && (
+          <>
+            {otros.map((o, i) => (
+              <FilaOtro
+                key={o.clave}
+                otro={o}
+                indice={i}
+                error={erroresOtros[o.clave]}
+                onNombre={(nombre) => onNombreOtro?.(o.clave, nombre)}
+                onQuitar={() => onQuitarOtro?.(o.clave)}
+              />
+            ))}
+            <div className="trow" style={{ gap: 12 }}>
+              <span className="trow-l hint" style={{ margin: 0 }}>
+                ¿Más soportes? Cámara de comercio, pagarés, facturas…
+              </span>
+              <button
+                className="btn btn-sm"
+                type="button"
+                onClick={() => entradaOtro.current?.click()}
+                disabled={otros.length >= MAX_OTROS_DOCUMENTOS}
+                title={otros.length >= MAX_OTROS_DOCUMENTOS ? `Hasta ${MAX_OTROS_DOCUMENTOS} documentos a la vez` : undefined}
+                data-testid="btn-cargar-otro-documento"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Cargar otro documento
+              </button>
+              <input
+                ref={entradaOtro}
+                type="file"
+                accept={FORMATOS_ARCHIVO.accept}
+                style={{ display: 'none' }}
+                aria-label="Archivo de otro documento"
+                onChange={(ev) => {
+                  const elegido = ev.target.files?.[0];
+                  if (elegido) onAgregarOtro?.(elegido);
+                  ev.target.value = '';
+                }}
+                data-testid="otro-documento-archivo"
+              />
+            </div>
+            {errorOtro && (
+              <span className="hint err" role="alert" data-testid="error-otro-documento">
+                {errorOtro}
+              </span>
+            )}
+          </>
+        )}
       </div>
     );
   if (requeridos.length === 0) return opcionales;
@@ -175,6 +247,70 @@ function FilaDocumento({
       </div>
       {error && (
         <span className="hint err" role="alert" data-testid={`error-documento_${documento.tipo}`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** HU-052: un documento adicional elegido, con el campo para su nombre (obligatorio). */
+function FilaOtro({
+  otro,
+  indice,
+  error,
+  onNombre,
+  onQuitar,
+}: {
+  otro: OtroDocumento;
+  indice: number;
+  error?: string;
+  onNombre: (nombre: string) => void;
+  onQuitar: () => void;
+}) {
+  const id = `otro-documento-nombre-${indice}`;
+  return (
+    <div data-testid="otro-documento">
+      <div className="trow" style={{ gap: 12 }}>
+        <div className="field" style={{ flex: 1, minWidth: 0, margin: 0 }}>
+          <label className="lbl" htmlFor={id}>
+            Nombre del documento <span className="req">*</span>
+          </label>
+          <input
+            id={id}
+            className={`inp${error ? ' err' : ''}`}
+            maxLength={MAX_NOMBRE_DOCUMENTO}
+            placeholder="Ej.: Cámara de comercio, Pagaré, Factura"
+            value={otro.nombre}
+            onChange={(ev) => onNombre(ev.target.value)}
+            aria-invalid={error !== undefined || undefined}
+            data-testid="otro-documento-nombre"
+          />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span
+            className="ftag"
+            title={otro.archivo.name}
+            data-testid="otro-documento-archivo-nombre"
+            style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
+            {otro.archivo.name}
+          </span>
+          <button
+            className="actbtn del"
+            type="button"
+            aria-label={`Quitar ${otro.nombre.trim() || otro.archivo.name}`}
+            onClick={onQuitar}
+            data-testid="otro-documento-quitar"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      {error && (
+        <span className="hint err" role="alert" data-testid="error-otro-documento-fila">
           {error}
         </span>
       )}

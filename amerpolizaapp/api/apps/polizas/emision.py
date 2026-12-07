@@ -10,8 +10,6 @@ HU-032: si la línea del ramo exige documentos, la emisión los recibe en `docum
 si algo falla no quedan ni la póliza ni archivos en disco (`adjuntos.atomico`, design D3).
 """
 
-from datetime import date
-
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
@@ -21,6 +19,7 @@ from apps.comisiones import services as comisiones
 from apps.comisiones import vendedores
 from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
+from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 
 from . import cuotas, riesgos, services
 from . import documentos as docs
@@ -33,6 +32,8 @@ MENSAJE_RAMO = "El ramo debe existir y estar activo"
 MENSAJE_RAMO_SIN_ASEGURADORA = "El ramo no está asociado a la aseguradora"
 MENSAJE_VENDEDOR = "El vendedor asignado debe ser un vendedor activo"
 MENSAJE_ASEGURADOS = "Debe haber al menos un asegurado"
+# HU-051: la expedición se captura siempre a conciencia (sin valor por omisión al emitir).
+MENSAJE_EXPEDICION_OBLIGATORIA = "La fecha de expedición es obligatoria"
 
 # CA-3: obligatorios propios de cada tipo de póliza.
 OBLIGATORIOS_POR_TIPO = {
@@ -49,6 +50,8 @@ OBLIGATORIOS = (
     "fecha_fin",
     "prima_neta",
 )
+# HU-051: obligatorios con un mensaje propio.
+OBLIGATORIOS_CON_MENSAJE = {"fecha_expedicion": MENSAJE_EXPEDICION_OBLIGATORIA}
 
 
 def _vacio(valor) -> bool:
@@ -63,6 +66,16 @@ def campos_faltantes(datos: dict) -> dict:
         for campo in (*OBLIGATORIOS, *OBLIGATORIOS_POR_TIPO.get(tipo, ()))
         if _vacio(datos.get(campo))
     }
+    errores.update(
+        {
+            campo: mensaje
+            for campo, mensaje in OBLIGATORIOS_CON_MENSAJE.items()
+            if _vacio(datos.get(campo))
+        }
+    )
+    expedicion = datos.get("fecha_expedicion")
+    if "fecha_expedicion" not in errores and not fecha_razonable(expedicion):
+        errores["fecha_expedicion"] = MENSAJE_ANIO  # HU-048: año entre 1900 y 2100
     asegurados = datos.get("numero_asegurados")
     if tipo == Poliza.Tipo.COLECTIVA and asegurados is not None and asegurados < 1:
         errores["numero_asegurados"] = MENSAJE_ASEGURADOS
@@ -207,11 +220,6 @@ def _referencias(datos: dict, usuario) -> tuple:
     return cliente, aseguradora, ramo, vendedor
 
 
-def expedicion_por_defecto(inicio: date, hoy: date) -> date:
-    """D2: hoy, o el inicio si la póliza empezó antes de hoy (RN-2: nunca después del inicio)."""
-    return min(hoy, inicio)
-
-
 # --- emisión (CA-7) -------------------------------------------------------------------------
 
 
@@ -222,6 +230,7 @@ def crear_poliza(
     request=None,
     origen: Poliza | None = None,
     documentos: dict[str, UploadedFile | None] | None = None,
+    otros: list[tuple[UploadedFile | None, str | None]] | None = None,
 ) -> Poliza:
     """Emite la póliza en estado Vigente (D3) y borra el borrador del usuario.
 
@@ -230,6 +239,9 @@ def crear_poliza(
 
     HU-032: `documentos` (`{tipo: archivo}`) son los obligatorios de la línea; sin ellos → 422
     en `documento_<tipo>`. En una renovación cuentan la tarjeta y la cédula de `origen`.
+
+    HU-052: `otros` son documentos adicionales `[(archivo, nombre)]` (tipo «Otro»); cada uno
+    exige su nombre y un archivo válido (422 en `otro_documento_<i>`).
     """
     documentos = {tipo: archivo for tipo, archivo in (documentos or {}).items() if archivo}
     # HU-050 D4: en la Colectiva, la prima neta y los asegurados salen de sus riesgos.
@@ -288,8 +300,8 @@ def crear_poliza(
         polizas_a_agrupar=datos.get("polizas_a_agrupar") if agrupadora else None,
         fecha_inicio=datos["fecha_inicio"],
         fecha_fin=datos["fecha_fin"],
-        fecha_expedicion=datos.get("fecha_expedicion")
-        or expedicion_por_defecto(datos["fecha_inicio"], services.hoy()),
+        # HU-051: obligatoria (campos_faltantes); el modelo la valida contra el inicio.
+        fecha_expedicion=datos["fecha_expedicion"],
         renovable=datos.get("renovable", True),
         periodicidad=periodicidad,
         forma_pago=forma_pago,
@@ -306,9 +318,11 @@ def crear_poliza(
     services.exigir_edicion(usuario, poliza, request)
     # HU-032: los documentos se validan todos antes de escribir la póliza o un archivo.
     requisitos = docs.verificar(ramo, cliente, documentos, origen, tipo)
+    adicionales = docs.verificar_otros(otros or [])
     services.registrar_alta(usuario, poliza)
     riesgos.crear_en_emision(usuario, poliza, lista_riesgos, origen)
     docs.adjuntar(usuario, poliza, documentos, requisitos, origen)
+    docs.adjuntar_otros(usuario, poliza, adicionales)
     if origen is None:
         BorradorPoliza.objects.filter(usuario=usuario).delete()
     return poliza

@@ -25,7 +25,8 @@ cambiados y el detalle SHALL mostrar los datos nuevos. El tipo de póliza no SHA
 ### Requirement: Validaciones de la emisión al editar
 La edición SHALL aplicar las validaciones de la emisión: obligatorios por tipo, cliente activo,
 aseguradora y ramo activos y asociados (si cambian), vendedor que el usuario puede asignar (si
-cambia), fin posterior al inicio y prima mayor que cero, con 422 en el campo y sin cambiar nada. Un
+cambia), fin posterior al inicio, fecha de expedición obligatoria (puede ser posterior al inicio,
+HU-051) y prima mayor que cero, con 422 en el campo y sin cambiar nada. Un
 número que ya usa otra póliza de la misma aseguradora SHALL responder 409 `numero_duplicado`.
 
 #### Scenario: Número de otra póliza de la misma aseguradora
@@ -35,6 +36,10 @@ número que ya usa otra póliza de la misma aseguradora SHALL responder 409 `num
 #### Scenario: Vendedor que el usuario no puede asignar
 - **WHEN** un usuario edita el vendedor con uno inactivo o que no puede asignar
 - **THEN** el sistema responde 422 en `vendedor_id` y la póliza no cambia
+
+#### Scenario: Expedición vacía o posterior al inicio
+- **WHEN** se edita la fecha de expedición dejándola vacía, y luego con una fecha posterior al inicio
+- **THEN** el primer intento responde 422 en `fecha_expedicion` y el segundo se guarda
 
 #### Scenario: Prima en cero
 - **WHEN** se edita la prima neta con cero

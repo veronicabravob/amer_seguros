@@ -34,10 +34,10 @@ def test_hu014_ca4_fin_igual_o_anterior_al_inicio_se_rechaza(crear_poliza):
     assert error.value.message_dict["fecha_fin"] == ["La fecha de fin debe ser posterior al inicio"]
 
 
-def test_hu014_rn2_expedicion_posterior_al_inicio_se_rechaza(crear_poliza):
-    with pytest.raises(ValidationError) as error:
-        crear_poliza(inicio=0, fecha_expedicion=HOY + timedelta(days=1))
-    assert "fecha_expedicion" in error.value.message_dict
+def test_hu051_expedicion_posterior_al_inicio_se_acepta(crear_poliza):
+    """HU-051 (ajuste 06-dic): la regla HU-014 RN-2 se retiró."""
+    poliza = crear_poliza(inicio=0, fecha_expedicion=HOY + timedelta(days=5))
+    assert poliza.fecha_expedicion == HOY + timedelta(days=5)
 
 
 @pytest.mark.parametrize("prima", [Decimal("0"), Decimal("-1")])

@@ -55,6 +55,7 @@ test.describe('Requirement · Periodicidad de pago', () => {
       aseguradora_id: config.aseguradora_id,
       ramo_id: config.ramo_id,
       fecha_inicio: masDias(0),
+      fecha_expedicion: masDias(0), // HU-051: obligatoria
       fecha_fin: masDias(365),
       riesgo: 'Contrato mensual',
       prima_neta: '1000000',

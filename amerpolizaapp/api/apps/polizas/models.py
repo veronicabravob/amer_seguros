@@ -23,7 +23,6 @@ from apps.core.models import ModeloAuditable
 
 DIAS_EXPEDICION_ANTES_DEL_INICIO = 8  # HU-013 RN-1
 MENSAJE_FIN_ANTES_DEL_INICIO = "La fecha de fin debe ser posterior al inicio"
-MENSAJE_EXPEDICION_POSTERIOR = "La fecha de expedición no puede ser posterior al inicio"
 MENSAJE_NUMERO_DUPLICADO = "Ya existe una póliza con este número en la aseguradora"
 MAX_OBSERVACIONES = 2000  # HU-044 D4
 
@@ -344,9 +343,8 @@ class Poliza(ModeloAuditable):
         errores = {}
         if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
             errores["fecha_fin"] = MENSAJE_FIN_ANTES_DEL_INICIO
-        expedicion, inicio = self.fecha_expedicion, self.fecha_inicio
-        if inicio and expedicion and expedicion > inicio:
-            errores["fecha_expedicion"] = MENSAJE_EXPEDICION_POSTERIOR
+        # HU-051 (ajuste 06-dic): la expedición puede ser posterior al inicio (se expide
+        # después de que la vigencia empezó); sólo se exigen sus años razonables.
         if self.prima_neta is not None and self.prima_neta <= 0:
             errores["prima_neta"] = "La prima debe ser mayor que cero"
         if errores:
@@ -490,12 +488,16 @@ def ruta_archivo(instancia, nombre: str) -> str:
     return f"polizas/{instancia.poliza_id}/{nombre}"
 
 
+LARGO_DESCRIPCION_ARCHIVO = 120
+
+
 class ArchivoPoliza(ModeloAuditable):
     """Soporte del expediente de la póliza (HU-028, design D2).
 
     El contenido vive en `MEDIA_ROOT`, fuera del repositorio (RN-2); `nombre` es el original, que
     se muestra y se usa en la descarga. Eliminar es lógico (RN-3): se marca y se conserva.
-    `tipo_documento` (HU-032 D1) es opcional: vacío en los archivos anteriores.
+    `tipo_documento` (HU-032 D1) es opcional: vacío en los archivos anteriores. `descripcion`
+    (HU-052) dice qué es el documento y, si está, es lo que se muestra y nombra la descarga.
     """
 
     TipoDocumento = TipoDocumentoPoliza
@@ -521,6 +523,10 @@ class ArchivoPoliza(ModeloAuditable):
     )
     archivo = models.FileField("archivo", upload_to=ruta_archivo, max_length=255)
     nombre = models.CharField("nombre original", max_length=255)
+    # HU-052: qué es el documento («Cámara de comercio», «Pagaré»…); obligatorio en tipo Otro.
+    descripcion = models.CharField(
+        "nombre del documento", max_length=LARGO_DESCRIPCION_ARCHIVO, blank=True, default=""
+    )
     tamano = models.PositiveIntegerField("tamaño en bytes")
     tipo_contenido = models.CharField("tipo de contenido", max_length=100)
     sha256 = models.CharField("huella SHA-256", max_length=64)
@@ -749,6 +755,10 @@ class AplicacionPago(models.Model):
         return f"{self.valor} del pago {self.pago_id} a la cuota {self.cuota_id}"
 
 
+LARGO_RADICADO = 40
+MAX_OBSERVACION_SINIESTRO = 2000
+
+
 class Siniestro(ModeloAuditable):
     """Reclamación sobre una póliza (HU-030, design D1). Pertenece a una sola póliza (RN-1)."""
 
@@ -774,6 +784,17 @@ class Siniestro(ModeloAuditable):
     )
     fuera_de_vigencia = models.BooleanField(
         "registrado fuera de la vigencia (confirmado)", default=False
+    )
+    # HU-053: el radicado ante la aseguradora y lo que ha pasado en la gestión; cada cambio queda
+    # en `EdicionSiniestro` y en la actividad de la póliza.
+    numero_radicado = models.CharField(
+        "número de radicado", max_length=LARGO_RADICADO, blank=True, default=""
+    )
+    observacion = models.TextField(
+        "observación de la gestión",
+        blank=True,
+        default="",
+        validators=[MaxLengthValidator(MAX_OBSERVACION_SINIESTRO)],
     )
 
     class Meta:
@@ -814,6 +835,30 @@ class CambioEstadoSiniestro(RegistroInmutable):
     class Meta:
         verbose_name = "cambio de estado de siniestro"
         verbose_name_plural = "cambios de estado de siniestro"
+        ordering = ["-creado_en", "-id"]
+
+
+class EdicionSiniestro(RegistroInmutable):
+    """HU-053: traza de los cambios del número de radicado y de la observación del siniestro.
+
+    Guarda el valor anterior y el nuevo con quién y cuándo, para no perder la historia de la
+    gestión aunque la observación se reescriba.
+    """
+
+    class Campo(models.TextChoices):
+        NUMERO_RADICADO = "numero_radicado", "Número de radicado"
+        OBSERVACION = "observacion", "Observación"
+
+    siniestro = models.ForeignKey(
+        Siniestro, verbose_name="siniestro", on_delete=models.CASCADE, related_name="ediciones"
+    )
+    campo = models.CharField("campo", max_length=20, choices=Campo.choices)
+    antes = models.TextField("valor anterior", blank=True, default="")
+    despues = models.TextField("valor nuevo", blank=True, default="")
+
+    class Meta:
+        verbose_name = "edición de siniestro"
+        verbose_name_plural = "ediciones de siniestro"
         ordering = ["-creado_en", "-id"]
 
 

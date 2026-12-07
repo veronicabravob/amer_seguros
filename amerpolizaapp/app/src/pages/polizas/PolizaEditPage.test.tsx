@@ -207,10 +207,10 @@ describe('HU-056 · pantalla de edición', () => {
 describe('api/edicion', () => {
   it('cuerpoDeEdicion manda sólo los cambios, con el tipo del API', () => {
     const original = api.formularioDeEdicion(edicion());
-    const f = { ...original, pct_iva: '0', fecha_expedicion: '', relacion_asegurado: 'Cónyuge', asegurado_id: 5 };
+    const f = { ...original, pct_iva: '0', fecha_expedicion: '2026-12-15', relacion_asegurado: 'Cónyuge', asegurado_id: 5 };
     expect(api.cuerpoDeEdicion(f, original)).toEqual({
       pct_iva: '0',
-      fecha_expedicion: null,
+      fecha_expedicion: '2026-12-15',
       relacion_asegurado: 'Cónyuge',
       asegurado_id: 5,
     });
@@ -221,6 +221,12 @@ describe('api/edicion', () => {
     const original = api.formularioDeEdicion(edicion());
     expect(api.validarEdicion({ ...original, fecha_fin: '2026-10-01' }, original, 'Individual')).toHaveProperty('fecha_fin');
     expect(api.validarEdicion(original, original, 'Individual')).toEqual({});
+  });
+
+  it('HU-051: la expedición es obligatoria y puede ser posterior al inicio', () => {
+    const original = api.formularioDeEdicion(edicion());
+    expect(api.validarEdicion({ ...original, fecha_expedicion: '' }, original, 'Individual')).toHaveProperty('fecha_expedicion');
+    expect(api.validarEdicion({ ...original, fecha_expedicion: '2026-12-15' }, original, 'Individual')).toEqual({});
   });
 
   it('motivosDeBloqueo no repite motivos', () => {
