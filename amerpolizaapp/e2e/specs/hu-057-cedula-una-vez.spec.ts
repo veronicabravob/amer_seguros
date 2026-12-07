@@ -72,8 +72,6 @@ async function asistenteHastaElPasoCuatro(page: Page, clienteId: number): Promis
   await page.getByTestId('campo-ramo_id').selectOption({ label: RAMO });
   await page.getByTestId('btn-siguiente').click();
   await expect(page.getByTestId('paso-actual')).toHaveText('Paso 2 de 4');
-  const expedicion = page.getByTestId('campo-fecha_expedicion');
-  if ((await expedicion.count()) > 0 && (await expedicion.inputValue()) === '') await expedicion.fill(masDias(0));
   await page.getByTestId('campo-fecha_inicio').fill(masDias(0));
   await page.getByTestId('campo-fecha_fin').fill(masDias(365));
   await page.getByTestId('campo-riesgo').fill('Placa FIC-057');
@@ -82,6 +80,7 @@ async function asistenteHastaElPasoCuatro(page: Page, clienteId: number): Promis
   await page.getByTestId('campo-prima_neta').fill('1000000');
   await page.getByTestId('btn-siguiente').click();
   await expect(page.getByTestId('paso-actual')).toHaveText('Paso 4 de 4');
+  await page.getByTestId('campo-fecha_expedicion').fill(masDias(0)); // HU-051: obligatoria
   await expect(page.getByTestId('documentos-obligatorios')).toBeVisible();
   return numero;
 }
