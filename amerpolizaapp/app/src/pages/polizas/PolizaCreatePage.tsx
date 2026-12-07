@@ -13,8 +13,8 @@ import {
   campoOtroDocumento,
   CRITERIOS_AGRUPACION,
   MENSAJE_NOMBRE_DOCUMENTO,
-  PASO_DE_CAMPO,
   TIPOS_COLECTIVO,
+  aseguradosDerivados,
   descartarBorrador,
   emitirPoliza,
   formularioDeBorrador,
@@ -25,7 +25,9 @@ import {
   MAX_OBSERVACIONES,
   obtenerBorrador,
   obtenerRenovacion,
+  pasoDeCampo,
   porcentajeDe,
+  primaDeRiesgos,
   renovarPoliza,
   soloDigitos,
   validarNumero,
@@ -42,12 +44,14 @@ import {
 import { PERIODICIDADES, validarArchivo, type Periodicidad } from '../../api/expediente';
 import { fechaDeDia, liquidarPoliza, porcentaje, type LiquidacionCalculada } from '../../api/polizas';
 import { listarRamos } from '../../api/ramos';
+import { sumaPrimas, type RiesgoFormulario } from '../../api/riesgos';
 import { useConsulta } from '../../api/useConsulta';
 import { usePuede } from '../../components/auth/permisos';
 import Switch from '../../components/ui/Switch';
 import { pesos } from '../../data/helpers';
 import ClienteRapidoDialogo from './ClienteRapidoDialogo';
 import DocumentosObligatorios, { type ErroresDocumentos } from './DocumentosObligatorios';
+import RiesgosColectiva from './RiesgosColectiva';
 import { DIGITOS_CONTEO, LIMITE_BUSQUEDA, LIMITES } from '../../data/limites';
 
 type Campo = keyof FormularioPoliza;
@@ -140,11 +144,17 @@ export default function PolizaCreatePage() {
   const ramoElegido = (ramos.datos ?? []).find((r) => r.id === form.ramo_id) ?? null;
   const aseguradoraElegida = (aseguradoras.datos ?? []).find((a) => a.id === form.aseguradora_id) ?? null;
   const vendedorElegido = (vendedores.datos ?? []).find((a) => a.id === form.vendedor_id) ?? null;
+  // HU-050 RN-1: en los ramos de vehículos los riesgos de la colectiva llevan placa.
+  const conPlaca = ramoElegido?.riesgos_con_placa ?? false;
+  const contextoPaso = { conPlaca };
+  const asegurados = aseguradosDerivados(form, contextoPaso);
+  const primaPorRiesgos = primaDeRiesgos(form);
 
   // --- documentos obligatorios (HU-032 D4) ---------------------------------------------------
   const docs = useConsulta(
-    (signal) => documentosRequeridos({ ramo: form.ramo_id!, cliente: form.cliente_id, origen: renovarDe }, signal),
-    [form.ramo_id, form.cliente_id, renovarDe],
+    (signal) =>
+      documentosRequeridos({ ramo: form.ramo_id!, cliente: form.cliente_id, origen: renovarDe, tipo: form.tipo }, signal),
+    [form.ramo_id, form.cliente_id, renovarDe, form.tipo],
     { activa: form.ramo_id !== null },
   );
   const requeridos = form.ramo_id !== null ? (docs.datos ?? []) : [];
@@ -283,6 +293,25 @@ export default function PolizaCreatePage() {
     };
   }, [form.numero, form.aseguradora_id]);
 
+  // --- riesgos de la colectiva (HU-050) -------------------------------------------------------
+  // CA-4: con riesgos, la prima neta es su suma y los asegurados su cantidad (el backend igual).
+  useEffect(() => {
+    if (!primaDeRiesgos(form)) return;
+    const suma = String(sumaPrimas(form.riesgos));
+    const cantidad = String(form.riesgos.length);
+    if (form.prima_neta !== suma || form.numero_asegurados !== cantidad) {
+      setForm((f) => ({ ...f, prima_neta: suma, numero_asegurados: cantidad }));
+    }
+  }, [form]);
+
+  const cambiarRiesgos = (riesgos: RiesgoFormulario[]) => {
+    setForm((f) => ({ ...f, riesgos }));
+    setSucio(true);
+    setErrores((previos) =>
+      Object.fromEntries(Object.entries(previos).filter(([campo]) => !campo.startsWith('riesgos'))),
+    );
+  };
+
   // --- edición --------------------------------------------------------------------------------
   const cambiar = <C extends Campo>(campo: C, valor: FormularioPoliza[C]) => {
     setForm((f) => ({ ...f, [campo]: valor }));
@@ -395,7 +424,7 @@ export default function PolizaCreatePage() {
 
   const siguiente = async () => {
     setErrorGeneral(null);
-    const faltan = validarPaso(step, form);
+    const faltan = validarPaso(step, form, contextoPaso);
     if (Object.keys(faltan).length > 0) {
       setErrores((e) => ({ ...e, ...faltan }));
       return;
@@ -425,7 +454,7 @@ export default function PolizaCreatePage() {
   const confirmar = async () => {
     setErrorGeneral(null);
     for (const paso of [1, 2, 3, 4]) {
-      const faltan = validarPaso(paso, form);
+      const faltan = validarPaso(paso, form, contextoPaso);
       if (Object.keys(faltan).length > 0) {
         setErrores(faltan);
         setStep(paso);
@@ -490,7 +519,7 @@ export default function PolizaCreatePage() {
       }
       if (fallo instanceof ApiError && fallo.campo) {
         setErrores({ [fallo.campo]: fallo.message });
-        setStep(PASO_DE_CAMPO[fallo.campo] ?? step);
+        setStep(pasoDeCampo(fallo.campo) ?? step);
         return;
       }
       setErrorGeneral(
@@ -742,20 +771,30 @@ export default function PolizaCreatePage() {
                             {TIPOS_COLECTIVO.map((t) => <option key={t}>{t}</option>)}
                           </select>
                         </Campo>
-                        <Campo id="numero_asegurados" label="Número de asegurados" requerido error={errores.numero_asegurados}>
+                        <Campo id="numero_asegurados" label="Número de asegurados" requerido={!asegurados} error={errores.numero_asegurados}>
+                          {/* HU-050 D9: con riesgos (o en vehículos) es la cantidad de riesgos del paso 2. */}
                           <input
                             id="numero_asegurados"
                             className={`inp${errores.numero_asegurados ? ' err' : ''}`}
                             placeholder="Ej. 45"
                             inputMode="numeric"
-                            value={form.numero_asegurados}
+                            value={asegurados ? String(form.riesgos.length) : form.numero_asegurados}
                             onChange={(e) => cambiar('numero_asegurados', soloDigitos(e.target.value))}
+                            readOnly={asegurados}
+                            aria-describedby={asegurados ? 'numero-asegurados-ayuda' : undefined}
                             maxLength={DIGITOS_CONTEO}
                             data-testid="campo-numero_asegurados"
                           />
+                          {asegurados && (
+                            <span className="hint" id="numero-asegurados-ayuda">Se calcula con los riesgos del paso 2</span>
+                          )}
                         </Campo>
                       </div>
-                      <div className="hint" style={{ marginTop: 9 }}>En pólizas colectivas los asegurados y beneficiarios se gestionan como grupo desde la pestaña «Asegurados».</div>
+                      <div className="hint" style={{ marginTop: 9 }} data-testid="colectiva-ayuda">
+                        {conPlaca
+                          ? 'En el paso 2 registras cada vehículo (placa, asegurado, identificación y prima); la suma es la prima de la póliza. Después se gestionan en la pestaña «Riesgos» de la póliza.'
+                          : 'En el paso 2 puedes registrar cada asegurado con su prima; la suma es la prima de la póliza. Después se gestionan en la pestaña «Riesgos» de la póliza.'}
+                      </div>
                     </>
                   )}
                   {form.tipo === 'Agrupadora' && (
@@ -864,6 +903,16 @@ export default function PolizaCreatePage() {
                       />
                       {errores.riesgo && <span className="hint err" role="alert" data-testid="error-riesgo">{errores.riesgo}</span>}
                     </div>
+                    {/* HU-050: los riesgos de la colectiva (vehículos o personas). */}
+                    {form.tipo === 'Colectiva' && (
+                      <RiesgosColectiva
+                        riesgos={form.riesgos}
+                        conPlaca={conPlaca}
+                        fechaInicio={form.fecha_inicio}
+                        errores={errores}
+                        onCambiar={cambiarRiesgos}
+                      />
+                    )}
                     {/* HU-044 D4: notas libres de la póliza (opcional). */}
                     <div className="field full">
                       <label className="lbl" htmlFor="observaciones">Observaciones</label>
@@ -898,8 +947,16 @@ export default function PolizaCreatePage() {
                         inputMode="numeric"
                         value={miles(form.prima_neta)}
                         onChange={(e) => cambiar('prima_neta', soloDigitos(e.target.value))}
+                        readOnly={primaPorRiesgos}
+                        aria-describedby={primaPorRiesgos ? 'prima-riesgos' : undefined}
                         data-testid="campo-prima_neta"
                       />
+                      {/* HU-050 CA-4: la prima de la colectiva es la suma de sus riesgos. */}
+                      {primaPorRiesgos && (
+                        <span className="hint" id="prima-riesgos" data-testid="prima-riesgos">
+                          Suma de {form.riesgos.length === 1 ? '1 riesgo' : `${form.riesgos.length} riesgos`} del paso 2
+                        </span>
+                      )}
                     </Campo>
                     {/* HU-033 D1: de ella salen las cuotas de la cartera. */}
                     <Campo id="periodicidad" label="Periodicidad del pago" requerido error={errores.periodicidad}>
@@ -1049,6 +1106,13 @@ export default function PolizaCreatePage() {
                     <Fila etiqueta="Vigencia" dato="vigencia">
                       {form.fecha_inicio && form.fecha_fin ? `${fechaDeDia(form.fecha_inicio)} – ${fechaDeDia(form.fecha_fin)}` : ''}
                     </Fila>
+                    {form.tipo === 'Colectiva' && (
+                      <Fila etiqueta="Riesgos" dato="riesgos">
+                        {form.riesgos.length === 0
+                          ? 'Sin riesgos registrados'
+                          : `${form.riesgos.length === 1 ? '1 riesgo' : `${form.riesgos.length} riesgos`} · ${pesos(sumaPrimas(form.riesgos))}`}
+                      </Fila>
+                    )}
                     <Fila etiqueta="Prima neta" dato="prima-neta">{pesos(liquidacion?.prima_neta ?? form.prima_neta)}</Fila>
                     <Fila etiqueta={`IVA (${porcentaje(liquidacion?.pct_iva ?? '0')})`} dato="iva">{pesos(liquidacion?.valor_iva)}</Fila>
                     <Fila etiqueta="Gastos de expedición" dato="gastos">{pesos(liquidacion?.gastos_expedicion)}</Fila>

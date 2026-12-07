@@ -663,7 +663,7 @@ describe('HU-032 · documentos obligatorios en el paso 4', () => {
 
     expect(await screen.findByTestId('documentos-obligatorios')).toHaveTextContent('El ramo Autos/Vehículos exige');
     expect(documentos.documentosRequeridos).toHaveBeenLastCalledWith(
-      { ramo: 10, cliente: 4, origen: null },
+      { ramo: 10, cliente: 4, origen: null, tipo: 'Individual' },
       expect.anything(),
     );
     await usuario.click(screen.getByTestId('btn-confirmar-poliza'));
@@ -813,7 +813,7 @@ describe('HU-032 · documentos obligatorios en el paso 4', () => {
       'Se toma de la póliza anterior',
     );
     expect(documentos.documentosRequeridos).toHaveBeenLastCalledWith(
-      { ramo: 10, cliente: 4, origen: 7 },
+      { ramo: 10, cliente: 4, origen: 7, tipo: 'Individual' },
       expect.anything(),
     );
     await usuario.upload(screen.getByTestId('documento-poliza-archivo'), pdf('poliza-2027.pdf'));

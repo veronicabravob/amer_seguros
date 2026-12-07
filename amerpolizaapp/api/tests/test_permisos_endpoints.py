@@ -140,6 +140,12 @@ ESPERADA: dict[tuple[str, str], str] = {
     ("PATCH", "/siniestros/{siniestro_id}/estado"): "polizas.editar",
     ("PATCH", "/siniestros/{siniestro_id}"): "polizas.editar",  # HU-053
     ("GET", "/polizas/{poliza_id}/historial"): "polizas.ver",
+    # HU-050: riesgos de la póliza colectiva (moverlos, quien edita esa póliza).
+    ("GET", "/polizas/{poliza_id}/riesgos"): "polizas.ver",
+    ("GET", "/polizas/{poliza_id}/riesgos/exportar"): "polizas.ver",
+    ("POST", "/polizas/{poliza_id}/riesgos"): "polizas.editar",
+    ("POST", "/riesgos/{riesgo_id}/retirar"): "polizas.editar",
+    ("POST", "/riesgos/{riesgo_id}/tarjeta"): "polizas.editar",
 }
 # HU-005 D13: los ramos principales usan el contrato de los catálogos simples con los permisos
 # de los ramos.

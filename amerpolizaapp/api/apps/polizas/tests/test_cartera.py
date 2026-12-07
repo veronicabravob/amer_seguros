@@ -290,7 +290,13 @@ def test_hu033_d5_anexo_que_sube_el_total_reparte_sin_tocar_lo_pagado(
     anexos.registrar(
         admin,
         poliza.pk,
-        {"motivo_id": motivo.pk, "fecha": HOY, "descripcion": "Sube", "prima_neta": D("2000000")},
+        {
+            "motivo_id": motivo.pk,
+            "fecha": HOY,
+            "fecha_expedicion": HOY,
+            "descripcion": "Sube",
+            "prima_neta": D("2000000"),
+        },
     )
 
     poliza.refresh_from_db()

@@ -97,6 +97,8 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-051 — Fecha de expedición obligatoria al crear y renovar la póliza](HU-051-fecha-expedicion-obligatoria.md)
 - [HU-052 — Documentos adicionales con nombre](HU-052-documentos-adicionales-con-nombre.md)
 - [HU-053 — Siniestros: número de radicado y observación de la gestión](HU-053-siniestros-radicado-observacion.md)
+- [HU-054 — La prima del anexo es un valor adicional y cuenta en la producción del mes](HU-054-anexo-prima-adicional.md)
+- [HU-055 — Ramo principal y subramo en columnas separadas en la exportación](HU-055-ramo-subramo-exportacion.md)
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

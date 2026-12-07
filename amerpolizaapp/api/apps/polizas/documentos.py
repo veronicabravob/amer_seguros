@@ -82,9 +82,14 @@ def _vigentes(poliza, tipos: Iterable[str]):
     return poliza.archivos.filter(eliminado=False, tipo_documento__in=list(tipos))
 
 
-def requeridos(ramo, cliente=None, origen: Poliza | None = None) -> list[dict]:
-    """`[{tipo, etiqueta, origen}]` de los documentos que exige la línea del ramo (D4)."""
+def requeridos(ramo, cliente=None, origen: Poliza | None = None, tipo_poliza=None) -> list[dict]:
+    """`[{tipo, etiqueta, origen}]` de los documentos que exige la línea del ramo (D4).
+
+    HU-050 D4: en la Colectiva la tarjeta de propiedad se carga por riesgo, no con la póliza.
+    """
     tipos = exigidos(ramo)
+    if tipo_poliza == Poliza.Tipo.COLECTIVA:
+        tipos = [t for t in tipos if t != TIPOS.TARJETA_PROPIEDAD]
     if not tipos:
         return []
     en_origen = set()
@@ -103,12 +108,14 @@ def requeridos(ramo, cliente=None, origen: Poliza | None = None) -> list[dict]:
     return resultado
 
 
-def verificar(ramo, cliente, documentos: dict[str, UploadedFile], origen=None) -> list[dict]:
+def verificar(
+    ramo, cliente, documentos: dict[str, UploadedFile], origen=None, tipo_poliza=None
+) -> list[dict]:
     """422 si falta un documento por cargar o si un archivo no es válido (antes de escribir).
 
     Devuelve los requeridos (para `adjuntar`). `documentos` es `{tipo: archivo}`.
     """
-    requisitos = requeridos(ramo, cliente, origen)
+    requisitos = requeridos(ramo, cliente, origen, tipo_poliza)
     errores = {}
     for requisito in requisitos:
         tipo = requisito["tipo"]

@@ -21,7 +21,7 @@ from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 
-from . import cuotas, services
+from . import cuotas, riesgos, services
 from . import documentos as docs
 from .models import BorradorPoliza, Poliza, numero_para_buscar
 
@@ -244,7 +244,11 @@ def crear_poliza(
     exige su nombre y un archivo válido (422 en `otro_documento_<i>`).
     """
     documentos = {tipo: archivo for tipo, archivo in (documentos or {}).items() if archivo}
-    faltantes = campos_faltantes(datos)
+    # HU-050 D4: en la Colectiva, la prima neta y los asegurados salen de sus riesgos.
+    datos, sin_riesgos, lista_riesgos = riesgos.preparar_emision(datos)
+    faltantes = {**campos_faltantes(datos), **sin_riesgos}
+    if sin_riesgos:
+        faltantes.pop("numero_asegurados", None)
     if faltantes:
         raise ValidationError(faltantes)
     cliente, aseguradora, ramo, vendedor = _referencias(datos, usuario)
@@ -313,9 +317,10 @@ def crear_poliza(
     # D1: quien emite debe poder editar lo que emite (el Asesor sólo asigna su propio vendedor).
     services.exigir_edicion(usuario, poliza, request)
     # HU-032: los documentos se validan todos antes de escribir la póliza o un archivo.
-    requisitos = docs.verificar(ramo, cliente, documentos, origen)
+    requisitos = docs.verificar(ramo, cliente, documentos, origen, tipo)
     adicionales = docs.verificar_otros(otros or [])
     services.registrar_alta(usuario, poliza)
+    riesgos.crear_en_emision(usuario, poliza, lista_riesgos, origen)
     docs.adjuntar(usuario, poliza, documentos, requisitos, origen)
     docs.adjuntar_otros(usuario, poliza, adicionales)
     if origen is None:

@@ -25,7 +25,7 @@ CREACION = "creacion"
 RENOVACION = "renovacion"
 ESTADO = "estado"
 EDICION = "edicion"
-TIPOS_EXPLICITOS = {"anexo", "archivo", "cobro", "pago", "siniestro"}
+TIPOS_EXPLICITOS = {"anexo", "archivo", "cobro", "pago", "siniestro", "riesgo"}
 
 ETIQUETAS = {
     CREACION: "Creación",
@@ -37,6 +37,7 @@ ETIQUETAS = {
     "cobro": "Gestión de cobro",
     "pago": "Pago",
     "siniestro": "Siniestro",
+    "riesgo": "Riesgo",  # HU-050
 }
 
 

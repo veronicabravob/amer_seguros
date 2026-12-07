@@ -35,11 +35,17 @@ export const campoDocumento = (tipo: DocumentoExigible) => `documento_${tipo}`;
 
 /** `GET /api/polizas/documentos-requeridos?ramo=&cliente=&origen=`. */
 export function documentosRequeridos(
-  filtros: { ramo: number; cliente?: number | null; origen?: number | null },
+  filtros: { ramo: number; cliente?: number | null; origen?: number | null; tipo?: string | null },
   signal?: AbortSignal,
 ): Promise<DocumentoRequerido[]> {
   return pedir<DocumentoRequerido[]>('/polizas/documentos-requeridos', {
-    query: { ramo: filtros.ramo, cliente: filtros.cliente ?? undefined, origen: filtros.origen ?? undefined },
+    query: {
+      ramo: filtros.ramo,
+      cliente: filtros.cliente ?? undefined,
+      origen: filtros.origen ?? undefined,
+      // HU-050: en la Colectiva la tarjeta de propiedad va por riesgo.
+      tipo: filtros.tipo ?? undefined,
+    },
     signal,
   });
 }

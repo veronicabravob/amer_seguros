@@ -6,8 +6,10 @@ tablero no decide por su cuenta qué pólizas ve cada perfil ni cada sede. Encim
 recorta la cartera propia cuando la matriz de HU-020 da a `dashboard.ver` alcance `propias`
 (el Asesor comercial ve las pólizas donde es el asesor asignado).
 
-Los valores monetarios se leen de la liquidación congelada en cada póliza (HU-015 RN-3) y de las
-cuotas (HU-033): nunca se recalculan. Las fechas se comparan contra `hoy()`, en la hora de
+Los valores monetarios se leen de la liquidación congelada en cada póliza (HU-015 RN-3), de los
+anexos (HU-054) y de las cuotas (HU-033): nunca se recalculan. La póliza guarda el total vigente
+(inicial + anexos); la producción cuenta la prima **inicial** en el mes de la póliza y cada anexo en
+el mes de su expedición (HU-054 D5). Las fechas se comparan contra `hoy()`, en la hora de
 Colombia. Cada bloque es un número fijo de consultas agregadas (D9): nada recorre las pólizas.
 """
 
@@ -35,7 +37,7 @@ from apps.core.busqueda import normalizar
 from apps.core.filtros import aplicar
 from apps.polizas import cobros, cuotas, vigencia
 from apps.polizas import services as polizas_services
-from apps.polizas.models import Cuota, Poliza
+from apps.polizas.models import Anexo, Cuota, Poliza
 from apps.usuarios.permisos import Alcance, alcance, puede
 
 CERO = Decimal("0")
@@ -192,6 +194,40 @@ def cuotas_de(polizas: QuerySet) -> QuerySet:
     )
 
 
+def anexos_de(polizas: QuerySet) -> QuerySet:
+    """HU-054 D5: anexos de las pólizas no canceladas de `polizas`."""
+    return Anexo.objects.filter(
+        poliza__in=polizas.exclude(estado=Poliza.Estado.CANCELADA).order_by().values("pk")
+    )
+
+
+def _de_poliza_entre(desde: date, hasta: date) -> Q:
+    """Anexos cuya póliza se expidió en el rango (su prima ya está en la de la póliza)."""
+    return Q(poliza__fecha_expedicion__gte=desde, poliza__fecha_expedicion__lte=hasta)
+
+
+def _expedidos_entre(desde: date, hasta: date) -> Q:
+    return Q(fecha_expedicion__gte=desde, fecha_expedicion__lte=hasta)
+
+
+def _ajuste_anexos(polizas: QuerySet, periodos: dict[str, tuple[date, date]]) -> dict:
+    """Por periodo y por monto (`prima_total`, `valor_comision`): lo que suman los anexos
+    expedidos en el periodo menos lo que los anexos de las pólizas del periodo ya sumaban a la
+    prima guardada de su póliza. Una consulta."""
+    agregados = {}
+    for clave, (desde, hasta) in periodos.items():
+        for campo in ("prima_total", "valor_comision"):
+            agregados[f"{clave}_{campo}_mes"] = _suma(campo, _expedidos_entre(desde, hasta))
+            agregados[f"{clave}_{campo}_poliza"] = _suma(campo, _de_poliza_entre(desde, hasta))
+    datos = anexos_de(polizas).order_by().aggregate(**agregados)
+    return {
+        f"{clave}_{campo}": pesos(datos[f"{clave}_{campo}_mes"])
+        - pesos(datos[f"{clave}_{campo}_poliza"])
+        for clave in periodos
+        for campo in ("prima_total", "valor_comision")
+    }
+
+
 # --- indicadores (D2) ---------------------------------------------------------------------
 
 
@@ -215,13 +251,21 @@ def indicadores(usuario, polizas: QuerySet, dia: date) -> dict:
         renovaciones_prima=_suma("prima_total", proximas),
         renovaciones_vencidas=Count("pk", filter=vencidas),
     )
+    ajuste = _ajuste_anexos(
+        polizas, {"mes": (dia.replace(day=1), dia), "ant": (ant_desde, ant_hasta)}
+    )
     comisiones = None
     if puede(usuario, "comisiones.ver"):
-        comisiones = _comparado(pesos(datos["comisiones"]), pesos(datos["comisiones_ant"]))
+        comisiones = _comparado(
+            pesos(datos["comisiones"]) + ajuste["mes_valor_comision"],
+            pesos(datos["comisiones_ant"]) + ajuste["ant_valor_comision"],
+        )
     return {
         "polizas_vigentes": _comparado(datos["vigentes"], datos["vigentes_ant"]),
         "primas_mes": _comparado(
-            pesos(datos["primas"]), pesos(datos["primas_ant"]), polizas=datos["polizas_mes"]
+            pesos(datos["primas"]) + ajuste["mes_prima_total"],
+            pesos(datos["primas_ant"]) + ajuste["ant_prima_total"],
+            polizas=datos["polizas_mes"],
         ),
         "comisiones_mes": comisiones,
         "cartera": _cartera_total(usuario, polizas, dia),
@@ -271,19 +315,25 @@ def produccion(usuario, polizas: QuerySet, dia: date) -> dict:
         )
     )
     por_mes = {_como_fecha(f["mes"]): f for f in filas}
+    ajuste = _ajuste_anexos_por_mes(polizas, desde, fin_de_mes(dia))
     ve_comision = puede(usuario, "comisiones.ver")
     serie = []
     for atras in range(MESES_PRODUCCION - 1, -1, -1):
         inicio = inicio_de_mes(dia, atras)
         fila = por_mes.get(inicio, {})
+        extra = ajuste.get(inicio, {})
         serie.append(
             {
                 "mes": inicio.strftime("%Y-%m"),
                 "etiqueta": NOMBRES_MES[inicio.month - 1],
                 "polizas": fila.get("polizas", 0),
                 "renovaciones": fila.get("renovaciones", 0),
-                "prima": pesos(fila.get("prima")),
-                "comision": pesos(fila.get("comision")) if ve_comision else None,
+                "prima": pesos(fila.get("prima")) + extra.get("prima", CERO),
+                "comision": (
+                    pesos(fila.get("comision")) + extra.get("comision", CERO)
+                    if ve_comision
+                    else None
+                ),
                 "actual": atras == 0,
             }
         )
@@ -291,6 +341,25 @@ def produccion(usuario, polizas: QuerySet, dia: date) -> dict:
         "serie": serie,
         "prima_total": pesos(sum((m["prima"] for m in serie), CERO)),
     }
+
+
+def _ajuste_anexos_por_mes(polizas: QuerySet, desde: date, hasta: date) -> dict[date, dict]:
+    """HU-054 D5: por mes, prima y comisión de los anexos expedidos en el mes menos las de los
+    anexos de las pólizas expedidas en el mes. Dos consultas agrupadas."""
+    ajuste: dict[date, dict] = {}
+    anexos = anexos_de(polizas).order_by()
+    for fecha, signo in (("fecha_expedicion", 1), ("poliza__fecha_expedicion", -1)):
+        filas = (
+            anexos.filter(**{f"{fecha}__gte": desde, f"{fecha}__lte": hasta})
+            .annotate(mes=TruncMonth(fecha))
+            .values("mes")
+            .annotate(prima=_suma("prima_total"), comision=_suma("valor_comision"))
+        )
+        for f in filas:
+            mes = ajuste.setdefault(_como_fecha(f["mes"]), {"prima": CERO, "comision": CERO})
+            mes["prima"] += signo * pesos(f["prima"])
+            mes["comision"] += signo * pesos(f["comision"])
+    return ajuste
 
 
 def _como_fecha(valor) -> date:

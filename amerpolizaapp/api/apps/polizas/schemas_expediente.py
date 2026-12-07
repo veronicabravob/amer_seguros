@@ -12,12 +12,21 @@ from .schemas import Dinero
 
 
 class AnexoIn(Schema):
-    """`POST /api/polizas/{id}/anexos`. Prima y valor asegurado en `null` = sin cambio (D2)."""
+    """`POST /api/polizas/{id}/anexos` (HU-054 D3).
+
+    `prima_neta` es la prima **del anexo** (positiva): `tipo_movimiento` dice si se cobra o se
+    devuelve. `null` = sin movimiento de prima. `fecha` es el nombre anterior de `fecha_inicio`.
+    """
 
     motivo_id: int | None = None
-    fecha: date | None = None
+    fecha_expedicion: date | None = Field(None, description="Fecha de expedición del anexo")
+    fecha_inicio: date | None = Field(None, description="Fecha de inicio del anexo")
+    fecha: date | None = Field(None, description="Sinónimo anterior de `fecha_inicio`")
     descripcion: str = Field("", max_length=500)
-    prima_neta: Dinero | None = Field(None, description="Nueva prima neta (dispara la liquidación)")
+    tipo_movimiento: Literal["cobro", "devolucion"] = Field(
+        "cobro", description="Cobro adicional o devolución (exclusión o retiro)"
+    )
+    prima_neta: Dinero | None = Field(None, description="Prima neta del anexo (sin signo)")
     valor_asegurado: Dinero | None = Field(None, description="Nuevo valor asegurado")
 
 
@@ -36,8 +45,18 @@ class AnexoOut(Schema):
     numero: int
     motivo_id: int
     motivo: str
-    fecha: date
+    fecha: date = Field(..., description="La fecha de inicio (nombre anterior)")
+    fecha_inicio: date
+    fecha_expedicion: date | None
     descripcion: str
+    tipo_movimiento: Literal["cobro", "devolucion"] | None = Field(
+        None, description="`null` si el anexo no mueve la prima"
+    )
+    prima_neta: Decimal | None = Field(None, description="Prima neta del anexo, con signo")
+    valor_iva: Decimal
+    prima_total: Decimal = Field(..., description="Prima del anexo con IVA, con signo")
+    total_pagar: Decimal
+    valor_asegurado: Decimal | None = Field(None, description="Nuevo valor asegurado")
     cambia_valores: bool
     anterior: ValoresAnexoOut | None = Field(None, description="Liquidación antes del anexo")
     nueva: ValoresAnexoOut | None = Field(None, description="Liquidación que dejó el anexo")
@@ -47,6 +66,10 @@ class AnexoOut(Schema):
     @staticmethod
     def resolve_motivo(obj) -> str:
         return obj.motivo.nombre
+
+    @staticmethod
+    def resolve_fecha(obj) -> date:
+        return obj.fecha_inicio
 
     @staticmethod
     def resolve_anterior(obj):

@@ -192,6 +192,32 @@ describe('HU-013 · detalle de la póliza', () => {
     expect(within(valores).getByTestId('poliza-comision-neta')).toHaveTextContent('$ 2.176.482');
   });
 
+  it('HU-054 CA-7 · con anexos con prima: prima inicial, anexos y prima total', async () => {
+    vi.mocked(api.obtenerPoliza).mockResolvedValue(
+      detalle({
+        anexos_valores: {
+          cantidad: 2,
+          prima_neta_inicial: '12124202.00',
+          prima_neta_anexos: '380000.00',
+          prima_total_inicial: '14427800.00',
+          prima_total_anexos: '452200.00',
+        },
+      }),
+    );
+    montar();
+    const valores = await screen.findByTestId('poliza-valores');
+    expect(within(valores).getByTestId('poliza-prima-inicial')).toHaveTextContent('Prima inicial$ 12.124.202');
+    expect(within(valores).getByTestId('poliza-prima-anexos')).toHaveTextContent('Anexos (+/−)+$ 380.000');
+    expect(within(valores).getByTestId('poliza-prima-neta')).toHaveTextContent('Prima total$ 12.504.202');
+  });
+
+  it('HU-054 CA-7 · sin anexos con prima sólo la prima neta', async () => {
+    montar();
+    const valores = await screen.findByTestId('poliza-valores');
+    expect(within(valores).getByTestId('poliza-prima-neta')).toHaveTextContent('Prima neta$ 12.504.202');
+    expect(within(valores).queryByTestId('poliza-prima-inicial')).not.toBeInTheDocument();
+  });
+
   it('HU-020 RN-2 · sin comisión desde el API la fila no aparece', async () => {
     const base = detalle();
     vi.mocked(api.obtenerPoliza).mockResolvedValue(

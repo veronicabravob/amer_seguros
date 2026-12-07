@@ -7,6 +7,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from apps.catalogos.models import ComisionRamo
+from apps.catalogos.tests.lineas import Linea, linea
 from apps.clientes.models import Cliente
 from apps.core.excepciones import AccesoNegado, ReglaDeNegocio
 from apps.core.models import Bitacora
@@ -170,6 +171,17 @@ def test_hu014_rn4_la_administradora_ajusta_iva_comision_y_gastos(admin, datos):
 # --- CA-3: campos por tipo ------------------------------------------------------------------
 
 
+@pytest.fixture
+def linea_vida(config):
+    """HU-050: en una línea de vehículos la colectiva exige riesgos (y los asegurados salen de
+    ellos); estas pruebas de HU-014 usan una de Vida, donde se escriben a mano."""
+    ramo, _ = config
+    ramo.ramo_principal = linea(Linea.VIDA)
+    ramo.save()
+    return ramo
+
+
+@pytest.mark.usefixtures("linea_vida")
 def test_hu014_ca3_colectiva_exige_tipo_de_colectivo_y_asegurados(admin, datos):
     with pytest.raises(ValidationError) as error:
         emision.crear_poliza(admin, datos(tipo="Colectiva", riesgo=""))
@@ -177,6 +189,7 @@ def test_hu014_ca3_colectiva_exige_tipo_de_colectivo_y_asegurados(admin, datos):
     assert set(error.value.message_dict) == {"tipo_colectivo", "numero_asegurados"}
 
 
+@pytest.mark.usefixtures("linea_vida")
 def test_hu014_ca3_colectiva_con_cero_asegurados(admin, datos):
     with pytest.raises(ValidationError) as error:
         emision.crear_poliza(
@@ -186,6 +199,7 @@ def test_hu014_ca3_colectiva_con_cero_asegurados(admin, datos):
     assert error.value.message_dict == {"numero_asegurados": [emision.MENSAJE_ASEGURADOS]}
 
 
+@pytest.mark.usefixtures("linea_vida")
 def test_hu014_ca3_colectiva_guarda_sus_campos(admin, datos):
     poliza = emision.crear_poliza(
         admin,

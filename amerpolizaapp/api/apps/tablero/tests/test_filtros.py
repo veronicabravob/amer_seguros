@@ -83,7 +83,8 @@ def test_hu047_endpoint_recibe_la_convencion_comun(cliente_de, admin, cartera_va
 
 
 def test_hu047_filtrar_no_agrega_consultas(admin, cartera_variada, django_assert_max_num_queries):
-    with django_assert_max_num_queries(12):
+    # HU-054 D5: tres más por los anexos (indicadores y la serie de doce meses).
+    with django_assert_max_num_queries(15):
         services.resumen(admin, services.Filtros(aseguradora=[1, 2, 3], ramo_excluir=[9]))
 
 
