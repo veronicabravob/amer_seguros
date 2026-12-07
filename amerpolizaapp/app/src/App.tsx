@@ -7,6 +7,7 @@ import DashboardPage from './pages/DashboardPage';
 import PolizasListPage from './pages/polizas/PolizasListPage';
 import PolizaDetailPage from './pages/polizas/PolizaDetailPage';
 import PolizaCreatePage from './pages/polizas/PolizaCreatePage';
+import PolizaEditPage from './pages/polizas/PolizaEditPage';
 import PorCobrarPage from './pages/cobros/PorCobrarPage';
 import RecibosCajaPage from './pages/cobros/RecibosCajaPage';
 import ReciboPage from './pages/cobros/ReciboPage';
@@ -62,6 +63,8 @@ function App() {
             {/* HU-016: renovar exige poder editar (el backend lo verifica sobre esa póliza). */}
             <Route element={<RutaConPermiso accion="polizas.editar" />}>
               <Route path=":id/renovar" element={<PolizaCreatePage />} />
+              {/* HU-056: editar una póliza emitida. */}
+              <Route path=":id/editar" element={<PolizaEditPage />} />
             </Route>
           </Route>
 

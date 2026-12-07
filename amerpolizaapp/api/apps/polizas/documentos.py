@@ -2,8 +2,8 @@
 
 - `exigidos(ramo)`: los tipos que exige la línea del ramo, en el orden de la lista fija.
 - `requeridos(ramo, cliente, origen)`: por cada tipo exigido, de dónde se cumple: de la ficha del
-  tomador (cédula), de la póliza anterior en una renovación (tarjeta de propiedad y cédula) o
-  cargándolo con la póliza (D4, D5).
+  tomador (cédula), de la póliza anterior en una renovación (tarjeta de propiedad y cédula), de otra
+  póliza del tomador (cédula, HU-057) o cargándolo con la póliza (D4, D5).
 - `verificar(...)`: 422 por cada documento que falta o que no es un archivo válido, antes de
   escribir nada.
 - `adjuntar(...)`: guarda los cargados y copia los heredados de la póliza anterior, con su
@@ -12,6 +12,10 @@
   con su nombre (cámara de comercio, pagaré, factura…), tantos como se necesiten.
 - `pendientes(poliza)`, `pendientes_por_poliza(polizas)` y `condicion_pendientes()`: lo que le
   falta a una póliza ya registrada, calculado y nunca guardado (D6).
+
+HU-057 D1: la cédula del tomador cuenta si está en su ficha **o** en cualquiera de sus pólizas
+(`cedula_del_tomador`, `clientes_con_cedula`). D2: la que se carga con una póliza se copia a la
+ficha si no tiene (`copiar_cedula_a_ficha`).
 """
 
 from collections import defaultdict
@@ -45,6 +49,8 @@ SIEMPRE_HEREDADOS = (TIPOS.CONTRATO,)
 CARGAR = "cargar"
 DEL_CLIENTE = "cliente"
 DE_POLIZA_ANTERIOR = "poliza_anterior"
+DE_OTRA_POLIZA = "otra_poliza"  # HU-057: la cédula ya está en otra póliza del tomador
+CEDULA_CLIENTE = ArchivoCliente.TipoDocumento.CEDULA
 
 MENSAJE_FALTA = "Carga {documento}: es obligatorio en el ramo {linea}"
 ARTICULOS = {
@@ -73,9 +79,38 @@ def exigidos(ramo) -> list[str]:
 
 def cedula_en_cliente(cliente) -> bool:
     """HU-031: ¿el tomador tiene una cédula vigente (no eliminada) en su ficha?"""
-    return cliente.archivos.filter(
-        eliminado=False, tipo_documento=ArchivoCliente.TipoDocumento.CEDULA
-    ).exists()
+    return cliente.archivos.filter(eliminado=False, tipo_documento=CEDULA_CLIENTE).exists()
+
+
+def _cedulas_en_polizas():
+    """HU-057 D1: archivos de cédula no eliminados de pólizas (se filtran por su tomador)."""
+    return ArchivoPoliza.objects.filter(eliminado=False, tipo_documento=CEDULA)
+
+
+def cedula_en_polizas(cliente) -> bool:
+    """HU-057 D1: ¿alguna póliza en la que el cliente es tomador tiene su cédula?"""
+    return _cedulas_en_polizas().filter(poliza__cliente=cliente).exists()
+
+
+def cedula_del_tomador(cliente) -> bool:
+    """HU-057 D1: la cédula del tomador está entregada (en su ficha o en una de sus pólizas)."""
+    return cedula_en_cliente(cliente) or cedula_en_polizas(cliente)
+
+
+def clientes_con_cedula(cliente_ids: Iterable[int]) -> set[int]:
+    """`cedula_del_tomador` para varios clientes con dos consultas (sin N+1)."""
+    ids = set(cliente_ids)
+    if not ids:
+        return set()
+    en_ficha = ArchivoCliente.objects.filter(
+        cliente_id__in=ids, eliminado=False, tipo_documento=CEDULA_CLIENTE
+    ).values_list("cliente_id", flat=True)
+    en_polizas = (
+        _cedulas_en_polizas()
+        .filter(poliza__cliente_id__in=ids)
+        .values_list("poliza__cliente_id", flat=True)
+    )
+    return set(en_ficha) | set(en_polizas)
 
 
 def _vigentes(poliza, tipos: Iterable[str]):
@@ -95,13 +130,17 @@ def requeridos(ramo, cliente=None, origen: Poliza | None = None, tipo_poliza=Non
     en_origen = set()
     if origen is not None:
         en_origen = set(_vigentes(origen, HEREDABLES).values_list("tipo_documento", flat=True))
-    cedula_cliente = CEDULA in tipos and cliente is not None and cedula_en_cliente(cliente)
+    cedula = CEDULA in tipos and cliente is not None
+    cedula_ficha = cedula and cedula_en_cliente(cliente)
     resultado = []
     for tipo in tipos:
-        if tipo == CEDULA and cedula_cliente:
+        if tipo == CEDULA and cedula_ficha:
             de_donde = DEL_CLIENTE
         elif tipo in HEREDABLES and tipo in en_origen:
             de_donde = DE_POLIZA_ANTERIOR
+        elif tipo == CEDULA and cedula and cedula_en_polizas(cliente):
+            # HU-057 D1: entregada con otra póliza del mismo tomador.
+            de_donde = DE_OTRA_POLIZA
         else:
             de_donde = CARGAR
         resultado.append({**como_dict(tipo), "origen": de_donde})
@@ -167,6 +206,7 @@ def adjuntar(
         registro = adjuntos.preparar(ArchivoPoliza(poliza=poliza, tipo_documento=tipo), archivo)
         guardar(registro, usuario)
         _evento(usuario, poliza, registro, f"Cargó el archivo {registro.nombre} ({etiqueta(tipo)})")
+        copiar_cedula_a_ficha(usuario, registro)
         guardados.append(registro)
     heredar = [
         r["tipo"]
@@ -280,7 +320,7 @@ def pendientes(poliza: Poliza) -> list[str]:
     if not tipos:
         return []
     presentes = set(_vigentes(poliza, tipos).values_list("tipo_documento", flat=True))
-    if CEDULA in tipos and CEDULA not in presentes and cedula_en_cliente(poliza.cliente):
+    if CEDULA in tipos and CEDULA not in presentes and cedula_del_tomador(poliza.cliente):
         presentes.add(CEDULA)
     return [t for t in tipos if t not in presentes]
 
@@ -297,12 +337,8 @@ def pendientes_por_poliza(polizas: Iterable[Poliza]) -> dict[int, list[str]]:
     ).values_list("poliza_id", "tipo_documento"):
         presentes[poliza_id].add(tipo)
     clientes = {p.pk: p.cliente_id for p in polizas}
-    con_cedula = set(
-        ArchivoCliente.objects.filter(
-            cliente_id__in={clientes[pk] for pk in con_exigidos},
-            eliminado=False,
-            tipo_documento=ArchivoCliente.TipoDocumento.CEDULA,
-        ).values_list("cliente_id", flat=True)
+    con_cedula = clientes_con_cedula(
+        clientes[pk] for pk in con_exigidos if CEDULA in exigidos_por_poliza[pk]
     )
     resultado = {}
     for pk, tipos in exigidos_por_poliza.items():
@@ -315,7 +351,7 @@ def condicion_pendientes() -> Q:
     """El filtro «Documentos pendientes» en SQL (D6).
 
     Por cada tipo que exige alguna línea: póliza de una de esas líneas sin un archivo vigente de
-    ese tipo (y, para la cédula, con un tomador sin cédula en su ficha).
+    ese tipo (y, para la cédula, con un tomador sin cédula en su ficha ni en sus pólizas).
     """
     lineas_por_tipo: dict[str, list[int]] = defaultdict(list)
     for pk, tipos in RamoPrincipal.objects.values_list("pk", "documentos_obligatorios"):
@@ -334,11 +370,49 @@ def condicion_pendientes() -> Q:
             falta &= ~Q(
                 Exists(
                     ArchivoCliente.objects.filter(
-                        cliente=OuterRef("cliente"),
-                        eliminado=False,
-                        tipo_documento=ArchivoCliente.TipoDocumento.CEDULA,
+                        cliente=OuterRef("cliente"), eliminado=False, tipo_documento=CEDULA_CLIENTE
                     )
                 )
             )
+            # HU-057 D1: ni en otra póliza del mismo tomador.
+            falta &= ~Q(Exists(_cedulas_en_polizas().filter(poliza__cliente=OuterRef("cliente"))))
         condicion |= falta
     return condicion
+
+
+# --- HU-057 D2: la cédula cargada con una póliza queda también en la ficha -------------------
+
+
+def copiar_cedula_a_ficha(usuario, registro: ArchivoPoliza) -> ArchivoCliente | None:
+    """Si `registro` es una cédula y la ficha del tomador no tiene cédula, le deja una copia
+    (archivo independiente: cada uno se elimina por su lado) con su evento en la actividad.
+
+    Debe correr dentro de `adjuntos.atomico()` para que la copia no quede huérfana si algo falla.
+    """
+    if registro.tipo_documento != CEDULA or registro.eliminado:
+        return None
+    cliente = registro.poliza.cliente
+    if cedula_en_cliente(cliente):
+        return None
+    return copiar_a_ficha(usuario, cliente, registro)
+
+
+def copiar_a_ficha(usuario, cliente, original: ArchivoPoliza) -> ArchivoCliente:
+    """Copia de la cédula `original` en la ficha de `cliente`, con el evento del cliente."""
+    copia = ArchivoCliente(cliente=cliente, tipo_documento=CEDULA_CLIENTE)
+    adjuntos.copiar(copia, original)
+    guardar(copia, usuario)
+    registrar_evento(
+        usuario,
+        Bitacora.Accion.CREAR,
+        cliente,
+        resumen=f"Tomó la cédula {copia.nombre} de la póliza {original.poliza.numero}",
+        datos={
+            "tipo": "archivo",
+            "archivo_id": copia.pk,
+            "nombre": copia.nombre,
+            "tipo_documento": copia.tipo_documento,
+            "poliza_id": original.poliza_id,
+        },
+    )
+    return copia

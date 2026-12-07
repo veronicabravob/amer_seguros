@@ -77,6 +77,27 @@ def congelar(poliza: Poliza) -> Poliza:
     return poliza
 
 
+def recalcular_congelada(poliza: Poliza) -> Poliza:
+    """HU-056 D5: la comisión del mismo vendedor sobre la base nueva de la póliza (editada), con
+    los porcentajes congelados al emitir (no los del esquema de hoy). Sin vendedor o sin base
+    congelada (pólizas anteriores a HU-018), congela como al emitir. No guarda."""
+    if poliza.vendedor is None or poliza.vendedor_base not in BASES:
+        return congelar(poliza)
+    calculo = liquidar_vendedor(
+        EntradaVendedor(
+            valor_base=getattr(poliza, BASES[poliza.vendedor_base]),
+            pct_comision=poliza.vendedor_pct_comision,
+            pct_retencion=poliza.vendedor_pct_retencion,
+            pct_retencion_ica=poliza.vendedor_pct_retencion_ica,
+            pct_iva=poliza.vendedor_pct_iva,
+            factura_iva=poliza.vendedor.es_agencia,
+        )
+    )
+    for campo, valor in calculo.como_dict().items():
+        setattr(poliza, f"vendedor_{campo}", valor)
+    return poliza
+
+
 # --- lectura (D4–D6): siempre de lo congelado --------------------------------------------------
 
 

@@ -24,10 +24,10 @@ class DocumentoOut(Schema):
 
 
 class DocumentoRequeridoOut(DocumentoOut):
-    origen: Literal["cargar", "cliente", "poliza_anterior"] = Field(
+    origen: Literal["cargar", "cliente", "poliza_anterior", "otra_poliza"] = Field(
         ...,
-        description="Cómo se cumple: cargándolo, con la cédula de la ficha del cliente o con el "
-        "de la póliza anterior (renovación)",
+        description="Cómo se cumple: cargándolo, con la cédula de la ficha del cliente, con el "
+        "de la póliza anterior (renovación) o con la cédula de otra póliza del tomador (HU-057)",
     )
 
 

@@ -40,7 +40,7 @@ from apps.core.adjuntos import (  # noqa: F401 — se reexportan para HU-028 y s
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 
-from . import services
+from . import documentos, services
 from .documentos import (  # noqa: F401 — HU-052: se reexportan para el API y las pruebas
     MENSAJE_DESCRIPCION_LARGA,
     MENSAJE_DESCRIPCION_OBLIGATORIA,
@@ -120,6 +120,8 @@ def subir(
         resumen=f"Cargó el archivo {etiqueta_archivo(registro)}",
         datos=datos,
     )
+    # HU-057 D2: la cédula del tomador queda también en su ficha si no tiene.
+    documentos.copiar_cedula_a_ficha(usuario, registro)
     return registro
 
 
