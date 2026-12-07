@@ -26,10 +26,16 @@ export const CUENTAS = {
     nombre: 'Julián Castro',
     rol: 'Cobros',
   },
+  /** HU-049: Técnico activo de la semilla (sede Tunja, sin vendedor enlazado). */
+  tecnico: {
+    correo: 'sofia.tellez@amerseguros.com',
+    nombre: 'Sofía Téllez',
+    rol: 'Técnico',
+  },
   inactiva: {
     correo: 'paula.ruiz@amerseguros.com',
     nombre: 'Paula Ruiz',
-    rol: 'Recepción',
+    rol: 'Técnico',
   },
 } as const;
 

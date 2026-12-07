@@ -47,23 +47,6 @@ su propio cliente.
 - **WHEN** el usuario presiona descargar sobre un archivo del cliente
 - **THEN** obtiene un archivo con el mismo nombre y exactamente el mismo contenido que se cargó
 
-### Requirement: Eliminación de archivos del cliente sujeta a permiso
-
-Sólo quien puede editar clientes DEBE (MUST) poder cargar y eliminar sus archivos; Recepción, que
-crea clientes pero no los edita, sólo los consulta. La eliminación es lógica: el archivo deja de
-listarse pero se conserva para auditoría, y queda en la actividad del cliente. Para quien no tiene
-permiso las acciones no están disponibles y el API responde `403`.
-
-#### Scenario: Recepción intenta eliminar
-
-- **WHEN** un usuario de Recepción abre la ficha del cliente e intenta eliminar un archivo por el API
-- **THEN** la carga y la eliminación no aparecen en la ficha y el API responde `403`
-
-#### Scenario: El asesor elimina un archivo del cliente
-
-- **WHEN** el asesor elimina un archivo de la ficha y confirma
-- **THEN** el archivo deja de listarse, el contador baja y la actividad muestra "Eliminó el archivo"
-
 ### Requirement: Tipo de documento opcional
 
 Al cargar, el usuario DEBE (MUST) poder elegir opcionalmente el tipo de documento de una lista
@@ -74,3 +57,20 @@ tipo elegido; un valor fuera de la lista se rechaza.
 
 - **WHEN** el asesor elige "RUT" y carga un PDF
 - **THEN** el archivo se lista con el tipo "RUT"
+
+### Requirement: Carga y eliminación de archivos del cliente sujetas a clientes.editar
+
+Sólo quien puede editar clientes (`clientes.editar`: Administrador, Cobros y Técnico) DEBE (MUST)
+poder cargar y eliminar sus archivos; el Asesor comercial sólo los consulta. La eliminación es
+lógica: el archivo deja de listarse pero se conserva para auditoría, y queda en la actividad del
+cliente. Para quien no tiene permiso las acciones no están disponibles y el API responde `403`.
+
+#### Scenario: El asesor comercial intenta eliminar
+
+- **WHEN** un asesor comercial abre la ficha del cliente e intenta eliminar un archivo por el API
+- **THEN** la carga y la eliminación no aparecen en la ficha y el API responde `403`
+
+#### Scenario: El Técnico elimina un archivo del cliente
+
+- **WHEN** un usuario Técnico elimina un archivo de la ficha y confirma
+- **THEN** el archivo deja de listarse, el contador baja y la actividad muestra "Eliminó el archivo"

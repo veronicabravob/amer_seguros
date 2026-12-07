@@ -120,7 +120,7 @@ test.describe('Requirement · Comisión según ramo y aseguradora', () => {
   });
 
   test('@regresion CA-3 · usuario sin permiso de comisiones', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const { ramo_id, aseguradora_id } = await configDe(page, '100-0575-31');
 
     const { estado, cuerpo } = await liquidar(page, { ramo_id, aseguradora_id, prima: '1000000', pct_comision: '99' });

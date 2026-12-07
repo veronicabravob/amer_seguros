@@ -18,7 +18,7 @@
 
 ## 3. Cierre
 
-- [ ] 3.1 E2E `hu-049-perfil-tecnico.spec.ts` y specs existentes ajustadas (asesor → Técnico donde operaba)
+- [x] 3.1 E2E `hu-049-perfil-tecnico.spec.ts` y specs existentes ajustadas (asesor → Técnico donde operaba)
 - [x] 3.2 Docs: HU-049, HU-020, HU-045, HU-019, DATOS.md y briefs
-- [ ] 3.3 Gate (ruff, makemigrations, pytest, vitest, tsc, oxlint, openspec validate, e2e)
-- [ ] 3.4 Archivar el cambio y fusionar las specs
+- [x] 3.3 Gate (ruff, makemigrations, pytest, vitest, tsc, oxlint, openspec validate, e2e)
+- [x] 3.4 Archivar el cambio y fusionar las specs

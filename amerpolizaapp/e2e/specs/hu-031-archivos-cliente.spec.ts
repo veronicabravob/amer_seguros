@@ -6,18 +6,18 @@
  * (sincronizado en `openspec/specs/archivos-cliente/spec.md`).
  *
  * Los archivos son ficticios (`e2e/fixtures/`); el de más de 70 MB se genera en la carpeta de
- * resultados de la prueba y no se versiona. La cuenta de Recepción sembrada está inactiva
- * (HU-001), así que la prueba de Recepción crea la suya.
+ * resultados de la prueba y no se versiona. HU-049: carga y elimina quien tiene `clientes.editar`
+ * (aquí el Técnico de la semilla); el asesor comercial sólo consulta (escenarios de
+ * `openspec/changes/*hu-049-perfil-tecnico/specs/archivos-cliente`).
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { entrarComo, llamarApi } from '../apoyo/catalogos';
-import { URL_BASE } from '../apoyo/entorno';
 import { crearClientePorApi } from '../apoyo/polizas';
-import { CUENTAS, ingresar } from '../apoyo/sesion';
+import { CUENTAS } from '../apoyo/sesion';
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const PDF = path.join(FIXTURES, 'poliza-ficticia.pdf');
@@ -26,7 +26,6 @@ const CABECERAS = { 'X-AMER-Solicitud': '1' };
 
 type ArchivoApi = { id: number; nombre: string; tipo_documento: string | null };
 
-const sufijo = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 const seccion = (page: Page) => page.getByTestId('cliente-archivos');
 
 async function abrirFicha(page: Page, id: number) {
@@ -48,38 +47,9 @@ async function cargarPorApi(page: Page, clienteId: number, ruta: string, tipo?: 
   return (await respuesta.json()) as ArchivoApi;
 }
 
-/** Crea una cuenta de Recepción activa con la sesión de la administradora, en otro contexto. */
-async function crearRecepcion(browser: Browser): Promise<{ correo: string; clave: string }> {
-  const clave = 'Clave2026segura';
-  const contexto = await browser.newContext({ baseURL: URL_BASE });
-  try {
-    const pagina = await contexto.newPage();
-    await entrarComo(pagina, 'administradora');
-    const sedes = (await (await pagina.request.get('/api/sedes')).json()) as { id: number }[];
-    const s = sufijo();
-    const correo = `recepcion.archivos.${s}@amerseguros.com`;
-    const alta = await pagina.request.post('/api/usuarios', {
-      headers: CABECERAS,
-      data: {
-        nombre: `Recepción Archivos ${s}`,
-        correo,
-        nombre_usuario: `recepcion.archivos.${s}`,
-        rol: 'Recepción',
-        sede_id: sedes[0].id,
-        password: clave,
-        password_confirmacion: clave,
-      },
-    });
-    expect(alta.status()).toBe(201);
-    return { correo, clave };
-  } finally {
-    await contexto.close();
-  }
-}
-
 test.describe('Requirement · Carga de archivo del cliente', () => {
   test('@regresion CA-1 · PDF o imagen dentro del límite en la ficha', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await abrirFicha(page, clienteId);
     await expect(seccion(page).getByTestId('archivos-vacio')).toBeVisible();
@@ -91,7 +61,7 @@ test.describe('Requirement · Carga de archivo del cliente', () => {
     await expect(fila).toHaveCount(1);
     await expect(fila.getByTestId('archivo-nombre')).toHaveText('poliza-ficticia.pdf');
     await expect(fila.getByTestId('archivo-tamano')).toHaveText(/^\d+([,.]\d)? (B|KB)$/);
-    await expect(fila.getByTestId('archivo-autor')).toHaveText(CUENTAS.asesor.nombre);
+    await expect(fila.getByTestId('archivo-autor')).toHaveText(CUENTAS.tecnico.nombre);
     await expect(fila.getByTestId('archivo-fecha')).not.toBeEmpty();
     await expect(seccion(page).getByTestId('archivos-contador')).toHaveText('1');
     await expect(page.getByTestId('actividad-item').first()).toContainText('Cargó el archivo poliza-ficticia.pdf');
@@ -102,7 +72,7 @@ test.describe('Requirement · Carga de archivo del cliente', () => {
 
 test.describe('Requirement · Tipo no permitido en archivos del cliente', () => {
   test('@regresion CA-2 · archivo con extensión no admitida en la ficha', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await abrirFicha(page, clienteId);
 
@@ -126,7 +96,7 @@ test.describe('Requirement · Tipo no permitido en archivos del cliente', () => 
 
 test.describe('Requirement · Tamaño máximo de archivos del cliente', () => {
   test('@regresion CA-3 · archivo del cliente que supera el límite', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     const grande = testInfo.outputPath('grande.pdf');
     writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(70 * 1024 * 1024)]));
@@ -148,7 +118,7 @@ test.describe('Requirement · Tamaño máximo de archivos del cliente', () => {
 
 test.describe('Requirement · Descarga de archivos del cliente', () => {
   test('@regresion CA-4 · descarga del documento original del cliente', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await cargarPorApi(page, clienteId, PDF);
     // Otro perfil que ve clientes (Cobros) descarga.
@@ -166,16 +136,13 @@ test.describe('Requirement · Descarga de archivos del cliente', () => {
   });
 });
 
-test.describe('Requirement · Eliminación de archivos del cliente sujeta a permiso', () => {
-  test('@regresion CA-5 · Recepción intenta eliminar', async ({ page, browser }, testInfo) => {
-    const recepcion = await crearRecepcion(browser);
-    await entrarComo(page, 'asesor');
+test.describe('Requirement · Carga y eliminación de archivos del cliente sujetas a clientes.editar', () => {
+  test('@regresion CA-5 · El asesor comercial intenta eliminar', async ({ page }, testInfo) => {
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     const archivo = await cargarPorApi(page, clienteId, PDF, 'cedula');
     await page.context().clearCookies();
-    await page.goto('/login');
-    await ingresar(page, recepcion.correo, recepcion.clave);
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await entrarComo(page, 'asesor');
     await abrirFicha(page, clienteId);
 
     await expect(seccion(page).getByTestId('archivo-fila')).toHaveCount(1);
@@ -183,7 +150,7 @@ test.describe('Requirement · Eliminación de archivos del cliente sujeta a perm
     await expect(seccion(page).getByTestId('archivo-eliminar')).toHaveCount(0);
     await expect(seccion(page).getByTestId('btn-cargar-archivo')).toHaveCount(0);
     await seccion(page).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('hu-031-ca5-recepcion.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-031-ca5-asesor.png'), fullPage: true });
 
     const borrar = await page.request.delete(`/api/clientes/${clienteId}/archivos/${archivo.id}`, {
       headers: CABECERAS,
@@ -196,8 +163,8 @@ test.describe('Requirement · Eliminación de archivos del cliente sujeta a perm
     expect(subir.status()).toBe(403);
   });
 
-  test('@regresion CA-5 · el asesor elimina un archivo del cliente', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+  test('@regresion CA-5 · El Técnico elimina un archivo del cliente', async ({ page }, testInfo) => {
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await cargarPorApi(page, clienteId, PDF);
     await abrirFicha(page, clienteId);
@@ -216,7 +183,7 @@ test.describe('Requirement · Eliminación de archivos del cliente sujeta a perm
 
 test.describe('Requirement · Tipo de documento opcional', () => {
   test('@regresion CA-6 · carga con tipo de documento', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     await abrirFicha(page, clienteId);
 

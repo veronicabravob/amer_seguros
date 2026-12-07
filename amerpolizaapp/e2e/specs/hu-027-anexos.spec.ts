@@ -5,7 +5,8 @@
  * `openspec/changes/archive/2026-11-27-hu-027-anexos/specs/anexos-poliza/spec.md` y de
  * `specs/liquidacion-polizas/spec.md` (sincronizados en `openspec/specs/`).
  *
- * Cada prueba emite por el API su propia póliza (asesor Carlos Rincón), así no depende del orden
+ * Cada prueba emite por el API su propia póliza (Técnico Sofía Téllez, HU-049: el asesor comercial
+ * ya no opera el expediente), así no depende del orden
  * ni toca las sembradas.
  */
 
@@ -32,7 +33,7 @@ async function llenarAnexo(page: Page, motivo: string, fecha: string, descripcio
 
 test.describe('Requirement · Registro de anexo', () => {
   test('@regresion CA-1 · anexo con motivo, fecha y descripción', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirAnexos(page, poliza.id);
     await expect(page.getByTestId('tab-anexos')).toContainText('0');
@@ -58,7 +59,7 @@ test.describe('Requirement · Registro de anexo', () => {
 
 test.describe('Requirement · Motivos válidos', () => {
   test('@regresion CA-2 · selector limitado a motivos de anexo', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirAnexos(page, poliza.id);
     await page.getByTestId('btn-crear-anexo').click();
@@ -85,7 +86,7 @@ test.describe('Requirement · Motivos válidos', () => {
 
 test.describe('Requirement · Anexo que modifica valores', () => {
   test('@regresion CA-3 · cambio de prima o valor asegurado', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     const anterior = valor(poliza.liquidacion.prima_total);
     await abrirAnexos(page, poliza.id);
@@ -111,7 +112,7 @@ test.describe('Requirement · Anexo que modifica valores', () => {
   });
 
   test('@regresion Liquidación · anexo que sube la prima neta', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page, { pct_iva: '19', gastos_expedicion: '0' });
     const { estado, cuerpo } = await llamarApi<{ anterior: Record<string, string>; nueva: Record<string, string> }>(
       page,
@@ -135,7 +136,7 @@ test.describe('Requirement · Anexo que modifica valores', () => {
 
 test.describe('Requirement · Póliza no vigente', () => {
   test('@regresion CA-4 · póliza vencida o cancelada', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const clienteId = await crearClientePorApi(page);
     const correoAsesor = 'carlos.rincon@amerseguros.com';
     const vencida = crearPolizaEnBase({ numero: numeroUnico('VEN'), clienteId, inicio: -400, fin: -5, correoAsesor });
@@ -164,7 +165,7 @@ test.describe('Requirement · Póliza no vigente', () => {
 
 test.describe('Requirement · Fecha fuera de la vigencia', () => {
   test('@regresion CA-5 · fecha anterior al inicio o posterior al fin', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirAnexos(page, poliza.id);
 

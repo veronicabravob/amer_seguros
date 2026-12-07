@@ -42,7 +42,7 @@ async function cargarPorApi(page: Page, polizaId: number, ruta: string): Promise
 
 test.describe('Requirement · Carga de archivo válido', () => {
   test('@regresion CA-1 · PDF o imagen dentro del límite', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirArchivos(page, poliza.id);
     await expect(page.getByTestId('archivos-vacio')).toBeVisible();
@@ -53,7 +53,7 @@ test.describe('Requirement · Carga de archivo válido', () => {
     await expect(fila).toHaveCount(1);
     await expect(fila.getByTestId('archivo-nombre')).toHaveText('poliza-ficticia.pdf');
     await expect(fila.getByTestId('archivo-tamano')).toHaveText(/^\d+([,.]\d)? (B|KB)$/);
-    await expect(fila.getByTestId('archivo-autor')).toHaveText('Carlos Rincón');
+    await expect(fila.getByTestId('archivo-autor')).toHaveText('Sofía Téllez');
     await expect(fila.getByTestId('archivo-fecha')).not.toBeEmpty();
     await expect(page.getByTestId('tab-archivos')).toHaveText('Archivos1');
     await page.screenshot({ path: testInfo.outputPath('hu-028-ca1-carga.png'), fullPage: true });
@@ -65,7 +65,7 @@ test.describe('Requirement · Carga de archivo válido', () => {
 
 test.describe('Requirement · Tipo no permitido', () => {
   test('@regresion CA-2 · archivo con extensión no admitida', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await abrirArchivos(page, poliza.id);
 
@@ -87,7 +87,7 @@ test.describe('Requirement · Tipo no permitido', () => {
 
 test.describe('Requirement · Tamaño máximo', () => {
   test('@regresion CA-3 · archivo que supera el límite', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     const grande = testInfo.outputPath('grande.pdf');
     writeFileSync(grande, Buffer.concat([readFileSync(PDF), Buffer.alloc(70 * 1024 * 1024)]));
@@ -108,7 +108,7 @@ test.describe('Requirement · Tamaño máximo', () => {
 
 test.describe('Requirement · Descarga', () => {
   test('@regresion CA-4 · descarga del documento original', async ({ page }) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     await cargarPorApi(page, poliza.id, PDF);
     // Otro perfil que ve la póliza (Cobros) descarga.
@@ -129,25 +129,26 @@ test.describe('Requirement · Descarga', () => {
 
 test.describe('Requirement · Eliminación sujeta a permiso', () => {
   test('@regresion CA-5 · usuario sin permiso intenta eliminar', async ({ page }, testInfo) => {
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     const poliza = await emitirPolizaPropia(page);
     const archivo = await cargarPorApi(page, poliza.id, PDF);
+    // HU-049: el asesor comercial sólo consulta el expediente (Cobros ya edita pólizas).
     await page.context().clearCookies();
-    await entrarComo(page, 'cobros');
+    await entrarComo(page, 'asesor');
     await abrirArchivos(page, poliza.id);
 
     await expect(page.getByTestId('archivo-fila')).toHaveCount(1);
     await expect(page.getByTestId('archivo-eliminar')).toHaveCount(0);
     await expect(page.getByTestId('btn-cargar-archivo')).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('hu-028-ca5-cobros.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('hu-028-ca5-asesor.png'), fullPage: true });
     const respuesta = await page.request.delete(`/api/archivos/${archivo.id}`, {
       headers: { 'X-AMER-Solicitud': '1' },
     });
     expect(respuesta.status()).toBe(403);
 
-    // Quien sí puede (el asesor dueño) elimina: deja de listarse.
+    // Quien sí puede (el Técnico) elimina: deja de listarse.
     await page.context().clearCookies();
-    await entrarComo(page, 'asesor');
+    await entrarComo(page, 'tecnico');
     await abrirArchivos(page, poliza.id);
     await page.getByTestId('archivo-eliminar').click();
     await page.getByTestId('btn-confirmar-eliminar-archivo').click();
