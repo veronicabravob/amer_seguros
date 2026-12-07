@@ -34,7 +34,7 @@ from apps.core.adjuntos import (  # noqa: F401 — se reexportan para HU-028 y s
 from apps.core.models import Bitacora
 from apps.core.services import guardar, registrar_evento
 
-from . import services
+from . import documentos, services
 from .models import ArchivoPoliza
 
 TIPOS = ArchivoPoliza.TipoDocumento
@@ -84,6 +84,8 @@ def subir(
         resumen=f"Cargó el archivo {nombre}",
         datos=datos,
     )
+    # HU-057 D2: la cédula del tomador queda también en su ficha si no tiene.
+    documentos.copiar_cedula_a_ficha(usuario, registro)
     return registro
 
 
