@@ -102,6 +102,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-055 — Ramo principal y subramo en columnas separadas en la exportación](HU-055-ramo-subramo-exportacion.md)
 - [HU-056 — Editar una póliza emitida](HU-056-editar-poliza.md) *(06-dic)*
 - [HU-057 — La cédula del cliente se pide una sola vez](HU-057-cedula-una-vez.md) *(06-dic)*
+- [HU-058 — El pago completo deja la póliza Pagada](HU-058-pago-completo-al-peso.md) *(11-dic)*
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

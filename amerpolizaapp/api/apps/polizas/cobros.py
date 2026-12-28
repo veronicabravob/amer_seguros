@@ -18,7 +18,7 @@ Gestiones y pagos no se editan ni se borran (RN-2): se corrigen con un registro 
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -48,6 +48,7 @@ from . import cuotas, services
 from .models import Cuota, GestionCobro, PagoCobro, Poliza
 
 CERO = Decimal("0")
+PESO = Decimal("1")
 CENTAVO = Decimal("0.01")
 
 ESTADO_PAGADA = "Pagada"
@@ -75,7 +76,17 @@ DINERO = DecimalField(max_digits=14, decimal_places=2)
 
 
 def _pesos(valor: Decimal) -> str:
-    return "$ " + f"{valor:,.0f}".replace(",", ".")
+    return "$ " + f"{al_peso(valor):,.0f}".replace(",", ".")
+
+
+def al_peso(valor: Decimal) -> Decimal:
+    """HU-058: el valor como lo muestra la pantalla (al peso, la mitad hacia arriba)."""
+    return Decimal(valor).quantize(PESO, ROUND_HALF_UP)
+
+
+def sin_centavos_pendientes(saldo: Decimal) -> Decimal:
+    """HU-058: un saldo de menos de un peso no se cobra."""
+    return saldo if saldo >= PESO else CERO
 
 
 @dataclass(frozen=True)
@@ -105,7 +116,7 @@ def estado_de_cobro(poliza: Poliza, hoy: date | None = None) -> EstadoCobro:
     if plan:
         saldo = sum((c.saldo for c in plan), CERO)
     else:
-        saldo = max(CERO, poliza.total_pagar - pagado)
+        saldo = sin_centavos_pendientes(poliza.total_pagar - pagado)
     vencidas = (
         [c for c in plan if c.saldo > CERO and c.fecha_vencimiento < hoy]
         if cuotas.se_cobra(poliza)
@@ -181,7 +192,7 @@ def con_cobro_pendiente(
         ),
     )
     condicion = Q(proximo_cobro__isnull=False, proximo_cobro__lte=dia) & Q(
-        total_pagar__gt=F("pagado_cobro")
+        total_pagar__gte=F("pagado_cobro") + Value(PESO, output_field=DINERO)
     )
     if not incluir_vencidas:
         return anotadas.filter(condicion).annotate(fecha_cobro=F("proximo_cobro"))
@@ -203,7 +214,9 @@ def saldo_de_fila(poliza: Poliza) -> Decimal:
         return saldo_cuotas
     if Cuota.objects.filter(poliza=poliza).exists():
         return CERO
-    return max(CERO, poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO))
+    return sin_centavos_pendientes(
+        poliza.total_pagar - (getattr(poliza, "pagado_cobro", None) or CERO)
+    )
 
 
 # --- consulta (CA-1, CA-4, HU-033 cartera) --------------------------------------------------
@@ -312,7 +325,9 @@ def _validar_pago(poliza: Poliza, datos: dict, saldo: Decimal, hoy: date) -> tup
         errores["valor"] = MENSAJE_VALOR
     elif saldo == CERO:
         errores["valor"] = MENSAJE_SIN_SALDO
-    elif valor > saldo:
+    elif valor > al_peso(saldo):
+        # HU-058: se puede pagar el saldo redondeado que ve el usuario (p. ej. $ 350.200 de un
+        # saldo de $ 350.199,60); los centavos de más no se aplican a ninguna cuota.
         errores["valor"] = MENSAJE_EXCEDE.format(saldo=_pesos(saldo))
     fecha = datos.get("fecha") or hoy
     if fecha > hoy:
@@ -374,7 +389,7 @@ def registrar_pago(usuario, poliza_id: int, datos: dict, request=None) -> PagoCo
         usuario,
     )
     aplicaciones = cuotas.aplicar(pago, valor, cuota)
-    nuevo = saldo - valor
+    nuevo = sin_centavos_pendientes(max(CERO, saldo - valor))
     registrar_evento(
         usuario,
         Bitacora.Accion.CREAR,

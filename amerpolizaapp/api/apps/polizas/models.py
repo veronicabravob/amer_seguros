@@ -720,7 +720,9 @@ class Cuota(ModeloAuditable):
 
     @property
     def saldo(self) -> Decimal:
-        return max(Decimal("0"), self.valor - self.valor_pagado)
+        """Lo que falta por pagar; menos de un peso cuenta como pagada (HU-058)."""
+        saldo = self.valor - self.valor_pagado
+        return saldo if saldo >= Decimal("1") else Decimal("0")
 
 
 class AplicacionPago(models.Model):

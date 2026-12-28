@@ -561,7 +561,7 @@ def _saldo_compromiso(poliza: Poliza) -> Decimal:
         return poliza.saldo_cuotas
     if poliza.tiene_cuotas:
         return CERO
-    return max(CERO, poliza.total_pagar - poliza.pagado_cobro)
+    return cobros.sin_centavos_pendientes(poliza.total_pagar - poliza.pagado_cobro)
 
 
 # --- respuesta completa (D1) --------------------------------------------------------------

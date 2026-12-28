@@ -172,7 +172,7 @@ def plan(total: Decimal, periodicidad: str, inicio: date, fin: date) -> list[tup
 
 def estado_de_cuota(valor: Decimal, pagado: Decimal, vencimiento: date, hoy: date) -> str:
     """Pagada (sin saldo) → Vencida (saldo y ya venció) → Parcial (con abonos) → Pendiente."""
-    if valor - pagado <= CERO:
+    if valor - pagado < PESO:
         return ESTADO_PAGADA
     if vencimiento < hoy:
         return ESTADO_VENCIDA
@@ -183,12 +183,14 @@ def estado_de_cuota(valor: Decimal, pagado: Decimal, vencimiento: date, hoy: dat
 
 def dias_de_mora(vencimiento: date, hoy: date, saldo: Decimal) -> int:
     """Días desde el vencimiento de una cuota con saldo; 0 si no está vencida."""
-    if saldo <= CERO or vencimiento >= hoy:
+    if saldo < PESO or vencimiento >= hoy:
         return 0
     return (hoy - vencimiento).days
 
 
-CON_SALDO = Q(valor_pagado__lt=F("valor"))
+# HU-058: el peso es la unidad de cobro. Una cuota que debe menos de un peso (los centavos que
+# deja pagar el valor redondeado que muestra la pantalla) está pagada: no se cobra ni pone en mora.
+CON_SALDO = Q(valor__gte=F("valor_pagado") + Value(PESO, output_field=DecimalField()))
 
 
 def condicion_estado(estado: str, dia: date) -> Q:
@@ -425,7 +427,8 @@ def pagos_sin_aplicar(poliza: Poliza):
     return (
         PagoCobro.objects.filter(poliza=poliza, reversa_de__isnull=True, reverso__isnull=True)
         .annotate(aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero))
-        .filter(valor__gt=F("aplicado"))
+        # HU-058: los centavos que sobran de un pago al peso no quedan pendientes de aplicar.
+        .filter(valor__gte=F("aplicado") + Value(PESO, output_field=dinero))
         .order_by("fecha", "creado_en", "id")
     )
 
@@ -436,7 +439,8 @@ def polizas_con_pagos_sin_aplicar():
     return (
         PagoCobro.objects.filter(reversa_de__isnull=True, reverso__isnull=True)
         .annotate(aplicado=Coalesce(Sum("aplicaciones__valor"), Value(CERO), output_field=dinero))
-        .filter(valor__gt=F("aplicado"))
+        # HU-058: los centavos que sobran de un pago al peso no quedan pendientes de aplicar.
+        .filter(valor__gte=F("aplicado") + Value(PESO, output_field=dinero))
         .values("poliza_id")
     )
 
