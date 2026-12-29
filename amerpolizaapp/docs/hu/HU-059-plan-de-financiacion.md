@@ -6,7 +6,7 @@
 | **Prioridad** | Must |
 | **Depende de** | HU-033 (cuotas y cartera), HU-056 (editar póliza), HU-058 (pago al peso) |
 | **Tipo** | Cambio de reglas de HU-033 (RN-1, RN-2, RN-8) |
-| **Estado** | **Pendiente de confirmación de AMER** (ver «Preguntas para AMER») |
+| **Estado** | **Confirmada por AMER (29-dic)**, queda una duda menor (P-5) |
 
 ## Historia
 
@@ -38,8 +38,12 @@ acordó el cliente
 **CUANDO** en Prima y cobro (al emitir o en Editar póliza) la periodicidad es Mensual, Bimestral,
 Trimestral, Semestral o Anual
 **ENTONCES** aparece al lado el campo **Día de pago** (1 a 31, «de cada mes» o «de cada periodo»)
-y cada cuota vence ese día del mes que le corresponde. Ejemplo: Mensual, día 16, inicio 3-ene →
-cuotas el 16-ene, 16-feb, 16-mar…
+y cada cuota vence ese día del mes que le corresponde. **La primera cuota vence el mismo mes de la
+emisión** (respuesta P-1). Ejemplo: Mensual, día 16, emisión 3-ene → cuotas el 16-ene, 16-feb,
+16-mar…
+- **Máximo 15 días para la primera cuota:** el cliente tiene a lo sumo 15 días desde la emisión
+  para pagarla (emisión 10-dic → primera cuota a más tardar el 25-dic). Si el día de pago elegido
+  queda más lejos, la pantalla lo advierte (ver P-5).
 - Si el mes no tiene ese día (31 en febrero), la cuota vence el último día del mes.
 - Si se deja vacío, se usa la regla de hoy (30 días después del inicio del periodo).
 - Con periodicidad **Única (contado)** el campo no aparece: la única cuota vence en su fecha de
@@ -51,9 +55,13 @@ cuotas el 16-ene, 16-feb, 16-mar…
 vigencia como propuesta (Mensual en 12 meses = 12). Si es **Contado**, la póliza tiene una sola
 cuota y no se pide número ni día.
 
-### CA-3 — Vista previa
-Antes de guardar se ven las cuotas que resultan (número, fecha, valor). Las cuotas son **iguales, al
-peso**; la diferencia de redondeo va en la última y la suma es el total a pagar (RN-3 de HU-033).
+### CA-3 — Vista previa y valores
+Antes de guardar se ven las cuotas que resultan (número, fecha, valor).
+- **Contado y Financiado:** cuotas **iguales, al peso**; la diferencia de redondeo va en la última y
+  la suma es el total a pagar (RN-3 de HU-033). Así son, por ejemplo, todas las de autos.
+- **Acuerdo de pago:** las cuotas a veces **no son iguales** (pyme, cumplimiento): la vista previa
+  propone cuotas iguales y cartera puede **cambiar el valor de cada una**; no deja guardar si la
+  suma no da el total a pagar («Faltan $ X» / «Sobran $ X»).
 
 ### CA-4 — Lo pagado no se toca
 **CUANDO** la póliza ya tiene pagos y se cambia el día, el número de cuotas o la periodicidad
@@ -61,11 +69,15 @@ peso**; la diferencia de redondeo va en la última y la suma es el total a pagar
 nuevas (RN-5 de HU-033). La vista previa avisa: «Ya hay $ X pagados; el plan nuevo reparte los
 $ Y pendientes».
 
-### CA-5 — Se ve en la póliza y en Por cobrar
+### CA-5 — También desde Cobros
+El rol Cobros (que no edita la póliza) cambia la forma de pago, el número de cuotas y el día de
+pago desde la pestaña Cobros, con el mismo formulario y la misma vista previa.
+
+### CA-6 — Se ve en la póliza y en Por cobrar
 La pestaña Cobros y el detalle muestran el plan en una línea: «Financiado · Mensual · 10 cuotas ·
 día 16». El cambio queda en la actividad de la póliza (antes → después y quién lo hizo).
 
-### CA-6 — Importadas y existentes
+### CA-7 — Importadas y existentes
 Las pólizas ya cargadas conservan su plan y quedan sin día de pago (regla de 30 días). Cartera las
 ajusta póliza por póliza en Editar póliza.
 
@@ -76,8 +88,10 @@ ajusta póliza por póliza en Editar póliza.
 - RN-2 — Las cuotas son consecutivas según la periodicidad (cada 1, 2, 3, 6 o 12 meses) y vencen
   el día de pago.
 - RN-3 — Máximo 12 cuotas, aunque la vigencia sea mayor.
+- RN-3b — Sólo en Acuerdo de pago las cuotas pueden tener valores distintos; siempre suman el total.
 - RN-4 — Un plan nuevo nunca borra ni rebaja lo pagado (HU-033 RN-5).
-- RN-5 — El recordatorio de HU-060 se calcula sobre estas fechas.
+- RN-5 — El recordatorio de HU-060 se calcula sobre estas fechas, también cuando financia una
+  financiera o la aseguradora: cartera siempre hace el seguimiento.
 
 ## Datos y API (borrador)
 
@@ -86,19 +100,25 @@ ajusta póliza por póliza en Editar póliza.
 - Emisión (`POST /api/polizas/emitir`) y edición (`PUT /api/polizas/{id}`) reciben los dos campos
   nuevos en Prima y cobro.
 - `POST /api/polizas/{id}/plan-de-pago/vista-previa`: las cuotas que resultarían, sin guardar.
+- `PUT /api/polizas/{id}/plan-de-pago` (permiso `cobros.registrar`): forma, cuotas, día y, en
+  Acuerdo de pago, los valores de cada cuota.
 
-## Preguntas para AMER
+## Respuestas de AMER (29-dic, Erika y cuestionario)
 
-- **P-1** — La primera cuota, ¿vence el mismo mes del inicio si el día aún no ha pasado, o siempre
-  el mes siguiente? *(Supuesto: el primer «día de pago» que cae en o después del inicio de
-  vigencia.)*
-- **P-2** — «Acuerdo de pago», ¿es una forma de pago distinta de «Financiado» (financiado = con
-  financiera; acuerdo = cuotas directas con la aseguradora)? ¿Se deja de usar «Fraccionado»?
-  *(Supuesto: Contado, Financiado y Acuerdo de pago; Fraccionado sólo en las existentes.)*
-- **P-3** — ¿Las cuotas son siempre iguales, o a veces hay una cuota inicial distinta?
-  *(Supuesto: iguales.)*
-- **P-4** — ¿El rol Cobros (que no puede editar la póliza) también debe poder cambiar el día y las
-  cuotas? *(Supuesto: sí, desde la pestaña Cobros con el mismo formulario.)*
+- **P-1 Primera cuota** — Vence **el mismo mes** de la emisión, en todas las agencias. Al cliente se
+  le dan de 5 a 10 días después de financiar, y **máximo 15 días** para pagar la primera cuota.
+- **P-2 Formas de pago** — Se dejan las tres: **Contado, Financiada y Acuerdo de pago**, teniendo en
+  cuenta los días de pago.
+- **P-3 Cuotas iguales** — Siempre iguales (autos); las que a veces varían son las de los
+  **acuerdos de pago**, que se hacen a mano (pyme, cumplimiento). → CA-3.
+- **P-4 Cobros cambia el plan** — Sí; el día de pago va junto a la periodicidad. → CA-5.
+- **Periodicidad** — La mayoría mensual, algunas trimestrales. → El día aplica a todas.
+- **Seguimiento** — Aunque financie una financiera o la aseguradora, siempre se hacen los
+  recordatorios de pago.
 
-*Respondida el 29-dic:* se usan todas las periodicidades (mensual, bimestral, trimestral,
-semestral) con día fijo, no sólo mensual.
+### Duda que queda
+
+- **P-5** — Si el día de pago ya pasó en el mes de emisión (emisión 10-dic, día de pago 5), ¿la
+  primera cuota va el **día 5 del mes siguiente** o **15 días después de la emisión** (25-dic) y
+  las demás el 5? *(Supuesto: 15 días después de la emisión para la primera y el día de pago para
+  las demás.)*

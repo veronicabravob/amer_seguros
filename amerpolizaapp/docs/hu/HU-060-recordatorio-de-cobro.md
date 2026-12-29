@@ -6,7 +6,7 @@
 | **Prioridad** | Must (parte A), Should (parte B) |
 | **Depende de** | HU-033 (Por cobrar), HU-026 (notificaciones), HU-038 («Para hoy»), HU-059 |
 | **Tipo** | Ampliación de HU-033 CA-7/CA-9 y HU-026 |
-| **Estado** | **Pendiente de confirmación de AMER** (ver «Preguntas para AMER») |
+| **Estado** | **Confirmada por AMER (29-dic)** — ver «Respuestas de AMER» |
 
 ## Historia
 
@@ -24,7 +24,7 @@ recordatorio con el valor y el link de pago de su aseguradora
   link de pago y el valor**. El link se configura en la aseguradora (por ejemplo, Sura) y se pone
   solo en el mensaje.
 - AMER compartió los dos mensajes que envía hoy por WhatsApp: el **recordatorio 8 días antes** y el
-  de **riesgo de cancelación** (más de 60 días de mora).
+  de **riesgo de cancelación**.
 
 ## Qué hay hoy
 
@@ -57,12 +57,18 @@ sale del listado.
 **CUANDO** cartera pulsa «Enviar recordatorio» en una cuota
 **ENTONCES** se abre el mensaje con: nombre del cliente, quién escribe (el usuario), número de póliza,
 ramo, placa (si es de autos), **valor de la cuota**, **fecha límite**, **link de pago de la
-aseguradora** y, si existe, el **número de recibo de la aseguradora**.
+aseguradora** y, si existe, el **número de recibo de la aseguradora de esa cuota**.
+
+### CA-4b — Número de recibo por cuota
+El número de recibo **cambia cada mes** (la póliza es la misma, el recibo de facturación no).
+Cada cuota tiene su campo «N.º de recibo de la aseguradora», que cartera escribe en el plan de
+cuotas o en Por cobrar cuando la aseguradora lo genera.
 
 ### CA-5 — Dos plantillas
 - **Recordatorio**: para cuotas por vencer (8 días antes por omisión).
-- **Riesgo de cancelación**: para cuotas con más de 60 días de mora; incluye la fecha límite para
-  evitar la cancelación.
+- **Riesgo de cancelación**: para cuotas vencidas. La **cancelación automática** es a los **40
+  días** de la fecha de pago, en todas las aseguradoras; el mensaje incluye esa fecha límite
+  (vencimiento + 40 días), que **se calcula sola**.
 
 El texto de las plantillas se edita en Configuración (con campos como `{cliente}`, `{valor}`,
 `{link}`).
@@ -74,11 +80,19 @@ gestión «Recordatorio enviado por WhatsApp».
 
 ### CA-7 — Envío automático (fase posterior)
 El envío automático 8 días antes funciona hoy **por correo** (HU-033 CA-9, al encenderlo), y se
-amplía con el valor y el link. El envío **automático por WhatsApp** exige la API de WhatsApp
+amplía con el valor y el link. AMER lo quiere **sobre todo para Cumplimiento y RC**: el correo
+automático se enciende por ramo (encendido para Cumplimiento y Responsabilidad Civil, apagado para
+los demás). El envío **automático por WhatsApp** exige la API de WhatsApp
 Business (Meta), con costo por mensaje y plantillas aprobadas por Meta: queda para una HU
 posterior si AMER lo decide (P-1).
 
-### CA-8 — Sin link
+### CA-8 — Un mensaje con varias pólizas o vehículos
+**CUANDO** el cliente tiene una **colectiva** o **2 o 3 vehículos** con cuotas por vencer
+**ENTONCES** «Enviar recordatorio del cliente» arma **un solo mensaje** con la placa de cada vehículo
+y su valor. **CUANDO** tiene **varias pólizas**, el mensaje lleva la **relación de pólizas** (número,
+ramo, valor y fecha de cada una) y el total.
+
+### CA-9 — Sin link
 Si la aseguradora no tiene link de pago, el mensaje no lo incluye y la pantalla avisa «La
 aseguradora no tiene link de pago configurado».
 
@@ -91,19 +105,21 @@ aseguradora no tiene link de pago configurado».
 ## Datos y API (borrador)
 
 - `GET /api/cobros/por-cobrar?proximos=10`.
-- `Cuota.numero_recibo_aseguradora` (opcional, ver P-3).
-- `PlantillaCobro` (recordatorio, riesgo de cancelación) editable en Configuración.
+- `Cuota.numero_recibo_aseguradora` (opcional, uno por cuota).
+- `PlantillaCobro` (recordatorio, riesgo de cancelación, varias pólizas) editable en Configuración.
+- `Ramo.recordatorio_por_correo` (encendido en Cumplimiento y RC).
+- `DIAS_CANCELACION_AUTOMATICA = 40`.
 - `GET /api/cuotas/{id}/recordatorio?plantilla=…` → `{texto, telefono, enlace_whatsapp}`.
 
-## Preguntas para AMER
+## Respuestas de AMER (29-dic)
 
-- **P-1** — Canal: ¿empezamos con el botón «Enviar por WhatsApp» (mensaje armado, lo envía
-  cartera) y dejamos el automático para después? ¿Quieren además encender el correo automático?
-  *(Supuesto: botón de WhatsApp ahora; correo automático opcional.)*
-- **P-2** — ¿10 días para el listado y 8 días para el recordatorio, o lo mismo para los dos?
-- **P-3** — El **número de recibo** que pide Sura para pagar, ¿es uno por cuota o uno por póliza?
-  ¿Quién lo carga en la plataforma y cuándo?
-- **P-4** — El mensaje de **riesgo de cancelación**: ¿desde cuántos días de mora (60)? ¿La fecha
-  límite la escribe cartera o se calcula?
-- **P-5** — ¿Algún mensaje se manda **por póliza** (todas las cuotas pendientes del cliente juntas)
-  en lugar de por cuota? (El ejemplo de HDI relaciona varias pólizas.)
+- **P-1 Canal** — Empezar con el botón «Enviar por WhatsApp»; el envío automático por WhatsApp se
+  contrata más adelante si se requiere. Correo automático **sí, sobre todo para Cumplimiento y RC**.
+- **P-2 Días** — 10 días para el listado y 8 días antes para el recordatorio.
+- **P-3 Número de recibo** — Cambia **cada mes** de facturación: es el mismo número de póliza, pero
+  el recibo cambia. → Va en cada cuota. *(Supuesto: lo escribe cartera cuando la aseguradora lo
+  genera.)*
+- **P-4 Riesgo de cancelación** — Para todas las aseguradoras, **pasados 40 días del día de pago**
+  la cancelación es automática. → La fecha se calcula (vencimiento + 40).
+- **P-5 Varias pólizas** — Sí: en colectivas o con 2 o 3 vehículos se pone la placa de cada uno;
+  con varias pólizas se envía una relación de pólizas (CA-8).
