@@ -857,7 +857,7 @@ export default function PolizaCreatePage() {
                       />
                     </Campo>
                     <div className="field">
-                      <label className="lbl" htmlFor="estado">Estado</label>
+                      <label className="lbl" htmlFor="estado">Estado de la póliza</label>
                       {/* CA-7: la póliza nace Vigente; la vigencia por fechas la calcula el listado. */}
                       <select id="estado" className="inp" value="Vigente" disabled data-testid="campo-estado">
                         <option>Vigente</option>

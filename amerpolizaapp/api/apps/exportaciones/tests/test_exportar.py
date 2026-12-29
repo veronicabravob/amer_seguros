@@ -366,4 +366,4 @@ def test_fechas_relativas_a_hoy_en_el_archivo(cliente_asesor, polizas_variadas):
     )
     fila = dict(zip(*leer_csv(r.content)[:2], strict=True))
     assert fila["Fin de vigencia"] == (HOY - timedelta(days=5)).isoformat()
-    assert fila["Estado"] == "Vencida"
+    assert fila["Estado de la póliza"] == "Vencida"

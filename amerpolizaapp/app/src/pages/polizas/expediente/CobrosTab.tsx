@@ -233,7 +233,7 @@ function Cartera({ polizaId, bitacora: b, onCambio }: { polizaId: number; bitaco
                 <th>Valor</th>
                 <th>Pagado</th>
                 <th>Saldo</th>
-                <th>Estado</th>
+                <th>Estado de la cuota</th>
               </tr>
             </thead>
             <tbody>

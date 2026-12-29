@@ -202,7 +202,7 @@ export default function PorCobrarPage() {
                   <th>Vence</th>
                   <th>Valor</th>
                   <th>Saldo</th>
-                  <th>Estado</th>
+                  <th>Estado de la cuota</th>
                   <th>Mora</th>
                 </tr>
               </thead>

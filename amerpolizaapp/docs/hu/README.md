@@ -111,6 +111,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-061 — Fecha de cierre (adjudicación) en seriedad de la oferta](HU-061-fecha-de-cierre-seriedad.md)
 - [HU-062 — Fecha de vencimiento del SOAT en pólizas de autos](HU-062-vencimiento-soat.md)
 - [HU-063 — Buscar pólizas por placa](HU-063-buscar-por-placa.md) *(29-dic)*
+- [HU-064 — Estados con nombre claro y estado «No renovable»](HU-064-estados-claros-y-no-renovable.md) *(parte A hecha; parte B por confirmar)*
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

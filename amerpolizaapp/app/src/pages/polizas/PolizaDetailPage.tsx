@@ -132,7 +132,7 @@ export default function PolizaDetailPage() {
         <div style={{ minWidth: 0 }}>
           <div className="det-title">
             <span className="mono" data-testid="poliza-numero">{d.numero}</span>
-            <span className={`badge ${claseDeVigencia(d.estado_vigencia)}`} data-testid="poliza-estado">
+            <span className={`badge ${claseDeVigencia(d.estado_vigencia)}`} data-testid="poliza-estado" title="Estado de la póliza">
               <span className="b-dot" />{d.estado_vigencia}
             </span>
             {d.nueva && <span className="tag-new">NUEVA</span>}
