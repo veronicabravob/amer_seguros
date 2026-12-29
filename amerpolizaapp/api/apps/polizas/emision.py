@@ -21,7 +21,7 @@ from apps.core import adjuntos
 from apps.core.excepciones import ReglaDeNegocio
 from apps.core.limites import MENSAJE_ANIO, fecha_razonable
 
-from . import cuotas, riesgos, services
+from . import cuotas, plan_pago, riesgos, services
 from . import documentos as docs
 from .models import BorradorPoliza, Poliza, numero_para_buscar
 
@@ -283,6 +283,20 @@ def crear_poliza(
         datos["fecha_fin"],
         origen.forma_pago if origen is not None else None,
     )
+    # HU-059: el plan acordado (forma de pago, número de cuotas y día de pago); al renovar se
+    # heredan el día y el número de cuotas de la póliza de origen.
+    heredado = (lambda campo: getattr(origen, campo)) if origen is not None else (lambda c: None)
+    plan = plan_pago.normalizar(
+        {
+            "forma_pago": datos.get("forma_pago") or forma_pago,
+            "periodicidad": periodicidad,
+            "numero_cuotas": datos.get("numero_cuotas") or heredado("numero_cuotas"),
+            "dia_pago": datos.get("dia_pago") or heredado("dia_pago"),
+        },
+        datos["fecha_inicio"],
+        datos["fecha_fin"],
+        calculo.campos_poliza()["total_pagar"],
+    )
     colectiva, agrupadora = tipo == Poliza.Tipo.COLECTIVA, tipo == Poliza.Tipo.AGRUPADORA
     poliza = Poliza(
         numero=datos["numero"],
@@ -303,8 +317,10 @@ def crear_poliza(
         # HU-051: obligatoria (campos_faltantes); el modelo la valida contra el inicio.
         fecha_expedicion=datos["fecha_expedicion"],
         renovable=datos.get("renovable", True),
-        periodicidad=periodicidad,
-        forma_pago=forma_pago,
+        periodicidad=plan["periodicidad"],
+        forma_pago=plan["forma_pago"],
+        numero_cuotas=plan["numero_cuotas"],
+        dia_pago=plan["dia_pago"],
         estado=Poliza.Estado.VIGENTE,
         es_renovacion=origen is not None,
         poliza_origen=origen,

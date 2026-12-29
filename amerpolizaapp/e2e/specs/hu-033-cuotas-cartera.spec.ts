@@ -194,7 +194,7 @@ test.describe('Requirement · Cartera en el detalle de la póliza', () => {
     await expect(filas.first()).toContainText('$ 100.000');
     await expect(filas.first().getByTestId('cuota-estado')).toHaveText('Pendiente');
     await expect(page.getByTestId('cartera-totales')).toContainText('$ 1.200.000');
-    await expect(page.getByTestId('cartera-periodicidad-texto')).toHaveText('Periodicidad: Mensual');
+    await expect(page.getByTestId('cartera-plan-texto')).toContainText('Mensual'); // HU-059: «Plan de pago: …»
     await expect(page.getByTestId('cobros-solo-lectura')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('hu-033-cartera.png'), fullPage: true });
   });

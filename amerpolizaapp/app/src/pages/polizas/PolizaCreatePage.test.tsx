@@ -357,6 +357,33 @@ describe('HU-014 · asistente de emisión', () => {
     expect(formulario).toMatchObject({ numero: 'AUT-1', cliente_id: 4, aseguradora_id: 1, ramo_id: 10, vendedor_id: 1 });
   });
 
+  it('HU-059 · forma de pago, número de cuotas y día de pago en Prima y cobro', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await pasoUno(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    await waitFor(() => expect(paso()).toHaveTextContent('Paso 2 de 4'));
+    await pasoDos(usuario);
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 3 de 4');
+    await usuario.type(screen.getByTestId('campo-prima_neta'), '1000000');
+    // Contado (por omisión): ni cuotas ni día.
+    expect(screen.getByTestId('campo-forma_pago')).toHaveValue('Contado');
+    expect(screen.queryByTestId('campo-dia_pago')).not.toBeInTheDocument();
+    await usuario.selectOptions(screen.getByTestId('campo-forma_pago'), 'Financiado');
+    expect(screen.getByTestId('campo-periodicidad')).toHaveValue('Mensual');
+    await usuario.selectOptions(screen.getByTestId('campo-numero_cuotas'), '10');
+    await usuario.type(screen.getByTestId('campo-dia_pago'), '40');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(screen.getByTestId('error-dia_pago')).toHaveTextContent('El día de pago va de 1 a 31');
+    expect(paso()).toHaveTextContent('Paso 3 de 4');
+    await usuario.clear(screen.getByTestId('campo-dia_pago'));
+    await usuario.type(screen.getByTestId('campo-dia_pago'), '16');
+    await usuario.click(screen.getByTestId('btn-siguiente'));
+    expect(paso()).toHaveTextContent('Paso 4 de 4');
+    expect(screen.getByTestId('resumen-plan')).toHaveTextContent('Financiado · Mensual · 10 cuotas · día 16');
+  });
+
   it('CA-7 · un error del API con campo lleva a su paso', async () => {
     vi.mocked(emision.emitirPoliza).mockRejectedValue(
       new ApiError(409, {

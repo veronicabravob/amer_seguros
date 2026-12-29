@@ -6,7 +6,7 @@
 | **Prioridad** | Must |
 | **Depende de** | HU-033 (cuotas y cartera), HU-056 (editar póliza), HU-058 (pago al peso) |
 | **Tipo** | Cambio de reglas de HU-033 (RN-1, RN-2, RN-8) |
-| **Estado** | **Confirmada por AMER (29-dic)**, queda una duda menor (P-5) |
+| **Estado** | **Confirmada por AMER (29-dic)** · construida |
 
 ## Historia
 
@@ -41,9 +41,12 @@ Trimestral, Semestral o Anual
 y cada cuota vence ese día del mes que le corresponde. **La primera cuota vence el mismo mes de la
 emisión** (respuesta P-1). Ejemplo: Mensual, día 16, emisión 3-ene → cuotas el 16-ene, 16-feb,
 16-mar…
-- **Máximo 15 días para la primera cuota:** el cliente tiene a lo sumo 15 días desde la emisión
-  para pagarla (emisión 10-dic → primera cuota a más tardar el 25-dic). Si el día de pago elegido
-  queda más lejos, la pantalla lo advierte (ver P-5).
+- **Si el día ya pasó en el mes de la emisión**, la primera cuota vence **15 días después de la
+  emisión** y las demás el día de pago (emisión 10-dic, día 5 → 25-dic, 5-ene, 5-feb…). Si la
+  segunda quedara antes que la primera (emisión 30-dic, día 5 → primera el 14-ene), las demás
+  siguen desde el mes de la primera (5-feb, 5-mar…). *(P-5)*
+- **Máximo 15 días para la primera cuota:** si el día elegido queda a más de 15 días de la
+  emisión, la vista previa lo advierte (no lo impide).
 - Si el mes no tiene ese día (31 en febrero), la cuota vence el último día del mes.
 - Si se deja vacío, se usa la regla de hoy (30 días después del inicio del periodo).
 - Con periodicidad **Única (contado)** el campo no aparece: la única cuota vence en su fecha de
@@ -66,7 +69,8 @@ Antes de guardar se ven las cuotas que resultan (número, fecha, valor).
 ### CA-4 — Lo pagado no se toca
 **CUANDO** la póliza ya tiene pagos y se cambia el día, el número de cuotas o la periodicidad
 **ENTONCES** se conservan las cuotas con abonos y sólo se reparte el saldo pendiente en las cuotas
-nuevas (RN-5 de HU-033). La vista previa avisa: «Ya hay $ X pagados; el plan nuevo reparte los
+nuevas (RN-5 de HU-033). Con día de pago o número de cuotas definido, las cuotas con abonos cuentan
+como las primeras del plan: el total de cuotas sigue siendo el número elegido. La vista previa avisa: «Ya hay $ X pagados; el plan nuevo reparte los
 $ Y pendientes».
 
 ### CA-5 — También desde Cobros
@@ -93,15 +97,21 @@ ajusta póliza por póliza en Editar póliza.
 - RN-5 — El recordatorio de HU-060 se calcula sobre estas fechas, también cuando financia una
   financiera o la aseguradora: cartera siempre hace el seguimiento.
 
-## Datos y API (borrador)
+## Datos y API
 
-- `Poliza`: `numero_cuotas` (1–12, vacío = lo que da la vigencia) y `dia_pago` (1–31, vacío =
-  regla de 30 días); `forma_pago` suma «Acuerdo de pago».
-- Emisión (`POST /api/polizas/emitir`) y edición (`PUT /api/polizas/{id}`) reciben los dos campos
-  nuevos en Prima y cobro.
-- `POST /api/polizas/{id}/plan-de-pago/vista-previa`: las cuotas que resultarían, sin guardar.
-- `PUT /api/polizas/{id}/plan-de-pago` (permiso `cobros.registrar`): forma, cuotas, día y, en
-  Acuerdo de pago, los valores de cada cuota.
+- `Poliza`: `numero_cuotas` (1–12, vacío = lo que da la vigencia), `dia_pago` (1–31, vacío =
+  regla de 30 días) y `valores_cuotas` (sólo Acuerdo de pago); `forma_pago` suma `Acuerdo`
+  («Acuerdo de pago»). Migración `0025_hu059_plan_de_pago` (sólo agrega campos; las pólizas
+  existentes quedan igual).
+- La emisión y `PATCH /api/polizas/{id}` (Editar póliza) reciben `forma_pago`, `numero_cuotas` y
+  `dia_pago`; `GET /api/polizas/{id}/edicion` los devuelve.
+- `POST /api/polizas/{id}/plan-de-pago/vista-previa`: las cuotas que resultarían, sin guardar, con
+  el aviso de lo pagado y las advertencias.
+- `PUT /api/polizas/{id}/plan-de-pago` (con `cobros.registrar` o si puede editar la póliza): forma,
+  periodicidad, cuotas, día y, en Acuerdo de pago, los valores de cada cuota.
+- `GET /api/polizas/{id}/cobros` agrega `forma_pago`, `dia_pago`, `numero_cuotas`,
+  `valores_cuotas`, `puede_cambiar_plan` y `plan_texto`.
+- Código: `apps/polizas/plan_pago.py` y `cuotas.fechas_de_vencimiento`.
 
 ## Respuestas de AMER (29-dic, Erika y cuestionario)
 
@@ -116,9 +126,5 @@ ajusta póliza por póliza en Editar póliza.
 - **Seguimiento** — Aunque financie una financiera o la aseguradora, siempre se hacen los
   recordatorios de pago.
 
-### Duda que queda
-
-- **P-5** — Si el día de pago ya pasó en el mes de emisión (emisión 10-dic, día de pago 5), ¿la
-  primera cuota va el **día 5 del mes siguiente** o **15 días después de la emisión** (25-dic) y
-  las demás el 5? *(Supuesto: 15 días después de la emisión para la primera y el día de pago para
-  las demás.)*
+- **P-5 Día ya pasado** — La primera cuota vence **15 días después de la emisión** y las demás el
+  día de pago. → CA-1.

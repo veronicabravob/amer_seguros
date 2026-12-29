@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from ninja import Field, Schema
 
-from .schemas import Dinero
+from .schemas import Dinero, FormaPago, Periodicidad
 
 # --- HU-027: anexos -------------------------------------------------------------------------
 
@@ -301,9 +301,48 @@ class BitacoraCobroOut(Schema):
     periodicidad: str | None = Field(None, description="Texto de la periodicidad")
     periodicidad_valor: str | None = Field(None, description="Valor: Unica, Anual, … Mensual")
     puede_cambiar_periodicidad: bool = False
+    # HU-059: plan de pago.
+    forma_pago: str = Field("", description="Contado, Financiado, Acuerdo o Fraccionado")
+    dia_pago: int | None = None
+    numero_cuotas: int | None = None
+    valores_cuotas: list[Dinero] = Field(default_factory=list)
+    puede_cambiar_plan: bool = False
+    plan_texto: str = Field("", description="«Financiado · Mensual · 10 cuotas · día 16»")
     cuotas_vencidas: int = 0
     saldo_vencido: Dinero = Decimal("0")
     cuotas: list[CuotaOut] = Field(default_factory=list)
+
+
+class PlanPagoIn(Schema):
+    """HU-059: el plan de pago. Contado ignora periodicidad, cuotas, día y valores."""
+
+    forma_pago: FormaPago = Field(..., description="Contado, Financiado, Acuerdo o Fraccionado")
+    periodicidad: Periodicidad | None = Field(None, description="Semestral, … Mensual")
+    numero_cuotas: int | None = Field(
+        None, ge=1, le=12, description="1 a 12; vacío = según la vigencia"
+    )
+    dia_pago: int | None = Field(
+        None, ge=1, le=31, description="1 a 31; vacío = 30 días tras el periodo"
+    )
+    valores_cuotas: list[Dinero] | None = Field(
+        None, description="Sólo Acuerdo de pago: el valor de cada cuota (suman el total)"
+    )
+
+
+class CuotaPreviaOut(Schema):
+    numero: int
+    fecha_vencimiento: date
+    valor: Dinero
+    pagado: Dinero
+    conservada: bool = Field(..., description="Tiene abonos: no cambia con el plan nuevo")
+
+
+class VistaPreviaPlanOut(Schema):
+    cuotas: list[CuotaPreviaOut]
+    pagado: Dinero
+    pendiente: Dinero
+    aviso: str | None = None
+    advertencias: list[str] = Field(default_factory=list)
 
 
 class PeriodicidadIn(Schema):

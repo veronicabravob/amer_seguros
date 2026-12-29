@@ -2,7 +2,7 @@
 
 import { pedir } from './client';
 import { campoDocumento, type DocumentoExigible } from './documentos';
-import type { Periodicidad } from './expediente';
+import { errorDiaPago, formaDePeriodicidad, type FormaPago, type Periodicidad } from './expediente';
 import type { PolizaDetalle } from './polizas';
 import {
   cuerpoDeRiesgo,
@@ -52,6 +52,12 @@ export type FormularioPoliza = {
   fecha_expedicion: string;
   /** HU-033 D1: por omisión Única (contado); al renovar, la de la póliza de origen. */
   periodicidad: Periodicidad;
+  /** HU-059: forma de pago; Contado = una cuota (periodicidad Única). */
+  forma_pago: FormaPago;
+  /** HU-059: '' = el número que da la vigencia; si no, de 1 a 12. */
+  numero_cuotas: string;
+  /** HU-059: '' = 30 días después del inicio del periodo; si no, de 1 a 31. */
+  dia_pago: string;
   /** HU-044 D4: notas libres (opcional, hasta 2000 caracteres); la renovación no las hereda. */
   observaciones: string;
   /** HU-050: riesgos de la Colectiva (vehículos o personas); en otro tipo no viajan. */
@@ -85,6 +91,9 @@ export function formularioVacio(): FormularioPoliza {
     vendedor_id: null,
     fecha_expedicion: '',
     periodicidad: 'Unica',
+    forma_pago: 'Contado',
+    numero_cuotas: '',
+    dia_pago: '',
     observaciones: '',
     riesgos: [],
   };
@@ -143,6 +152,10 @@ export function validarPaso(paso: number, f: FormularioPoliza, contexto: Context
   if (paso === 3) {
     if (vacio(f.prima_neta)) e.prima_neta = MENSAJE_OBLIGATORIO;
     else if (Number(f.prima_neta) <= 0) e.prima_neta = MENSAJE_PRIMA;
+    if (f.forma_pago !== 'Contado') {
+      const dia = errorDiaPago(f.dia_pago);
+      if (dia) e.dia_pago = dia;
+    }
   }
   if (paso === 4) {
     if (f.vendedor_id === null) e.vendedor_id = MENSAJE_OBLIGATORIO;
@@ -175,6 +188,9 @@ export const PASO_DE_CAMPO: Record<string, number> = {
   pct_comision: 3,
   pct_retencion: 3,
   periodicidad: 3,
+  forma_pago: 3,
+  numero_cuotas: 3,
+  dia_pago: 3,
   vendedor_id: 4,
   fecha_expedicion: 4,
 };
@@ -196,6 +212,16 @@ export function porcentajeDe(texto: string): string | null {
 
 const opcional = (texto: string) => (vacio(texto) ? null : texto.trim());
 const entero = (texto: string) => (vacio(texto) ? null : Number(texto));
+
+/** HU-059: forma, número de cuotas y día; con Contado no viajan ni el número ni el día. */
+export function cuerpoDePlan(f: Pick<FormularioPoliza, 'forma_pago' | 'numero_cuotas' | 'dia_pago'>) {
+  const aPlazos = f.forma_pago !== 'Contado';
+  return {
+    forma_pago: f.forma_pago,
+    numero_cuotas: aPlazos ? entero(f.numero_cuotas) : null,
+    dia_pago: aPlazos ? entero(f.dia_pago) : null,
+  };
+}
 
 /** El cuerpo de `POST /api/polizas`. */
 export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
@@ -221,6 +247,7 @@ export function cuerpoDeEmision(f: FormularioPoliza): Record<string, unknown> {
     vendedor_id: f.vendedor_id,
     fecha_expedicion: opcional(f.fecha_expedicion),
     periodicidad: f.periodicidad,
+    ...cuerpoDePlan(f),
     observaciones: f.observaciones.trim(),
     // HU-050: la placa sólo si el ramo es de vehículos; el backend lo vuelve a decidir.
     riesgos: f.tipo === 'Colectiva' ? f.riesgos.map((r) => cuerpoDeRiesgo(r, true)) : [],
@@ -338,6 +365,10 @@ export function formularioDeBorrador(datos: Partial<FormularioPoliza>): Formular
       resultado[clave] = valor;
     }
   }
+  // HU-059: un borrador anterior no trae la forma; sale de su periodicidad.
+  if ((datos as Record<string, unknown>).forma_pago === undefined) {
+    resultado.forma_pago = formaDePeriodicidad(resultado.periodicidad as Periodicidad);
+  }
   return resultado as FormularioPoliza;
 }
 
@@ -374,6 +405,10 @@ export type PropuestaRenovacion = {
     valor_asegurado: string;
     vendedor_id: number | null;
     periodicidad: Periodicidad;
+    /** HU-059: el plan de pago de la póliza de origen (si el API lo envía). */
+    forma_pago?: FormaPago;
+    numero_cuotas?: number | null;
+    dia_pago?: number | null;
     /** HU-050 D8: los riesgos activos, con la fecha de ingreso de la renovación. */
     riesgos?: {
       fecha_ingreso: string;
@@ -414,6 +449,9 @@ export function formularioDeRenovacion(p: PropuestaRenovacion): FormularioPoliza
     valor_asegurado: pesosEnteros(d.valor_asegurado),
     vendedor_id: d.vendedor_id,
     periodicidad: d.periodicidad,
+    forma_pago: d.forma_pago ?? formaDePeriodicidad(d.periodicidad),
+    numero_cuotas: d.numero_cuotas == null ? '' : String(d.numero_cuotas),
+    dia_pago: d.dia_pago == null ? '' : String(d.dia_pago),
     riesgos: (d.riesgos ?? []).map((r) => ({
       fecha_ingreso: r.fecha_ingreso,
       placa: r.placa,

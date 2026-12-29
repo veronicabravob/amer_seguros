@@ -28,7 +28,7 @@ from apps.core.models import Bitacora
 from apps.core.services import registrar_evento
 from apps.usuarios.permisos import puede
 
-from . import anexos, cuotas, emision, liquidacion, services
+from . import anexos, cuotas, emision, liquidacion, plan_pago, services
 from .models import MONTOS_ANEXO, Poliza, RiesgoPoliza
 
 # --- campos ----------------------------------------------------------------------------------
@@ -55,9 +55,11 @@ DATOS = (
 )
 VIGENCIA = ("fecha_inicio", "fecha_fin")
 DINERO = ("prima_neta", "gastos_expedicion", "pct_iva", "pct_comision", "valor_asegurado")
-EDITABLES = (*DATOS, *VIGENCIA, "periodicidad", *DINERO)
+# HU-059: el plan de pago acordado, junto a la periodicidad.
+PLAN = ("forma_pago", "numero_cuotas", "dia_pago")
+EDITABLES = (*DATOS, *VIGENCIA, "periodicidad", *PLAN, *DINERO)
 # D6: en una Cancelada sólo se corrigen datos.
-NO_EN_CANCELADA = (*DINERO, *VIGENCIA, "periodicidad", "aseguradora_id", "ramo_id")
+NO_EN_CANCELADA = (*DINERO, *VIGENCIA, "periodicidad", *PLAN, "aseguradora_id", "ramo_id")
 TEXTOS = (
     "numero",
     "riesgo",
@@ -92,6 +94,9 @@ ETIQUETAS = {
     "fecha_inicio": "inicio de vigencia",
     "fecha_fin": "fin de vigencia",
     "periodicidad": "periodicidad",
+    "forma_pago": "forma de pago",
+    "numero_cuotas": "número de cuotas",
+    "dia_pago": "día de pago",
     "prima_neta": "prima neta",
     "gastos_expedicion": "gastos de expedición",
     "pct_iva": "% IVA",
@@ -172,6 +177,9 @@ def valores(poliza: Poliza, ve_comision: bool = True) -> dict:
         "fecha_inicio": poliza.fecha_inicio,
         "fecha_fin": poliza.fecha_fin,
         "periodicidad": poliza.periodicidad or None,
+        "forma_pago": poliza.forma_pago,
+        "numero_cuotas": poliza.numero_cuotas,
+        "dia_pago": poliza.dia_pago,
         "prima_neta": _iniciales(poliza)["prima_neta"],
         "gastos_expedicion": poliza.gastos_expedicion,
         "pct_iva": poliza.pct_iva,
@@ -467,7 +475,7 @@ def _texto(valor):
 
 def _foto(poliza: Poliza) -> dict:
     """Lo que el historial compara antes y después (D8)."""
-    foto = {campo: getattr(poliza, campo) for campo in (*DATOS, *VIGENCIA, "periodicidad")}
+    foto = {campo: getattr(poliza, campo) for campo in (*DATOS, *VIGENCIA, "periodicidad", *PLAN)}
     for campo in ("cliente", "asegurado", "aseguradora", "vendedor", "sede", "asesor"):
         foto.pop(f"{campo}_id", None)
         foto[campo] = getattr(poliza, campo)
@@ -556,17 +564,21 @@ def editar(usuario, poliza_id: int, cambios: dict, request=None) -> Poliza:
     elif dinero and poliza.vendedor_id:
         comisiones.recalcular_congelada(poliza)
     vigencia = bool(set(cambios) & {*VIGENCIA, "periodicidad"})
-    if vigencia and poliza.periodicidad:
+    if vigencia and poliza.periodicidad and "forma_pago" not in cambios:
         poliza.forma_pago = cuotas.forma_para(
             poliza.periodicidad, poliza.fecha_inicio, poliza.fecha_fin, poliza.forma_pago
         )
+    plan = bool(set(cambios) & {"periodicidad", *PLAN})
+    if (plan or vigencia or dinero) and poliza.periodicidad:
+        cuotas_cambian = bool(set(cambios) & {"forma_pago", "numero_cuotas"})
+        _normalizar_plan(poliza, conservar_valores=not (vigencia or dinero or cuotas_cambian))
     _validar_modelo(poliza, _tocados(cambios, dinero))
     # D5: nadie deja una póliza en un estado que no podría editar.
     services.exigir_edicion(usuario, poliza, request)
     poliza.actualizado_por = usuario
     poliza.save()
 
-    if dinero or vigencia:
+    if dinero or vigencia or plan:
         cuotas.asegurar(poliza, usuario)
         cuotas.sincronizar(poliza, usuario)
     if set(cambios) & set(VIGENCIA):
@@ -576,6 +588,24 @@ def editar(usuario, poliza_id: int, cambios: dict, request=None) -> Poliza:
         marcar_cliente_por_poliza_vigente(usuario, poliza.cliente)
     _registrar(usuario, poliza, antes)
     return poliza
+
+
+def _normalizar_plan(poliza: Poliza, conservar_valores: bool) -> None:
+    """HU-059: el plan coherente (Contado → Única). Si cambian las cuotas, la vigencia o el
+    total, los valores propios de un Acuerdo de pago se descartan (vuelven a ser iguales)."""
+    plan = plan_pago.normalizar(
+        {
+            "forma_pago": poliza.forma_pago,
+            "periodicidad": poliza.periodicidad,
+            "numero_cuotas": poliza.numero_cuotas,
+            "dia_pago": poliza.dia_pago,
+            "valores_cuotas": poliza.valores_cuotas if conservar_valores else [],
+        },
+        poliza.fecha_inicio,
+        poliza.fecha_fin,
+        poliza.total_pagar,
+    )
+    plan_pago.asignar(poliza, plan)
 
 
 def _aplicar(poliza: Poliza, cambios: dict, nuevas: dict, usuario) -> None:

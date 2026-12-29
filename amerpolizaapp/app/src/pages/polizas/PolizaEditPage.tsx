@@ -22,7 +22,7 @@ import {
   type FormularioEdicion,
 } from '../../api/edicion';
 import { CRITERIOS_AGRUPACION, MAX_OBSERVACIONES, TIPOS_COLECTIVO, soloDigitos } from '../../api/emision';
-import { PERIODICIDADES, type Periodicidad } from '../../api/expediente';
+import CamposPlanPago, { type ValoresPlan } from './CamposPlanPago';
 import { useConsulta } from '../../api/useConsulta';
 import Switch from '../../components/ui/Switch';
 import { DIGITOS_CONTEO, LIMITES } from '../../data/limites';
@@ -94,6 +94,12 @@ export default function PolizaEditPage() {
   function cambiar<K extends CampoEdicion>(campo: K, valor: FormularioEdicion[K]) {
     setForm((f) => (f === null ? f : { ...f, [campo]: valor }));
     setErrores((e) => ({ ...e, [campo]: undefined }));
+    setErrorGeneral(null);
+  }
+
+  function cambiarPlan(cambios: Partial<ValoresPlan>) {
+    setForm((f) => (f === null ? f : { ...f, ...(cambios as Partial<FormularioEdicion>) }));
+    setErrores((e) => ({ ...e, ...Object.fromEntries(Object.keys(cambios).map((c) => [c, undefined])) }));
     setErrorGeneral(null);
   }
 
@@ -443,22 +449,14 @@ export default function PolizaEditPage() {
                 data-testid="campo-prima_neta"
               />
             </Campo>
-            <Campo id="periodicidad" label="Periodicidad del pago" error={err('periodicidad')}>
-              <select
-                id="periodicidad"
-                className="sel"
-                style={{ height: 42 }}
-                value={form.periodicidad}
-                onChange={(e) => cambiar('periodicidad', e.target.value as Periodicidad)}
-                disabled={b.periodicidad !== ''}
-                data-testid="campo-periodicidad"
-              >
-                {form.periodicidad === '' && <option value="">Sin definir</option>}
-                {PERIODICIDADES.map((p) => (
-                  <option key={p.valor} value={p.valor}>{p.texto}</option>
-                ))}
-              </select>
-            </Campo>
+            {/* HU-059: forma de pago, periodicidad, número de cuotas y día de pago. */}
+            <CamposPlanPago
+              valores={form}
+              onCambiar={cambiarPlan}
+              bloqueo={b.periodicidad}
+              formaActual={original.forma_pago}
+              errores={{ forma_pago: err('forma_pago'), periodicidad: err('periodicidad'), numero_cuotas: err('numero_cuotas'), dia_pago: err('dia_pago') }}
+            />
             <Campo id="valor_asegurado" label="Valor asegurado" error={err('valor_asegurado')}>
               <input
                 id="valor_asegurado"

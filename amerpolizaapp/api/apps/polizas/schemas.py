@@ -292,6 +292,8 @@ class PolizaRefOut(Schema):
 
 TipoPoliza = Literal["Individual", "Colectiva", "Agrupadora"]
 Periodicidad = Literal["Unica", "Anual", "Semestral", "Trimestral", "Bimestral", "Mensual"]
+# HU-059.
+FormaPago = Literal["Contado", "Financiado", "Fraccionado", "Acuerdo"]
 TipoColectivo = Literal["", "Empleados", "Deudores", "Estudiantes", "Asociados", "Empresarial"]
 CriterioAgrupacion = Literal["", "Por cliente", "Por ramo", "Por aseguradora"]
 # HU-048: tope de los conteos (asegurados, pólizas a agrupar): cabe en un entero de PostgreSQL.
@@ -333,6 +335,15 @@ class PolizaIn(Schema):
     periodicidad: Periodicidad | None = Field(
         None,
         description="HU-033: por omisión Única (contado) o, al renovar, la de la póliza de origen",
+    )
+    forma_pago: FormaPago | None = Field(
+        None, description="HU-059: Contado, Financiado o Acuerdo; vacío = según la periodicidad"
+    )
+    numero_cuotas: int | None = Field(
+        None, ge=1, le=12, description="HU-059: 1 a 12; vacío = según la vigencia"
+    )
+    dia_pago: int | None = Field(
+        None, ge=1, le=31, description="HU-059: 1 a 31; vacío = 30 días tras el periodo"
     )
     observaciones: str = Field(
         "", max_length=2000, description="HU-044: notas libres de la póliza (opcional)"
