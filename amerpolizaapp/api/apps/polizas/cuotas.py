@@ -342,13 +342,14 @@ def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> l
         return []
     ideales = fechas_de(poliza)
     ocupadas = {c.fecha_vencimiento for c in conservadas}
-    libres = [i for i, f in enumerate(ideales) if f not in ocupadas]
-    # HU-059 CA-4: en un plan acordado (día de pago o número de cuotas), las cuotas con abonos
-    # cubren los primeros periodos aunque su fecha sea otra: no pasa del número de cuotas.
-    # Sin plan acordado se conserva la regla de HU-033 D5.
-    sobran = len(conservadas) + len(libres) - len(ideales)
-    if sobran > 0 and (poliza.dia_pago or poliza.numero_cuotas):
-        libres = libres[sobran:]
+    if poliza.dia_pago or poliza.numero_cuotas:
+        # HU-059 CA-4: en un plan acordado (día de pago o número de cuotas), las cuotas con
+        # abonos son las primeras del plan aunque su fecha sea otra; el pendiente va en las
+        # siguientes y el plan no pasa del número de cuotas.
+        libres = list(range(len(conservadas), len(ideales)))
+    else:
+        # HU-033 D5: las fechas del plan que no ocupa una conservada.
+        libres = [i for i, f in enumerate(ideales) if f not in ocupadas]
     fechas = [ideales[i] for i in libres]
     if not fechas:
         anexo = _vence_anexo(poliza) if poliza.pk else None
