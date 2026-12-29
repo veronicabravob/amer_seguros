@@ -110,6 +110,7 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-060 — Cuotas por vencer y recordatorio de pago con valor y link](HU-060-recordatorio-de-cobro.md)
 - [HU-061 — Fecha de cierre (adjudicación) en seriedad de la oferta](HU-061-fecha-de-cierre-seriedad.md)
 - [HU-062 — Fecha de vencimiento del SOAT en pólizas de autos](HU-062-vencimiento-soat.md)
+- [HU-063 — Buscar pólizas por placa](HU-063-buscar-por-placa.md) *(29-dic)*
 
 > **Nota sobre datos.** Los datos de `app/src/data/mockData.ts` fueron anonimizados:
 > documentos, cédulas, NIT de clientes, teléfonos, correos, direcciones de sedes y

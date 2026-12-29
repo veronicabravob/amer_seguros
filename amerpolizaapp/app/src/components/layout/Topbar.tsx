@@ -22,7 +22,7 @@ export default function Topbar() {
           <path d="M21 21l-4-4" />
         </svg>
         <input
-          placeholder="Buscar póliza, cliente, documento…"
+          placeholder="Buscar póliza, cliente, documento, placa…"
           aria-label="Buscar póliza, cliente o documento"
           maxLength={LIMITE_BUSQUEDA}
           data-testid="busqueda-global"

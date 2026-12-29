@@ -109,7 +109,7 @@ export default function PorCobrarPage() {
             <path d="M21 21l-4-4" />
           </svg>
           <input
-            placeholder="Buscar póliza, cliente, documento…"
+            placeholder="Buscar póliza, cliente, documento, placa…"
             aria-label="Buscar por póliza, cliente o documento"
             maxLength={LIMITE_BUSQUEDA}
             data-testid="por-cobrar-buscador"

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from apps.catalogos.models import Aseguradora, Ramo
@@ -26,7 +26,7 @@ from apps.core.services import guardar, registrar_evento
 from apps.usuarios.permisos import puede
 
 from . import cuotas, documentos, liquidacion, vigencia
-from .models import Poliza
+from .models import Poliza, RiesgoPoliza, texto_sin_separadores
 
 TAM_PAGINA = 25  # RN-4
 TAM_MAXIMO = 100
@@ -141,10 +141,11 @@ def _aseguradoras_que_coinciden(termino: str) -> list[int]:
 
 
 def buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
-    """HU-003 D2: número, tomador o asegurado (nombre o documento) y aseguradora.
+    """HU-003 D2: número, tomador o asegurado (nombre o documento) y aseguradora; HU-063: placa
+    (en el riesgo de la póliza o en un vehículo de una colectiva).
 
-    Sin mayúsculas ni acentos (`apps.core.busqueda`); el documento se compara sólo por letras y
-    dígitos. Con `q` vacío devuelve el queryset sin filtrar.
+    Sin mayúsculas ni acentos (`apps.core.busqueda`); el documento y la placa se comparan sólo por
+    letras y dígitos. Con `q` vacío devuelve el queryset sin filtrar.
     """
     termino = normalizar(q)
     if not termino:
@@ -160,7 +161,18 @@ def buscar_texto(queryset: QuerySet, q: str | None) -> QuerySet:
         condicion |= Q(cliente__documento_normalizado__contains=documento) | Q(
             asegurado__documento_normalizado__contains=documento
         )
+    placa = texto_sin_separadores(q)
+    if len(placa) >= LARGO_MINIMO_PLACA:
+        condicion |= Q(riesgo_normalizado__contains=placa) | Q(
+            Exists(
+                RiesgoPoliza.objects.filter(poliza=OuterRef("pk"), placa__contains=placa.upper())
+            )
+        )
     return queryset.filter(condicion)
+
+
+# HU-063: con menos letras o dígitos la búsqueda por placa traería casi todo.
+LARGO_MINIMO_PLACA = 3
 
 
 @dataclass

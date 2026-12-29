@@ -33,6 +33,13 @@ def numero_para_buscar(numero: str | None) -> str:
     return normalizar(numero)
 
 
+def texto_sin_separadores(texto: str | None) -> str:
+    """HU-063: minúsculas, sin acentos y sólo letras y dígitos: `ABC-123 Mazda` → `abc123mazda`.
+
+    Así la placa se encuentra la escriban con o sin espacios o guiones."""
+    return "".join(c for c in normalizar(texto) if c.isalnum())
+
+
 def _monto(nombre: str) -> models.DecimalField:
     """Monto con signo (HU-054: los de un anexo de devolución son negativos)."""
     return models.DecimalField(nombre, max_digits=14, decimal_places=2, default=Decimal("0"))
@@ -217,6 +224,10 @@ class Poliza(ModeloAuditable):
 
     # --- vigencia y riesgo -----------------------------------------------------------------
     riesgo = models.CharField("riesgo", max_length=200, blank=True)
+    # HU-063: el riesgo (en autos, la placa) sin separadores, para buscar por placa.
+    riesgo_normalizado = models.CharField(
+        "riesgo normalizado", max_length=200, blank=True, default="", editable=False
+    )
     fecha_expedicion = models.DateField("fecha de expedición", null=True, blank=True)
     fecha_inicio = models.DateField("fecha de inicio")
     fecha_fin = models.DateField("fecha de fin", db_index=True)
@@ -326,6 +337,7 @@ class Poliza(ModeloAuditable):
         self.numero_normalizado = numero_para_buscar(self.numero)
         ajustar_normalizados(self)
         self.riesgo = " ".join((self.riesgo or "").split())
+        self.riesgo_normalizado = texto_sin_separadores(self.riesgo)[:200]
         nombre = self.beneficiario_oneroso_nombre or ""
         self.beneficiario_oneroso_nombre = " ".join(nombre.split())
         self.beneficiario_oneroso_documento = (self.beneficiario_oneroso_documento or "").strip()
