@@ -71,6 +71,7 @@ def test_resumen_200(cliente_asesor, crear_poliza):
         "vigente": 0,
         "por_vencer": 0,
         "vencida": 1,
+        "no_renovable": 0,
         "nueva": 0,
         "cancelada": 0,
     }

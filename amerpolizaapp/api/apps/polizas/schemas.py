@@ -12,7 +12,7 @@ from apps.core import limites
 
 from .schemas_riesgos import RiesgoIn, RiesgoPropuestaOut
 
-EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "nueva", "cancelada"]
+EstadoFiltro = Literal["vigente", "por_vencer", "vencida", "no_renovable", "nueva", "cancelada"]
 DocumentoFiltro = Literal["pendientes"]
 
 
@@ -36,7 +36,9 @@ class DocumentosPolizaOut(Schema):
     pendientes: list[DocumentoOut] = Field(..., description="Los que le faltan a la póliza")
 
 
-EstadoVigencia = Literal["Vigente", "Por vencer", "Vencida", "Cancelada", "Renovada"]
+EstadoVigencia = Literal[
+    "Vigente", "Por vencer", "Vencida", "No renovable", "Cancelada", "Renovada"
+]
 
 
 class PolizaFilaOut(Schema):
@@ -74,6 +76,7 @@ class ConteosOut(Schema):
     vigente: int
     por_vencer: int
     vencida: int
+    no_renovable: int = Field(0, description="HU-064: vencidas marcadas como no renovables")
     nueva: int
     cancelada: int = Field(0, description="HU-045: pólizas con estado Cancelada")
 

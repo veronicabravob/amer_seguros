@@ -14,11 +14,12 @@ import {
 import type { DocumentoPoliza } from './documentos';
 
 /** Chip de estado del listado (`?estado=`). `todas` no viaja al API. HU-045: `cancelada`. */
-export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'nueva' | 'cancelada';
+export type EstadoFiltro = 'vigente' | 'por_vencer' | 'vencida' | 'no_renovable' | 'nueva' | 'cancelada';
 export type ChipPoliza = 'todas' | EstadoFiltro;
 
 /** Estado de vigencia calculado por el backend, o el ciclo de vida si no está Vigente. */
-export type EstadoVigencia = 'Vigente' | 'Por vencer' | 'Vencida' | 'Cancelada' | 'Renovada';
+/** HU-064: «No renovable» = vencida marcada como no renovable (gris, como Cancelada y Renovada). */
+export type EstadoVigencia = 'Vigente' | 'Por vencer' | 'Vencida' | 'No renovable' | 'Cancelada' | 'Renovada';
 
 /** Una fila del listado (`GET /api/polizas`). El listado nunca trae comisiones. */
 export type PolizaFila = {
@@ -115,7 +116,7 @@ export type EstadoListado = {
   pagina: number;
 };
 
-const ESTADOS: EstadoFiltro[] = ['vigente', 'por_vencer', 'vencida', 'nueva', 'cancelada'];
+const ESTADOS: EstadoFiltro[] = ['vigente', 'por_vencer', 'vencida', 'no_renovable', 'nueva', 'cancelada'];
 
 /**
  * Lee los filtros del listado desde `?estado=&aseguradora=&ramo=&documentos=&vista=&pagina=`, con
@@ -151,7 +152,7 @@ export function claveListado(e: EstadoListado): string {
 
 // --- presentación ----------------------------------------------------------------------------
 
-/** Clase del `.badge` según el estado de vigencia (`st-off` para Cancelada o Renovada). */
+/** Clase del `.badge` según el estado de vigencia (`st-off`, gris, para Cancelada, Renovada y No renovable). */
 export function claseDeVigencia(estado: EstadoVigencia): string {
   if (estado === 'Vigente') return 'st-vigente';
   if (estado === 'Por vencer') return 'st-vencer';

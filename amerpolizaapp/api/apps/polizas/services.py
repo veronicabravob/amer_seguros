@@ -33,7 +33,7 @@ TAM_MAXIMO = 100
 
 # Claves del chip de estado (`?estado=`) y de `conteos`.
 # HU-045: "cancelada" deja sólo las pólizas con estado Cancelada.
-ESTADOS_FILTRO = ("vigente", "por_vencer", "vencida", "nueva", "cancelada")
+ESTADOS_FILTRO = ("vigente", "por_vencer", "vencida", "no_renovable", "nueva", "cancelada")
 
 
 def hoy() -> date:
@@ -117,7 +117,9 @@ def _condicion_estado(estado: str, dia: date) -> Q:
     vigentes = Q(estado=Poliza.Estado.VIGENTE)
     limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
     if estado == "vencida":
-        return vigentes & Q(fecha_fin__lt=dia)
+        return vigentes & Q(fecha_fin__lt=dia, renovable=True)
+    if estado == "no_renovable":  # HU-064
+        return vigentes & Q(fecha_fin__lt=dia, renovable=False)
     if estado == "por_vencer":
         return vigentes & Q(fecha_fin__gte=dia, fecha_fin__lte=limite)
     if estado == "vigente":

@@ -55,6 +55,8 @@ const CHIPS: { key: ChipPoliza; label: string }[] = [
   { key: 'vigente', label: 'Vigentes' },
   { key: 'por_vencer', label: 'Por vencer' },
   { key: 'vencida', label: 'Vencidas' },
+  // HU-064: vencidas que no se iban a renovar.
+  { key: 'no_renovable', label: 'No renovables' },
   { key: 'nueva', label: 'Nuevas' },
   // HU-045: las pólizas con estado Cancelada.
   { key: 'cancelada', label: 'Canceladas' },
@@ -123,7 +125,7 @@ export default function PolizasListPage() {
     // `cambiar`, `filtros` y `seleccion` se recalculan en cada render; sólo interesa la búsqueda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
-  const conteos = datos?.conteos ?? { todas: 0, vigente: 0, por_vencer: 0, vencida: 0, nueva: 0, cancelada: 0 };
+  const conteos = datos?.conteos ?? { todas: 0, vigente: 0, por_vencer: 0, vencida: 0, no_renovable: 0, nueva: 0, cancelada: 0 };
   const total = datos?.total ?? 0;
   const totalAgencia = datos?.total_agencia ?? 0;
   const paginas = datos?.paginas ?? 1;

@@ -54,7 +54,7 @@ function pagina(resultados: api.PolizaFila[], extra: Partial<api.PaginaPolizas> 
     pagina: 1,
     tam: 25,
     paginas: 1,
-    conteos: { todas: 12, vigente: 7, por_vencer: 3, vencida: 2, nueva: 3, cancelada: 1 },
+    conteos: { todas: 12, vigente: 7, por_vencer: 3, vencida: 2, no_renovable: 4, nueva: 3, cancelada: 1 },
     aseguradoras: [
       { id: 1, nombre: 'Allianz Seguros' },
       { id: 3, nombre: 'Berkley International Seguros' },
@@ -172,6 +172,7 @@ describe('HU-012 · listado de pólizas', () => {
     montar();
     await screen.findAllByTestId('poliza-fila');
     expect(screen.getByTestId('chip-cancelada')).toHaveTextContent('Canceladas1');
+    expect(screen.getByTestId('chip-no_renovable')).toHaveTextContent('No renovables4');
 
     await usuario.click(screen.getByTestId('chip-cancelada'));
 
@@ -368,6 +369,13 @@ describe('api/polizas · utilidades', () => {
     expect(api.colorDeVigencia('Vencida')).toBe('var(--red)');
     expect(api.colorDeVigencia('Vigente')).toBe('var(--grn)');
     expect(api.colorDeVigencia('Renovada')).toBe('var(--mut)');
+    // HU-064: la vencida no renovable va en gris, no en rojo.
+    expect(api.claseDeVigencia('No renovable')).toBe('st-off');
+    expect(api.colorDeVigencia('No renovable')).toBe('var(--mut)');
+  });
+
+  it('HU-064: chip «No renovables» con su conteo y en la URL', () => {
+    expect(api.leerListado(new URLSearchParams('estado=no_renovable')).estado).toEqual(['no_renovable']);
   });
 
   it('fecha de un día sin correrla por la zona horaria', () => {

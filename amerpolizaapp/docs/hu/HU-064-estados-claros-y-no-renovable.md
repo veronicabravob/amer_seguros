@@ -28,21 +28,41 @@ La plataforma llama «Estado» a tres cosas distintas y AMER las confundía: enc
   cuota»**.
 - Exportación de pólizas: la columna «Estado» pasa a «Estado de la póliza».
 
-## Parte B — Estado «No renovable» (pendiente de confirmación)
+## Parte B — Estado «No renovable» (hecha, decisiones de AMER del 29-dic)
 
 **Pedido (28-dic):** las pólizas que terminan su vigencia y no necesitan renovación quedan como
 «Vencida»; AMER quiere verlas como **NO RENOVABLE, en gris**, también cuando se marcan como no
 renovables al crearlas.
 
-**Propuesta:**
-- Una póliza marcada «No renovable» que termina su vigencia muestra **No renovable (gris)** en lugar
-  de Vencida (rojo). «Vencida» queda sólo para las que había que renovar y no se renovaron.
-- Filtro «No renovable» en Pólizas. Estas pólizas salen de los avisos y de las renovaciones
-  pendientes.
+### CA-1 — Sigue Vigente hasta que termina (decisión 2)
+**CUANDO** una póliza se crea o edita como no renovable
+**ENTONCES** se ve Vigente o Por vencer mientras dure su vigencia, como cualquier otra.
 
-**Preguntas:**
-1. ¿Pasar a No renovable **todas** las vencidas actuales o sólo las que vencieron hace más de 30 días
-   (las que ya no se pueden renovar)? *(Recomendado: más de 30 días.)*
-2. Marcada como no renovable al crearla, ¿se ve «No renovable» desde el inicio o sigue «Vigente»
-   hasta que termina? *(Recomendado: Vigente hasta que termina.)*
-3. ¿Se puede volver a «Renovable» desde Editar póliza? *(Recomendado: sí.)*
+### CA-2 — Al terminar, No renovable en gris
+**CUANDO** termina la vigencia de una póliza marcada como no renovable (sin renovar ni cancelar)
+**ENTONCES** su estado es **No renovable**, en gris, en el listado, el detalle, la ficha del
+cliente y la exportación. «Vencida» (rojo) queda sólo para las que había que renovar.
+
+### CA-3 — Filtro y tablero
+- Pólizas tiene el chip **«No renovables»** con su conteo; el chip «Vencidas» ya no las incluye.
+- «Para hoy» del tablero cuenta como vencidas sólo las renovables.
+
+### CA-4 — Las vencidas de antes (decisión 1, opción A)
+El comando `marcar_no_renovables` marca como no renovables las pólizas Vigentes que vencieron hace
+**más de 30 días** (las que ya no se pueden renovar), con su evento en la actividad. Las que
+vencieron en los últimos 30 días se revisan **a mano** (el comando dice cuántas son).
+
+```bash
+docker compose exec api python manage.py marcar_no_renovables            # simulación
+docker compose exec api python manage.py marcar_no_renovables --aplicar  # guarda
+```
+
+### CA-5 — Se puede corregir
+**CUANDO** una póliza quedó como no renovable por error
+**ENTONCES** se vuelve a marcar «Renovable» desde **Editar póliza** (HU-056) y, si venció hace 30
+días o menos, se puede renovar. *(AMER no respondió esta pregunta: se aplicó la recomendación.)*
+
+## Datos y API
+
+- Sin migraciones: el estado se calcula con `renovable` y la fecha fin.
+- `estado_vigencia` admite «No renovable»; `GET /api/polizas?estado=no_renovable`; `conteos.no_renovable`.
