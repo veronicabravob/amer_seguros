@@ -14,6 +14,9 @@ DIAS_NUEVA = 30  # D3
 VIGENTE = "Vigente"
 POR_VENCER = "Por vencer"
 VENCIDA = "Vencida"
+# HU-064: una póliza marcada como no renovable que terminó su vigencia no es una renovación
+# pendiente: se muestra «No renovable» (gris) y no «Vencida» (rojo).
+NO_RENOVABLE = "No renovable"
 
 
 def estado_por_fechas(fecha_fin: date, hoy: date) -> str:
@@ -66,10 +69,13 @@ class Vigencia:
 
 
 def calcular(poliza, hoy: date) -> Vigencia:
-    """Vigencia de una póliza. Una Cancelada o Renovada muestra su propio estado (D1)."""
+    """Vigencia de una póliza. Una Cancelada o Renovada muestra su propio estado (D1); una
+    Vencida marcada como no renovable, «No renovable» (HU-064)."""
     dias = (poliza.fecha_fin - hoy).days
     if poliza.estado == VIGENTE:
         estado = estado_por_fechas(poliza.fecha_fin, hoy)
+        if estado == VENCIDA and not getattr(poliza, "renovable", True):
+            estado = NO_RENOVABLE
     else:
         estado = poliza.estado
     return Vigencia(

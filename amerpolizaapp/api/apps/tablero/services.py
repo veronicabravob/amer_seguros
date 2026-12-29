@@ -512,7 +512,8 @@ def para_hoy(usuario, polizas: QuerySet, dia: date) -> dict:
     limite = dia + timedelta(days=vigencia.DIAS_POR_VENCER)
     vigente = Q(estado=Poliza.Estado.VIGENTE)
     conteos = polizas.order_by().aggregate(
-        vencidas=Count("pk", filter=vigente & Q(fecha_fin__lt=dia)),
+        # HU-064: las no renovables no son vencidas por atender.
+        vencidas=Count("pk", filter=vigente & Q(fecha_fin__lt=dia, renovable=True)),
         por_vencer=Count("pk", filter=vigente & Q(fecha_fin__gte=dia, fecha_fin__lte=limite)),
     )
     cuotas_vencidas = None
