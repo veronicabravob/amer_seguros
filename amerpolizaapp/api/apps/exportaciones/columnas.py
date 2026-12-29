@@ -61,7 +61,8 @@ POLIZAS = (
     _col("total_pagar", "Total a pagar", Tipo.DINERO),
     _col("fecha_inicio", "Inicio de vigencia", Tipo.FECHA),
     _col("fecha_fin", "Fin de vigencia", Tipo.FECHA),
-    _col("estado_vigencia", "Estado"),
+    # HU-064: no confundirlo con el estado de cobro ni con el de las cuotas.
+    _col("estado_vigencia", "Estado de la póliza"),
     _col("etiqueta_dias", "Días"),
     _col("motivo_anexo", "Motivo del anexo"),
 )

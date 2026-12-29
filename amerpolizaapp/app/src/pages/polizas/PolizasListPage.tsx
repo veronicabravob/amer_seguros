@@ -354,7 +354,7 @@ export default function PolizasListPage() {
                     <th>Ramo</th>
                     <th>Prima anual</th>
                     <th>Vigencia</th>
-                    <th>Estado</th>
+                    <th>Estado de la póliza</th>
                     <th style={{ width: 50 }} />
                   </tr>
                 </thead>

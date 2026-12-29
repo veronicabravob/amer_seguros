@@ -35,7 +35,7 @@ test.describe('Requirement · Exportación del listado filtrado', () => {
     const [encabezado, ...filas] = await leerCsv(descarga);
     expect(encabezado.slice(0, 3)).toEqual(['Nº de póliza', 'Riesgo', 'Cliente']);
     expect(filas.map((f) => f[0]).sort()).toEqual(api.resultados.map((p) => p.numero).sort());
-    expect(filas.every((f) => f[encabezado.indexOf('Estado')] === 'Por vencer')).toBe(true);
+    expect(filas.every((f) => f[encabezado.indexOf('Estado de la póliza')] === 'Por vencer')).toBe(true);
   });
 });
 
