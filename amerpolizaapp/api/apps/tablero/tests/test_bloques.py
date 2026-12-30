@@ -292,7 +292,8 @@ def test_numero_fijo_de_consultas(admin, cobrador, crear_poliza, django_assert_m
         gestionar(cobrador, crear_poliza(fin=n - 5), HOY)
     assert medir() == pocas
     # HU-054 D5: tres más por los anexos (indicadores y la serie de doce meses).
-    with django_assert_max_num_queries(15):
+    # HU-060 CA-2: una más por las cuotas por vencer de «Para hoy».
+    with django_assert_max_num_queries(16):
         services.resumen(admin)
 
 

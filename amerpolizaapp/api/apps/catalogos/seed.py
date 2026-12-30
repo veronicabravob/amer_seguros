@@ -124,6 +124,9 @@ def sembrar(stdout) -> None:
     _sembrar_ramos(stdout)
 
 
+LINEAS_CON_AVISO_DE_COBRO = (P.CUMPLIMIENTO, P.RESPONSABILIDAD_CIVIL)
+
+
 def sembrar_lineas(stdout=None) -> dict[str, RamoPrincipal]:
     """Crea o repone (y reactiva) las ocho líneas del prototipo. Idempotente.
 
@@ -138,6 +141,8 @@ def sembrar_lineas(stdout=None) -> dict[str, RamoPrincipal]:
                 "nombre": nombre,
                 "admite_beneficiario_oneroso": oneroso,
                 "documentos_obligatorios": DOCUMENTOS_POR_LINEA.get(nombre, []),
+                # HU-060 CA-7: correo automático de cobro en Cumplimiento y RC.
+                "aviso_cobro_por_correo": nombre in LINEAS_CON_AVISO_DE_COBRO,
                 "activo": True,
             },
         )

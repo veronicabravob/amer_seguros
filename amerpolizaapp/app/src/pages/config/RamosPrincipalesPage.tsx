@@ -8,6 +8,9 @@
  *
  * HU-032: cada línea elige sus documentos obligatorios (póliza, tarjeta de propiedad, cédula), que
  * el asistente de emisión pide antes de guardar una póliza de sus ramos.
+ *
+ * HU-060 CA-7: «Aviso de cobro por correo» enciende el correo automático de cuota por vencer en la
+ * línea (AMER lo quiere en Cumplimiento y Responsabilidad Civil).
  */
 
 import { alternarDocumento, DOCUMENTOS_EXIGIBLES } from '../../api/documentos';
@@ -26,6 +29,22 @@ const COLUMNAS: ColumnaExtra<RamoPrincipal>[] = [
         data-testid="ramo-principal-oneroso"
         data-activa={r.admite_beneficiario_oneroso}
         aria-label={r.admite_beneficiario_oneroso ? 'Sí' : 'No'}
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      </span>
+    ),
+  },
+  {
+    encabezado: 'Aviso de cobro por correo',
+    centrada: true,
+    celda: (r) => (
+      <span
+        className={agFlag(r.aviso_cobro_por_correo)}
+        data-testid="ramo-principal-aviso-cobro"
+        data-activa={r.aviso_cobro_por_correo}
+        aria-label={r.aviso_cobro_por_correo ? 'Sí' : 'No'}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
           <path d="M20 6L9 17l-5-5" />
@@ -66,6 +85,19 @@ function CampoOneroso({ entrada, cambiar, errores }: CamposExtraProps<EntradaRam
       </div>
       <div className="hint" style={{ marginTop: -4, marginBottom: 6 }}>
         Las pólizas de sus ramos piden el beneficiario oneroso (acreedor o entidad que financia).
+      </div>
+      <div className="trow">
+        <span className="trow-l">Aviso de cobro por correo</span>
+        <span data-testid="ramo-principal-switch-aviso-cobro">
+          <Switch
+            on={entrada.aviso_cobro_por_correo}
+            label="Enviar por correo el aviso de cuota por vencer"
+            onToggle={() => cambiar({ aviso_cobro_por_correo: !entrada.aviso_cobro_por_correo })}
+          />
+        </span>
+      </div>
+      <div className="hint" style={{ marginTop: -4, marginBottom: 6 }}>
+        El cliente recibe por correo el aviso de la cuota por vencer, con el valor y el link de pago.
       </div>
       <div className="lbl" style={{ marginTop: 10 }} id="ramo-principal-documentos-titulo">
         Documentos obligatorios al emitir
@@ -116,11 +148,17 @@ export default function RamosPrincipalesPage() {
       buscarPlaceholder="Buscar ramo principal…"
       nombrePlaceholder="Ej. Hogar, Arrendamiento, Vida Grupo…"
       plural="ramos principales"
-      entradaVacia={{ nombre: '', admite_beneficiario_oneroso: false, documentos_obligatorios: [] }}
-      aEntrada={({ nombre, admite_beneficiario_oneroso, documentos_obligatorios }) => ({
+      entradaVacia={{
+        nombre: '',
+        admite_beneficiario_oneroso: false,
+        documentos_obligatorios: [],
+        aviso_cobro_por_correo: false,
+      }}
+      aEntrada={({ nombre, admite_beneficiario_oneroso, documentos_obligatorios, aviso_cobro_por_correo }) => ({
         nombre,
         admite_beneficiario_oneroso,
         documentos_obligatorios: documentos_obligatorios ?? [],
+        aviso_cobro_por_correo: aviso_cobro_por_correo ?? false,
       })}
       columnasExtra={COLUMNAS}
       CamposExtra={CampoOneroso}

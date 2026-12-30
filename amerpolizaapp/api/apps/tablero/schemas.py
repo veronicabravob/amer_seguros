@@ -113,6 +113,14 @@ class CuotasVencidasOut(Schema):
     saldo: Decimal
 
 
+class CuotasPorVencerOut(Schema):
+    """HU-060 CA-2."""
+
+    cuotas: int
+    saldo: Decimal
+    dias: int = Field(..., description="Días del atajo «Próximos N días» (10)")
+
+
 class CompromisoOut(Schema):
     poliza_id: int
     numero: str
@@ -130,6 +138,7 @@ class ParaHoyOut(Schema):
     vencidas: int = Field(..., description="Vigentes con fin anterior a hoy")
     por_vencer: int = Field(..., description="Vigentes que vencen en 30 días")
     cuotas_vencidas: CuotasVencidasOut | None = Field(None, description="null sin cobros.registrar")
+    cuotas_por_vencer: CuotasPorVencerOut | None = Field(None, description="null sin cobros.ver")
     compromisos: CompromisosOut | None = Field(None, description="null sin cobros.ver")
 
 

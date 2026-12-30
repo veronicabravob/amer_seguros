@@ -18,6 +18,7 @@ import {
   obtenerResumen,
   rutaCompromiso,
   RUTAS_PARA_HOY,
+  rutaCuotasPorVencer,
   type CarteraEdades,
   type ClaveTramo,
   type Composicion,
@@ -294,7 +295,8 @@ function FilaHoy(props: { a: string; color: string; texto: string; valor: number
 
 function ParaHoy({ datos }: { datos: DatosParaHoy }) {
   const { vencidas, por_vencer: porVencer, cuotas_vencidas: cuotas, compromisos } = datos;
-  const total = vencidas + porVencer + (cuotas?.cuotas ?? 0) + (compromisos?.total ?? 0);
+  const proximas = datos.cuotas_por_vencer ?? null;
+  const total = vencidas + porVencer + (cuotas?.cuotas ?? 0) + (proximas?.cuotas ?? 0) + (compromisos?.total ?? 0);
   return (
     <div className="card tb-card" data-testid="para-hoy">
       <div className="sec-hd">
@@ -328,6 +330,16 @@ function ParaHoy({ datos }: { datos: DatosParaHoy }) {
               detalle={cuotas.cuotas > 0 ? `${millones(cuotas.saldo)} en mora` : undefined}
               valor={cuotas.cuotas}
               testid="hoy-cuotas"
+            />
+          )}
+          {proximas !== null && (
+            <FilaHoy
+              a={rutaCuotasPorVencer(proximas.dias)}
+              color="var(--amb)"
+              texto={`Cuotas por vencer (${proximas.dias} días)`}
+              detalle={proximas.cuotas > 0 ? `${millones(proximas.saldo)} por cobrar` : undefined}
+              valor={proximas.cuotas}
+              testid="para-hoy-cuotas-por-vencer"
             />
           )}
           {compromisos !== null && (

@@ -284,6 +284,7 @@ class CuotaOut(Schema):
     saldo: Dinero
     estado: str = Field(..., description="Pagada, Vencida, Parcial o Pendiente (derivado)")
     dias_mora: int
+    numero_recibo_aseguradora: str = Field("", description="HU-060 CA-4b: cambia cada mes")
 
 
 class BitacoraCobroOut(Schema):

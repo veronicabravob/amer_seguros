@@ -288,6 +288,7 @@ def filas(poliza: Poliza, hoy: date) -> list[dict]:
             "saldo": c.saldo,
             "estado": estado_de_cuota(c.valor, c.valor_pagado, c.fecha_vencimiento, hoy),
             "dias_mora": dias_de_mora(c.fecha_vencimiento, hoy, c.saldo),
+            "numero_recibo_aseguradora": c.numero_recibo_aseguradora,  # HU-060 CA-4b
         }
         for c in cuotas
     ]

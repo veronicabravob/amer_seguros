@@ -37,6 +37,7 @@ import CoberturasPage from './pages/config/CoberturasPage';
 import RamosPrincipalesPage from './pages/config/RamosPrincipalesPage';
 import MotivosPage from './pages/config/MotivosPage';
 import SiniestrosPage from './pages/config/SiniestrosPage';
+import PlantillasCobroPage from './pages/config/PlantillasCobroPage';
 
 function App() {
   return (
@@ -141,6 +142,7 @@ function App() {
               </Route>
               <Route path="ramos-principales" element={<RamosPrincipalesPage />} />
             </Route>
+            <Route path="plantillas-cobro" element={<PlantillasCobroPage />} />
             <Route element={<RutaConPermiso accion="parametros.gestionar" />}>
               <Route path="coberturas" element={<CoberturasPage />} />
               <Route path="motivos" element={<MotivosPage />} />

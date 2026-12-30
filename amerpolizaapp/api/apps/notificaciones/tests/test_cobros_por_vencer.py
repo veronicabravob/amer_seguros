@@ -28,6 +28,10 @@ def mensual(hoy_fijo, crear_poliza, crear_cliente_poliza):
     def _crear(**cliente):
         titular = crear_cliente_poliza(**{"autoriza_datos": True, "correo": CORREO, **cliente})
         poliza = crear_poliza(inicio=-27, fin=338, cliente=titular)
+        # HU-060 CA-7: el correo sólo sale en las líneas con aviso de cobro por correo.
+        linea = poliza.ramo.ramo_principal
+        linea.aviso_cobro_por_correo = True
+        linea.save()
         poliza.periodicidad = Poliza.Periodicidad.MENSUAL
         poliza.save()
         cuotas.sincronizar(poliza)
@@ -54,7 +58,8 @@ def test_hu033_cuota_dentro_de_la_ventana_se_avisa_una_vez(mensual, settings):
         aviso.asunto
         == f"Tu cuota 1 de 12 de la póliza {poliza.numero} vence el 18 de junio de 2026"
     )
-    assert "$" not in aviso.cuerpo  # sin valores (design D6 de HU-026)
+    # HU-060 CA-7: ahora lleva el valor de la cuota (AMER lo pidió).
+    assert "Valor a pagar: $ " in aviso.cuerpo
     assert mail.outbox[-1].to == [CORREO]
     otra_vez = services.procesar(HOY, cliente_id=poliza.cliente_id)
     assert (otra_vez.enviadas, otra_vez.ya_registradas) == (0, 1)

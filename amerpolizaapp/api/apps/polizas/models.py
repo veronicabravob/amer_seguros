@@ -616,6 +616,7 @@ class GestionCobro(RegistroInmutable):
         PAGO_COMPROMETIDO = "pago_comprometido", "Pago comprometido"
         INFORMACION_ENVIADA = "informacion_enviada", "Información enviada"
         SE_NIEGA = "se_niega", "Se niega a pagar"
+        RECORDATORIO_ENVIADO = "recordatorio_enviado", "Recordatorio enviado"  # HU-060 CA-6
 
     poliza = models.ForeignKey(
         Poliza, verbose_name="póliza", on_delete=models.CASCADE, related_name="gestiones_cobro"
@@ -736,6 +737,10 @@ class Cuota(ModeloAuditable):
     fecha_vencimiento = models.DateField("fecha de vencimiento", db_index=True)
     valor = _dinero("valor")
     valor_pagado = _dinero("valor pagado")
+    # HU-060 CA-4b: el recibo de facturación de la aseguradora cambia cada mes (la póliza no).
+    numero_recibo_aseguradora = models.CharField(
+        "n.º de recibo de la aseguradora", max_length=40, blank=True, default=""
+    )
 
     class Meta:
         verbose_name = "cuota"

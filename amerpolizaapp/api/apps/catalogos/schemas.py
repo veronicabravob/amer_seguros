@@ -72,11 +72,15 @@ class RamoPrincipalIn(CatalogoIn):
         description="HU-032: documentos que se cargan al emitir una póliza de la línea",
         examples=[["poliza", "tarjeta_propiedad", "cedula"]],
     )
+    aviso_cobro_por_correo: bool = Field(
+        False, description="HU-060 CA-7: el correo automático de cuota por vencer sale en la línea"
+    )
 
 
 class RamoPrincipalOut(CatalogoOut):
     admite_beneficiario_oneroso: bool
     documentos_obligatorios: list[str]
+    aviso_cobro_por_correo: bool
     ramos: int = Field(0, description="Ramos que usan la línea (con alguno no se elimina)")
 
     @staticmethod
