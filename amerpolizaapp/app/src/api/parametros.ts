@@ -35,6 +35,8 @@ export type RamoPrincipal = ElementoCatalogo & {
   ramos: number;
   /** HU-032: documentos que se cargan al emitir una póliza de la línea. */
   documentos_obligatorios: DocumentoExigible[];
+  /** HU-060 CA-7: el correo automático de cuota por vencer sale en esta línea. */
+  aviso_cobro_por_correo: boolean;
 };
 
 /** Lo que se envía al crear o editar: el nombre más los campos propios del catálogo. */
@@ -42,7 +44,7 @@ export type EntradaCatalogo = { nombre: string };
 export type EntradaMotivo = EntradaCatalogo & Pick<MotivoPoliza, 'cancelacion' | 'no_renovacion' | 'anexo'>;
 export type EntradaEstadoSiniestro = EntradaCatalogo & Pick<EstadoSiniestro, 'color'>;
 export type EntradaRamoPrincipal = EntradaCatalogo &
-  Pick<RamoPrincipal, 'admite_beneficiario_oneroso' | 'documentos_obligatorios'>;
+  Pick<RamoPrincipal, 'admite_beneficiario_oneroso' | 'documentos_obligatorios' | 'aviso_cobro_por_correo'>;
 
 const ruta = (recurso: RecursoCatalogo) => `/parametros/${recurso}`;
 

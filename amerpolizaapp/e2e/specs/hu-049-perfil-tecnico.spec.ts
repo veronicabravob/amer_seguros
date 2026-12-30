@@ -38,8 +38,13 @@ test.describe('Requirement · Configuración según las tarjetas del perfil', ()
     await expect(menu(page).getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Pólizas', 'Cobros', 'Configuración']);
 
     await abrirConfiguracion(page);
-    await expect(tarjetas(page)).toHaveText(['Vendedores', ...CATALOGOS_DE_POLIZAS]);
-    await expect(page.getByTestId('cfg-grupo').locator('.cfg-glbl')).toHaveText(['Organización', 'Catálogos de pólizas']);
+    // HU-060: las plantillas de cobro en Comunicaciones.
+    await expect(tarjetas(page)).toHaveText(['Vendedores', ...CATALOGOS_DE_POLIZAS, 'Plantillas de cobro']);
+    await expect(page.getByTestId('cfg-grupo').locator('.cfg-glbl')).toHaveText([
+      'Organización',
+      'Catálogos de pólizas',
+      'Comunicaciones',
+    ]);
     await page.screenshot({ path: testInfo.outputPath('hu-049-panel-tecnico.png'), fullPage: true });
 
     // CA-6: por la URL directa, las tarjetas que no puede usar responden «No tienes permiso».
@@ -57,7 +62,7 @@ test.describe('Requirement · Configuración según las tarjetas del perfil', ()
     await expect(page.getByTestId('menu-configuracion')).toBeVisible();
 
     await abrirConfiguracion(page);
-    await expect(tarjetas(page)).toHaveText(['Vendedores']);
+    await expect(tarjetas(page)).toHaveText(['Vendedores', 'Plantillas de cobro']);
     await page.screenshot({ path: testInfo.outputPath('hu-049-panel-cobros.png'), fullPage: true });
     await page.goto('/configuracion/aseguradoras');
     await expect(page.getByTestId('sin-permiso')).toContainText(MENSAJE);

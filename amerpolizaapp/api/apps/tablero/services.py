@@ -32,6 +32,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, TruncMonth
 
 from apps.catalogos.models import Aseguradora, Ramo
+from apps.cobros import recordatorios
 from apps.comisiones.models import Vendedor
 from apps.core.busqueda import normalizar
 from apps.core.filtros import aplicar
@@ -525,6 +526,17 @@ def para_hoy(usuario, polizas: QuerySet, dia: date) -> dict:
             .aggregate(n=Count("pk"), saldo=_suma(SALDO))
         )
         cuotas_vencidas = {"cuotas": datos["n"], "saldo": pesos(datos["saldo"])}
+    cuotas_por_vencer = None
+    if puede(usuario, "cobros.ver"):
+        # HU-060 CA-2: cuotas con saldo que vencen de hoy a hoy + 10.
+        dias = recordatorios.DIAS_PROXIMOS
+        datos = (
+            cuotas_de(polizas)
+            .filter(fecha_vencimiento__gte=dia, fecha_vencimiento__lte=dia + timedelta(days=dias))
+            .order_by()
+            .aggregate(n=Count("pk"), saldo=_suma(SALDO))
+        )
+        cuotas_por_vencer = {"cuotas": datos["n"], "saldo": pesos(datos["saldo"]), "dias": dias}
     compromisos = None
     if puede(usuario, "cobros.ver"):
         pendientes = cobros.con_cobro_pendiente(
@@ -552,6 +564,7 @@ def para_hoy(usuario, polizas: QuerySet, dia: date) -> dict:
         "vencidas": conteos["vencidas"],
         "por_vencer": conteos["por_vencer"],
         "cuotas_vencidas": cuotas_vencidas,
+        "cuotas_por_vencer": cuotas_por_vencer,
         "compromisos": compromisos,
     }
 

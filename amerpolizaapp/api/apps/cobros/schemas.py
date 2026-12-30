@@ -31,6 +31,10 @@ class CuotaPorCobrarOut(Schema):
     saldo: Decimal
     estado: str = Field(..., description="Vencida, Parcial o Pendiente (derivado contra hoy)")
     dias_mora: int
+    numero_recibo_aseguradora: str = Field("", description="HU-060 CA-4b: cambia cada mes")
+    placas: list[str] = Field(default_factory=list, description="HU-060: vehículos activos")
+    link_pago: bool = Field(False, description="HU-060 CA-9: la aseguradora tiene link de pago")
+    ultimo_recordatorio: datetime | None = Field(None, description="HU-060 RN-2")
 
 
 class ConteosPorCobrarOut(Schema):
@@ -500,3 +504,52 @@ class PagoComisionOut(PagoComisionFilaOut):
     cobrado_de_mas: Decimal
     cuotas: list[CuotaCobradaOut]
     puede_anular: bool
+
+
+# --- HU-060: recordatorios de pago ----------------------------------------------------------
+
+ClavePlantilla = Literal["recordatorio", "riesgo_cancelacion", "varias_polizas"]
+
+
+class PlantillaCobroOut(Schema):
+    clave: str
+    nombre: str
+    descripcion: str
+    texto: str
+    por_omision: bool = Field(..., description="Sin editar: usa el texto de fábrica")
+    campos: list[str] = Field(..., description="Campos que admite, sin llaves")
+
+
+class PlantillaCobroIn(Schema):
+    texto: str = Field(..., max_length=2000)
+
+
+class RecordatorioOut(Schema):
+    plantilla: str
+    texto: str
+    telefono: str = Field(..., description="Con indicativo, sólo dígitos; vacío si no hay")
+    enlace_whatsapp: str
+    avisos: list[str] = Field(..., description="Sin link de pago, sin teléfono…")
+    bloqueo: str | None = Field(None, description="RN-1: por qué no se puede enviar")
+    enviado_en: datetime | None = Field(None, description="RN-2: último envío de esta plantilla")
+    cuotas: list[int]
+
+
+class RecordatorioEnvioIn(Schema):
+    cuotas: list[int] = Field(..., min_length=1, max_length=limites.MAXIMO_CUOTAS_POR_OPERACION)
+    plantilla: ClavePlantilla
+    confirmar: bool = Field(False, description="RN-2: volver a enviar uno ya enviado")
+
+
+class RecordatorioEnvioOut(Schema):
+    registrados: int
+    plantilla: str
+
+
+class ReciboAseguradoraIn(Schema):
+    numero_recibo_aseguradora: str = Field("", max_length=40)
+
+
+class ReciboAseguradoraOut(Schema):
+    id: int
+    numero_recibo_aseguradora: str

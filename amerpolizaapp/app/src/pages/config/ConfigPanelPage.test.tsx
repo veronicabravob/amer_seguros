@@ -41,6 +41,7 @@ describe('HU-049 · panel de Configuración por perfil', () => {
       'Comisiones por vendedor',
       'Tipos de afiliación',
       ...CATALOGOS,
+      'Plantillas de cobro',
       'WhatsApp',
       'Correos',
       'Mensajeros',
@@ -48,21 +49,25 @@ describe('HU-049 · panel de Configuración por perfil', () => {
     ]);
   });
 
-  it('CA-5 · el Técnico ve Vendedores y los seis catálogos de pólizas, sin Usuarios ni Sedes', () => {
+  it('CA-5 · el Técnico ve Vendedores, los seis catálogos de pólizas y las plantillas de cobro, sin Usuarios ni Sedes', () => {
     montar('Técnico');
 
-    expect(grupos()).toEqual(['Organización', 'Catálogos de pólizas']);
-    expect(tarjetas()).toEqual(['Vendedores', ...CATALOGOS]);
+    expect(grupos()).toEqual(['Organización', 'Catálogos de pólizas', 'Comunicaciones']);
+    expect(tarjetas()).toEqual(['Vendedores', ...CATALOGOS, 'Plantillas de cobro']);
     expect(screen.getByRole('link', { name: /Aseguradoras/ })).toHaveAttribute('href', '/configuracion/aseguradoras');
     expect(screen.queryByText('Usuarios')).toBeNull();
     expect(screen.queryByText('Sedes')).toBeNull();
   });
 
-  it('CA-5 · Cobros sólo ve Vendedores', () => {
+  it('CA-5 · Cobros sólo ve Vendedores y (HU-060) las plantillas de cobro', () => {
     montar('Cobros');
 
-    expect(grupos()).toEqual(['Organización']);
-    expect(tarjetas()).toEqual(['Vendedores']);
+    expect(grupos()).toEqual(['Organización', 'Comunicaciones']);
+    expect(tarjetas()).toEqual(['Vendedores', 'Plantillas de cobro']);
+    expect(screen.getByRole('link', { name: /Plantillas de cobro/ })).toHaveAttribute(
+      'href',
+      '/configuracion/plantillas-cobro',
+    );
   });
 
   it('un perfil sin acciones de Configuración no ve ninguna tarjeta', () => {

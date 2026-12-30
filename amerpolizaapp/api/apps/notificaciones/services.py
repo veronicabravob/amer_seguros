@@ -149,6 +149,8 @@ def clave_cobro(cuota: Cuota, ventana: int) -> str:
 def hechos_de_cobro(dia: date, cliente_id: int | None = None) -> list[Hecho]:
     """HU-033: cuotas con saldo de pólizas no canceladas que entran en una ventana de cobro.
 
+    HU-060 CA-7: sólo de las líneas de negocio con `aviso_cobro_por_correo` (Cumplimiento y RC).
+
     Sin ventanas configuradas (`NOTIFICACIONES_VENTANAS_COBRO_DIAS`, vacío por omisión) no hay
     hechos. La preferencia `notif_cobros_por_vencer` se respeta en `procesar` (CA-5).
     """
@@ -162,6 +164,8 @@ def hechos_de_cobro(dia: date, cliente_id: int | None = None) -> list[Hecho]:
             fecha_vencimiento__lte=dia + timedelta(days=max(disponibles)),
         )
         .exclude(poliza__estado=Poliza.Estado.CANCELADA)
+        # HU-060 CA-7: sólo en las líneas con aviso por correo (Cumplimiento y RC).
+        .filter(poliza__ramo__ramo_principal__aviso_cobro_por_correo=True)
         .select_related("poliza__cliente", "poliza__aseguradora", "poliza__ramo__ramo_principal")
         .order_by("fecha_vencimiento", "id")
     )

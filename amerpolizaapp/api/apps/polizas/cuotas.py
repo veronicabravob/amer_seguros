@@ -288,6 +288,7 @@ def filas(poliza: Poliza, hoy: date) -> list[dict]:
             "saldo": c.saldo,
             "estado": estado_de_cuota(c.valor, c.valor_pagado, c.fecha_vencimiento, hoy),
             "dias_mora": dias_de_mora(c.fecha_vencimiento, hoy, c.saldo),
+            "numero_recibo_aseguradora": c.numero_recibo_aseguradora,  # HU-060 CA-4b
         }
         for c in cuotas
     ]
@@ -332,6 +333,11 @@ def _vence_anexo(poliza: Poliza) -> date | None:
     return ultimo + timedelta(days=DIAS_PLAZO_PAGO) if ultimo else None
 
 
+def _plan_acordado(poliza: Poliza) -> bool:
+    """HU-059: el plan tiene día de pago o número de cuotas acordados."""
+    return bool(poliza.dia_pago or poliza.numero_cuotas)
+
+
 def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> list[tuple]:
     """D5.2 y D5.4: el pendiente repartido en las fechas del plan que no ocupa una conservada.
 
@@ -342,7 +348,7 @@ def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> l
         return []
     ideales = fechas_de(poliza)
     ocupadas = {c.fecha_vencimiento for c in conservadas}
-    if poliza.dia_pago or poliza.numero_cuotas:
+    if _plan_acordado(poliza):
         # HU-059 CA-4: en un plan acordado (día de pago o número de cuotas), las cuotas con
         # abonos son las primeras del plan aunque su fecha sea otra; el pendiente va en las
         # siguientes y el plan no pasa del número de cuotas.
@@ -397,14 +403,20 @@ def sincronizar(poliza: Poliza, usuario=None) -> Cambio:
     objetivo = _objetivo(poliza, conservadas, pendiente)
 
     actuales_libres = [(c.fecha_vencimiento, c.valor.quantize(CENTAVO)) for c in libres]
+    # HU-059 CA-4: en un plan acordado las cuotas con abonos son las primeras aunque una cuota
+    # nueva venza antes; si no, el orden es por (vencimiento, número) (HU-033).
+    if _plan_acordado(poliza):
+        clave, esperado = (lambda t: (t[1], t[0], t[2])), conservadas + libres
+    else:
+        clave, esperado = (lambda t: t[:3]), actuales
     orden = sorted(
         [(c.fecha_vencimiento, 0, c.numero, c) for c in conservadas]
         + [(f, 1, i, None) for i, (f, _v) in enumerate(objetivo)],
-        key=lambda t: t[:3],
+        key=clave,
     )
     # Con las libres iguales al objetivo no hay empates de fecha entre libres y conservadas: la
-    # numeración correcta es la posición por (vencimiento, número), que es el orden de `actuales`.
-    numeracion_ok = [c.numero for c in actuales] == list(range(1, len(actuales) + 1))
+    # numeración correcta es la posición en `esperado`.
+    numeracion_ok = [c.numero for c in esperado] == list(range(1, len(esperado) + 1))
     if not rebajas and actuales_libres == objetivo and numeracion_ok:
         return cambio
 

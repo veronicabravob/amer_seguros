@@ -260,6 +260,8 @@ export type CuotaCartera = {
   saldo: string;
   estado: EstadoCuota;
   dias_mora: number;
+  /** HU-060 CA-4b: n.º de recibo de la aseguradora de esa cuota (cambia cada mes). */
+  numero_recibo_aseguradora?: string;
 };
 
 export type Periodicidad = 'Unica' | 'Anual' | 'Semestral' | 'Trimestral' | 'Bimestral' | 'Mensual';

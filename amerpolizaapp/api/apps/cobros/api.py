@@ -10,19 +10,20 @@ HU-037 agrega aquí sus rutas.
 
 from datetime import date
 
-from ninja import Query, Router, Schema, Status
+from ninja import Field, Query, Router, Schema, Status
 
 from apps.core.filtros import Ids, Valores
 from apps.core.limites import Busqueda
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import caja, comisiones, giros, recibos, services
+from . import caja, comisiones, giros, recibos, recordatorios, services
 from .schemas import (
     AnularGiroIn,
     AnularReciboIn,
     CajaOut,
     CerrarCajaIn,
+    ClavePlantilla,
     ComisionesPorCobrarOut,
     CuadreOut,
     CuadresPaginaOut,
@@ -36,10 +37,17 @@ from .schemas import (
     PagoComisionIn,
     PagoComisionOut,
     PagosComisionPaginaOut,
+    PlantillaCobroIn,
+    PlantillaCobroOut,
     PorCobrarPaginaOut,
     PorPagarOut,
+    ReciboAseguradoraIn,
+    ReciboAseguradoraOut,
     ReciboOut,
     RecibosPaginaOut,
+    RecordatorioEnvioIn,
+    RecordatorioEnvioOut,
+    RecordatorioOut,
 )
 
 router = Router(tags=["cobros"])
@@ -66,6 +74,7 @@ class PorCobrarIn(Schema):
     vendedor_excluir: Ids = []
     desde: date | None = None
     hasta: date | None = None
+    proximos: int | None = Field(None, ge=1, le=60, description="HU-060: vencen en N días")
     pagina: int = 1
     tam: int = services.TAM_PAGINA
 
@@ -81,7 +90,9 @@ def por_cobrar(request, filtros: Query[PorCobrarIn]):
 
     `q` busca por número de póliza, tomador o asegurado (nombre o documento) y aseguradora;
     `estado` (vencida, parcial, pendiente), `aseguradora`, `vendedor` y `desde`/`hasta`
-    (vencimiento) se combinan. HU-047: estado, aseguradora y vendedor admiten varios valores
+    (vencimiento) se combinan.
+    HU-060: `proximos=10` deja las que vencen de hoy a hoy + 10.
+    HU-047: estado, aseguradora y vendedor admiten varios valores
     (`?estado=vencida&estado=parcial`) y `_excluir` (`?aseguradora_excluir=3`).
     25 por página (máx. 100). `conteos` por estado con los demás filtros; `totales` (saldo y
     vencido) del filtro completo.
@@ -355,3 +366,86 @@ def anular_pago_comision(request, pago_id: int, data: AnularGiroIn):
     """Exige `comisiones.anular`. Lo cobrado vuelve a quedar por cobrar. 409 si ya está anulado."""
     comisiones.anular(request.auth, pago_id, data.motivo, request)
     return comisiones.detalle_pago(request.auth, pago_id)
+
+
+# --- HU-060: recordatorios de pago ----------------------------------------------------------
+
+
+@router.get(
+    "/plantillas",
+    response={200: list[PlantillaCobroOut], **ERRORES_LECTURA},
+    summary="Plantillas del recordatorio de pago (HU-060 CA-5)",
+)
+@requiere_permiso("cobros.ver")
+def listar_plantillas(request):
+    return recordatorios.listar_plantillas()
+
+
+@router.put(
+    "/plantillas/{clave}",
+    response={200: PlantillaCobroOut, **ERRORES_ESCRITURA},
+    summary="Editar una plantilla del recordatorio (HU-060 CA-5)",
+)
+@requiere_permiso("cobros.registrar")
+def guardar_plantilla(request, clave: str, data: PlantillaCobroIn):
+    """Con `cobros.registrar`. Sólo admite los campos de la plantilla (`{cliente}`, `{valor}`…)."""
+    return recordatorios.guardar_plantilla(request.auth, clave, data.texto, request)
+
+
+@router.delete(
+    "/plantillas/{clave}",
+    response={200: PlantillaCobroOut, **ERRORES_ESCRITURA},
+    summary="Volver al texto de fábrica (HU-060 CA-5)",
+)
+@requiere_permiso("cobros.registrar")
+def restaurar_plantilla(request, clave: str):
+    return recordatorios.restaurar_plantilla(request.auth, clave, request)
+
+
+@router.get(
+    "/cuotas/{cuota_id}/recordatorio",
+    response={200: RecordatorioOut, **ERRORES_DETALLE},
+    summary="Mensaje del recordatorio de una cuota (HU-060 CA-4)",
+)
+@requiere_permiso("cobros.ver")
+def recordatorio_de_cuota(request, cuota_id: int, plantilla: ClavePlantilla | None = None):
+    """Sin `plantilla`: riesgo de cancelación si la cuota venció; si no, recordatorio."""
+    return recordatorios.de_cuota(request.auth, cuota_id, plantilla)
+
+
+@router.get(
+    "/clientes/{cliente_id}/recordatorio",
+    response={200: RecordatorioOut, **ERRORES_ESCRITURA},
+    summary="Un mensaje con todas las cuotas por vencer del cliente (HU-060 CA-8)",
+)
+@requiere_permiso("cobros.ver")
+def recordatorio_de_cliente(request, cliente_id: int, dias: int | None = Query(None, ge=1, le=60)):
+    return recordatorios.de_cliente(request.auth, cliente_id, dias)
+
+
+@router.post(
+    "/recordatorios",
+    response={201: RecordatorioEnvioOut, **ERRORES_ESCRITURA},
+    summary="Registrar el recordatorio enviado por WhatsApp (HU-060 CA-6)",
+)
+@requiere_permiso("cobros.registrar")
+def registrar_recordatorio(request, data: RecordatorioEnvioIn):
+    """Con `cobros.registrar`. 409 `ya_enviado` si ya se envió (RN-2): repetir con
+    `confirmar=true`; 409 `sin_autorizacion` si el cliente no autorizó los avisos (RN-1)."""
+    resultado = recordatorios.registrar_envio(
+        request.auth, data.cuotas, data.plantilla, data.confirmar, request
+    )
+    return Status(201, resultado)
+
+
+@router.patch(
+    "/cuotas/{cuota_id}/recibo",
+    response={200: ReciboAseguradoraOut, **ERRORES_ESCRITURA},
+    summary="N.º de recibo de la aseguradora de la cuota (HU-060 CA-4b)",
+)
+@requiere_permiso("cobros.registrar")
+def cambiar_recibo(request, cuota_id: int, data: ReciboAseguradoraIn):
+    """Con `cobros.registrar`."""
+    return recordatorios.cambiar_recibo(
+        request.auth, cuota_id, data.numero_recibo_aseguradora, request
+    )

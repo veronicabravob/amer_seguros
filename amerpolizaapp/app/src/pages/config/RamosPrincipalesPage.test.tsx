@@ -23,6 +23,7 @@ const AUTOS: api.RamoPrincipal = {
   admite_beneficiario_oneroso: true,
   ramos: 3,
   documentos_obligatorios: ['poliza', 'tarjeta_propiedad', 'cedula'],
+  aviso_cobro_por_correo: false,
   ...base,
 };
 const HOGAR: api.RamoPrincipal = {
@@ -31,6 +32,7 @@ const HOGAR: api.RamoPrincipal = {
   admite_beneficiario_oneroso: false,
   ramos: 0,
   documentos_obligatorios: [],
+  aviso_cobro_por_correo: true,
   ...base,
 };
 
@@ -82,6 +84,7 @@ describe('ramos principales', () => {
         nombre: 'Arrendamiento',
         admite_beneficiario_oneroso: true,
         documentos_obligatorios: [],
+        aviso_cobro_por_correo: false,
       }),
     );
     await waitFor(() => expect(api.listarCatalogo).toHaveBeenCalledTimes(2));
@@ -137,6 +140,26 @@ describe('ramos principales', () => {
 
 
 describe('HU-032 · documentos obligatorios de la línea', () => {
+  it('HU-060 CA-7: muestra y cambia el aviso de cobro por correo de la línea', async () => {
+    vi.mocked(api.editarEnCatalogo).mockResolvedValue(AUTOS);
+    montar();
+    const filas = await screen.findAllByTestId('ramo-principal-fila');
+    expect(within(filas[0]).getByTestId('ramo-principal-aviso-cobro')).toHaveAttribute('data-activa', 'false');
+    expect(within(filas[1]).getByTestId('ramo-principal-aviso-cobro')).toHaveAttribute('data-activa', 'true');
+
+    await userEvent.click(within(filas[0]).getByTestId('ramo-principal-editar'));
+    await userEvent.click(within(screen.getByTestId('ramo-principal-switch-aviso-cobro')).getByRole('switch'));
+    await userEvent.click(screen.getByTestId('btn-guardar-ramo-principal'));
+
+    await waitFor(() =>
+      expect(api.editarEnCatalogo).toHaveBeenCalledWith(
+        'ramos-principales',
+        1,
+        expect.objectContaining({ aviso_cobro_por_correo: true }),
+      ),
+    );
+  });
+
   it('marca documentos al editar y los envía en el orden de la lista fija', async () => {
     vi.mocked(api.editarEnCatalogo).mockResolvedValue(HOGAR);
     montar();
@@ -152,6 +175,7 @@ describe('HU-032 · documentos obligatorios de la línea', () => {
         nombre: 'Hogar',
         admite_beneficiario_oneroso: false,
         documentos_obligatorios: ['poliza', 'cedula'],
+        aviso_cobro_por_correo: true,
       }),
     );
   });

@@ -7,10 +7,10 @@ contra `hoy()` con `apps.polizas.cuotas.condicion_estado`, la misma regla de la 
 
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, F, OuterRef, QuerySet, Subquery, Sum
+from django.db.models import Count, F, Max, OuterRef, QuerySet, Subquery, Sum
 
 from apps.catalogos.models import Aseguradora
 from apps.comisiones.models import Vendedor
@@ -19,6 +19,8 @@ from apps.core.filtros import aplicar, filtrar_por_condiciones, total_de
 from apps.polizas import cuotas
 from apps.polizas import services as polizas
 from apps.polizas.models import Cuota, Poliza
+
+from . import recordatorios
 
 TAM_PAGINA = 25
 TAM_MAXIMO = 100
@@ -39,6 +41,8 @@ class Filtros:
     vendedor_excluir: list[int] | int | None = None
     desde: date | None = None
     hasta: date | None = None
+    # HU-060 CA-1: las que vencen de hoy a hoy + `proximos` días (sin las vencidas).
+    proximos: int | None = None
 
 
 def cuotas_por_cobrar(usuario) -> QuerySet:
@@ -56,6 +60,10 @@ def _filtrar_sin_estado(usuario, filtros: Filtros) -> QuerySet:
         consulta, "poliza__aseguradora_id", filtros.aseguradora, filtros.aseguradora_excluir
     )
     consulta = aplicar(consulta, "poliza__vendedor_id", filtros.vendedor, filtros.vendedor_excluir)
+    if filtros.proximos is not None:
+        dia = polizas.hoy()
+        hasta = dia + timedelta(days=filtros.proximos)
+        consulta = consulta.filter(fecha_vencimiento__gte=dia, fecha_vencimiento__lte=hasta)
     if filtros.desde:
         consulta = consulta.filter(fecha_vencimiento__gte=filtros.desde)
     if filtros.hasta:
@@ -122,6 +130,11 @@ def _fila(cuota: Cuota, dia: date) -> dict:
             cuota.valor, cuota.valor_pagado, cuota.fecha_vencimiento, dia
         ),
         "dias_mora": cuotas.dias_de_mora(cuota.fecha_vencimiento, dia, cuota.saldo),
+        # HU-060
+        "numero_recibo_aseguradora": cuota.numero_recibo_aseguradora,
+        "placas": recordatorios.placas(poliza),
+        "link_pago": bool((poliza.aseguradora.link_pago or "").strip()),
+        "ultimo_recordatorio": cuota.ultimo_recordatorio,
     }
 
 
@@ -146,7 +159,11 @@ def listar(usuario, filtros: Filtros, pagina: int = 1, tam: int = TAM_PAGINA) ->
             "poliza__ramo__ramo_principal",
             "poliza__vendedor",
         )
-        .annotate(total_cuotas=Subquery(de_la_poliza.annotate(n=Count("pk")).values("n")))
+        .prefetch_related("poliza__riesgos")
+        .annotate(
+            total_cuotas=Subquery(de_la_poliza.annotate(n=Count("pk")).values("n")),
+            ultimo_recordatorio=Max("recordatorios__creado_en"),
+        )
         .order_by("fecha_vencimiento", "poliza_id", "numero")[inicio : inicio + tam]
     )
     aseguradoras, vendedores = _opciones(cuotas_por_cobrar(usuario))

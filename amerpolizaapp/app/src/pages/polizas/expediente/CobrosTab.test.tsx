@@ -6,7 +6,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import * as api from '../../../api/expediente';
+import * as cobros from '../../../api/cobros';
 import CobrosTab from './CobrosTab';
+
+vi.mock('../../../api/cobros', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/cobros')>()),
+  cambiarReciboCuota: vi.fn(),
+}));
 
 vi.mock('../../../api/expediente', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../api/expediente')>()),
@@ -226,6 +232,33 @@ describe('HU-033 · cartera de la póliza', () => {
     expect(screen.getByTestId('cobro-cuotas-vencidas')).toHaveTextContent('1 · $ 60.000');
     expect(screen.getByTestId('cartera-plan-texto')).toHaveTextContent('Plan de pago: Financiado · Mensual');
     expect(screen.queryByTestId('btn-cambiar-plan')).not.toBeInTheDocument();
+  });
+
+  it('HU-060 CA-4b · muestra el recibo de la aseguradora de cada cuota y cartera lo escribe', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(
+      bitacora({ cuotas: [cuota(1, { numero_recibo_aseguradora: 'R-100' }), cuota(2)] }),
+    );
+    vi.mocked(cobros.cambiarReciboCuota).mockResolvedValue({ id: 2, numero_recibo_aseguradora: 'R-200' });
+    render(<CobrosTab polizaId={7} />);
+    const filas = await screen.findAllByTestId('cuota-fila');
+    expect(within(filas[0]).getByTestId('cuota-recibo')).toHaveTextContent('R-100');
+    expect(within(filas[1]).getByTestId('cuota-recibo')).toHaveTextContent('—');
+
+    await usuario.click(within(filas[1]).getByTestId('btn-recibo'));
+    await usuario.type(within(filas[1]).getByTestId('campo-recibo'), 'R-200{Enter}');
+    expect(cobros.cambiarReciboCuota).toHaveBeenCalledWith(12, 'R-200');
+    await waitFor(() => expect(api.obtenerBitacoraCobro).toHaveBeenCalledTimes(2));
+  });
+
+  it('HU-060 · sin cobros.registrar el recibo no se edita', async () => {
+    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(
+      bitacora({ puede_registrar: false, cuotas: [cuota(1, { numero_recibo_aseguradora: 'R-100' })] }),
+    );
+    render(<CobrosTab polizaId={7} />);
+    const [fila] = await screen.findAllByTestId('cuota-fila');
+    expect(within(fila).getByTestId('cuota-recibo')).toHaveTextContent('R-100');
+    expect(within(fila).queryByTestId('btn-recibo')).toBeNull();
   });
 
   it('sin valor por cobrar no hay tabla', async () => {

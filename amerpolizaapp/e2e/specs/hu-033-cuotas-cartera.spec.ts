@@ -353,8 +353,15 @@ test.describe('Requirement · Aviso de cobro por vencer', () => {
   test('@regresion Cuota que vence dentro de la ventana', async ({ page }) => {
     await entrarComo(page, 'tecnico');
     const cliente = await clienteNotificable(page);
+    // HU-060 CA-7: el correo sólo sale en las líneas con aviso de cobro (Cumplimiento y RC).
+    const ramoId = Number(
+      enLaBaseDePruebas(
+        'from apps.catalogos.models import Ramo;' +
+          'print(Ramo.objects.filter(ramo_principal__aviso_cobro_por_correo=True).order_by("pk").first().pk)',
+      ),
+    );
     // Contado (Única) que empezó hace 27 días: la cuota vence en 3; la póliza no está por vencer.
-    const poliza = crearPolizaEnBase({ numero: numeroUnico('AVC'), clienteId: cliente.id, inicio: -27, fin: 338 });
+    const poliza = crearPolizaEnBase({ numero: numeroUnico('AVC'), clienteId: cliente.id, ramoId, inicio: -27, fin: 338 });
     const conVentana = { NOTIFICACIONES_VENTANAS_COBRO_DIAS: '5' };
 
     expect(comandoE2E(['enviar_avisos', `--cliente=${cliente.id}`], conVentana)).toContain('1 enviados');

@@ -91,6 +91,8 @@ export type ParaHoy = {
   por_vencer: number;
   /** `null` sin `cobros.registrar`. */
   cuotas_vencidas: { cuotas: number; saldo: Pesos } | null;
+  /** HU-060 CA-2: cuotas con saldo que vencen de hoy a hoy + `dias`. `null` sin `cobros.ver`. */
+  cuotas_por_vencer?: { cuotas: number; saldo: Pesos; dias: number } | null;
   /** `null` sin `cobros.ver`. */
   compromisos: { total: number; elementos: Compromiso[] } | null;
 };
@@ -165,6 +167,11 @@ export const RUTAS_PARA_HOY = {
   cuotasVencidas: '/cobros?estado=vencida',
   porCobrar: '/cobros',
 } as const;
+
+/** HU-060 CA-2: Por cobrar con el atajo «Próximos N días». */
+export function rutaCuotasPorVencer(dias: number): string {
+  return `/cobros?proximos=${dias}`;
+}
 
 /** La bitácora de cobro de la póliza (HU-029 CA-5). */
 export function rutaCompromiso(polizaId: number): string {

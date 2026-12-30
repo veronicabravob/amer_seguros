@@ -320,3 +320,59 @@ class AplicacionComision(models.Model):
 
     def __str__(self):
         return f"{self.valor} del pago de comisiones {self.pago_id}"
+
+
+# --- HU-060: recordatorios de pago al cliente -----------------------------------------------
+
+
+class PlantillaCobro(ModeloAuditable):
+    """Texto del recordatorio de pago, editable en Configuración (HU-060 CA-5).
+
+    Lleva campos entre llaves (`{cliente}`, `{valor}`, `{link}`…) que `recordatorios.armar`
+    reemplaza; una línea cuyo campo queda vacío (sin link, sin recibo, sin placa) se quita.
+    """
+
+    class Clave(models.TextChoices):
+        RECORDATORIO = "recordatorio", "Recordatorio de pago"
+        RIESGO_CANCELACION = "riesgo_cancelacion", "Riesgo de cancelación"
+        VARIAS_POLIZAS = "varias_polizas", "Varias pólizas del cliente"
+
+    clave = models.CharField("plantilla", max_length=24, choices=Clave.choices, unique=True)
+    texto = models.TextField("texto", max_length=2000)
+
+    class Meta:
+        verbose_name = "plantilla de cobro"
+        verbose_name_plural = "plantillas de cobro"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.get_clave_display()
+
+
+class RecordatorioCobro(ModeloAuditable):
+    """Recordatorio enviado al cliente por una cuota (HU-060 CA-6, RN-2).
+
+    Uno por envío: volver a enviar la misma plantilla de la misma cuota pide confirmación. Si la
+    cuota se regenera (cambio de plan) sus recordatorios caen con ella: la cuota nueva es otra.
+    """
+
+    class Canal(models.TextChoices):
+        WHATSAPP = "whatsapp", "WhatsApp"
+
+    cuota = models.ForeignKey(
+        "polizas.Cuota",
+        verbose_name="cuota",
+        on_delete=models.CASCADE,
+        related_name="recordatorios",
+    )
+    plantilla = models.CharField("plantilla", max_length=24, choices=PlantillaCobro.Clave.choices)
+    canal = models.CharField("canal", max_length=12, choices=Canal.choices, default=Canal.WHATSAPP)
+    valor = models.DecimalField("valor recordado", max_digits=14, decimal_places=2)
+
+    class Meta:
+        verbose_name = "recordatorio de cobro"
+        verbose_name_plural = "recordatorios de cobro"
+        ordering = ["-creado_en", "-id"]
+
+    def __str__(self):
+        return f"{self.get_plantilla_display()} de la cuota {self.cuota_id}"

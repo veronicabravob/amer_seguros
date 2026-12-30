@@ -287,6 +287,29 @@ describe('HU-038 · Para hoy', () => {
     expect(screen.getByTestId('hoy-compromisos')).toHaveTextContent('y 2 más');
   });
 
+  it('HU-060 CA-2 · cuotas por vencer en 10 días con su saldo y enlace al atajo de Por cobrar', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...resumen(),
+      para_hoy: { ...resumen().para_hoy, cuotas_por_vencer: { cuotas: 14, saldo: '4200000.00', dias: 10 } },
+    });
+    montar();
+    const fila = await screen.findByTestId('para-hoy-cuotas-por-vencer');
+    expect(fila).toHaveTextContent('Cuotas por vencer (10 días)');
+    expect(fila).toHaveTextContent('por cobrar');
+    expect(screen.getByTestId('para-hoy-cuotas-por-vencer-valor')).toHaveTextContent('14');
+    expect(fila).toHaveAttribute('href', '/cobros?proximos=10');
+  });
+
+  it('HU-060 · sin cobros.ver (null) no hay tarjeta de cuotas por vencer', async () => {
+    vi.mocked(api.obtenerResumen).mockResolvedValue({
+      ...resumen(),
+      para_hoy: { ...resumen().para_hoy, cuotas_por_vencer: null },
+    });
+    montar();
+    await screen.findByTestId('hoy-vencidas');
+    expect(screen.queryByTestId('para-hoy-cuotas-por-vencer')).not.toBeInTheDocument();
+  });
+
   it('un conteo en cero se ve atenuado', async () => {
     vi.mocked(api.obtenerResumen).mockResolvedValue({
       ...resumen(),

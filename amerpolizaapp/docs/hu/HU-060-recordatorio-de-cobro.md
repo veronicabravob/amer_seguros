@@ -6,7 +6,7 @@
 | **Prioridad** | Must (parte A), Should (parte B) |
 | **Depende de** | HU-033 (Por cobrar), HU-026 (notificaciones), HU-038 («Para hoy»), HU-059 |
 | **Tipo** | Ampliación de HU-033 CA-7/CA-9 y HU-026 |
-| **Estado** | **Confirmada por AMER (29-dic)** — ver «Respuestas de AMER» |
+| **Estado** | **Confirmada por AMER (29-dic) · construida (30-dic)** — salvo el envío automático por WhatsApp (P-1) |
 
 ## Historia
 
@@ -102,14 +102,33 @@ aseguradora no tiene link de pago configurado».
 - RN-2 — Un recordatorio por cuota y plantilla; volver a enviarlo pide confirmación.
 - RN-3 — El valor es el saldo de la cuota al peso (HU-058).
 
-## Datos y API (borrador)
+## Datos y API (construido)
 
-- `GET /api/cobros/por-cobrar?proximos=10`.
-- `Cuota.numero_recibo_aseguradora` (opcional, uno por cuota).
-- `PlantillaCobro` (recordatorio, riesgo de cancelación, varias pólizas) editable en Configuración.
-- `Ramo.recordatorio_por_correo` (encendido en Cumplimiento y RC).
-- `DIAS_CANCELACION_AUTOMATICA = 40`.
-- `GET /api/cuotas/{id}/recordatorio?plantilla=…` → `{texto, telefono, enlace_whatsapp}`.
+- `GET /api/cobros/por-cobrar?proximos=10`: las cuotas con saldo que vencen de hoy a hoy + 10
+  (1 a 60 días). Cada fila trae además `numero_recibo_aseguradora`, `placas`, `link_pago` y
+  `ultimo_recordatorio`.
+- `GET /api/dashboard/resumen` → `para_hoy.cuotas_por_vencer` (`cuotas`, `saldo`, `dias`).
+- `Cuota.numero_recibo_aseguradora` (opcional). `PATCH /api/cobros/cuotas/{id}/recibo`.
+- `PlantillaCobro` (recordatorio, riesgo de cancelación, varias pólizas): la base guarda sólo las
+  editadas; las demás usan el texto de fábrica. `GET /api/cobros/plantillas`,
+  `PUT|DELETE /api/cobros/plantillas/{clave}` (DELETE vuelve al texto de fábrica). Campos:
+  `{cliente}`, `{asesor}`, `{agencia}`, `{poliza}`, `{ramo}`, `{aseguradora}`, `{placa}`,
+  `{cuota}`, `{valor}`, `{fecha}`, `{recibo}`, `{link}`, `{fecha_cancelacion}` (sólo riesgo de
+  cancelación) y, en varias pólizas, `{polizas}` y `{total}`. Una línea cuyo campo queda vacío
+  (sin link, sin recibo, sin placa) se quita del mensaje.
+- `GET /api/cobros/cuotas/{id}/recordatorio?plantilla=…` y
+  `GET /api/cobros/clientes/{id}/recordatorio` → `{plantilla, texto, telefono, enlace_whatsapp,
+  avisos, bloqueo, enviado_en, cuotas}`. El enlace es `https://wa.me/57…?text=…`.
+- `POST /api/cobros/recordatorios` (`cuotas`, `plantilla`, `confirmar`): deja un
+  `RecordatorioCobro` por cuota y una gestión de cobro «Recordatorio enviado» por WhatsApp.
+  409 `ya_enviado` (RN-2) y 409 `sin_autorizacion` (RN-1).
+- `RamoPrincipal.aviso_cobro_por_correo` (Configuración → Ramos principales): encendido en
+  Cumplimiento y Responsabilidad Civil. El correo lleva el valor, el recibo y el link.
+- `DIAS_CANCELACION_AUTOMATICA = 40`; `COBROS_DIAS_PROXIMOS = 10`; `COBROS_DIAS_RECORDATORIO = 8`.
+- **Encender el correo automático en el servidor:** `NOTIFICACIONES_VENTANAS_COBRO_DIAS=8` (sigue
+  apagado por omisión; sólo sale en las líneas marcadas y a clientes que autorizaron los avisos).
+- Si cartera cambia el plan de pago, las cuotas sin abonos se regeneran y pierden su recibo y sus
+  recordatorios (son cuotas nuevas).
 
 ## Respuestas de AMER (29-dic)
 

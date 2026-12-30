@@ -118,13 +118,20 @@ class RamoPrincipal(CatalogoSimple):
     inactiva, y entonces deja de ofrecerse al crear ramos.
     """
 
-    CAMPOS_PROPIOS = ("admite_beneficiario_oneroso", "documentos_obligatorios")
+    CAMPOS_PROPIOS = (
+        "admite_beneficiario_oneroso",
+        "documentos_obligatorios",
+        "aviso_cobro_por_correo",
+    )
 
     # HU-013 CA-4: los ramos de esta línea piden beneficiario oneroso (acreedor de un vehículo
     # financiado, entidad de un contrato garantizado). Reemplaza la lista fija de D5.
     admite_beneficiario_oneroso = models.BooleanField("admite beneficiario oneroso", default=False)
     # HU-032 D2: documentos que deben cargarse al emitir una póliza de esta línea.
     documentos_obligatorios = models.JSONField("documentos obligatorios", default=list, blank=True)
+    # HU-060 CA-7: el correo automático de cuota por vencer sale sólo en estas líneas (AMER lo
+    # quiere sobre todo en Cumplimiento y Responsabilidad Civil).
+    aviso_cobro_por_correo = models.BooleanField("aviso de cobro por correo", default=False)
 
     class Meta(CatalogoSimple.Meta):
         verbose_name = "ramo principal"

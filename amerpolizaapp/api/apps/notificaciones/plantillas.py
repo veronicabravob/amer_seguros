@@ -71,18 +71,29 @@ def aviso_vencimiento(poliza, dias: int, nombre_ramo: str) -> Mensaje:
 
 
 def aviso_cobro(cuota, total_cuotas: int, dias: int, nombre_ramo: str) -> Mensaje:
-    """HU-033: aviso de cuota por vencer. Sin valores (sólo la cuota, la póliza y la fecha)."""
+    """HU-033: aviso de cuota por vencer. HU-060 CA-7: con el valor de la cuota, el recibo de la
+    aseguradora y su link de pago (si los hay)."""
+    from apps.cobros.recordatorios import pesos
+
     poliza = cuota.poliza
     cliente = poliza.cliente
     fecha = cuota.fecha_vencimiento
     cuando = "vence hoy" if dias == 0 else f"vence el {fecha_larga(fecha)}"
     asunto = f"Tu cuota {cuota.numero} de {total_cuotas} de la póliza {poliza.numero} {cuando}"
+    link = (poliza.aseguradora.link_pago or "").strip()
+    detalle = [f"Valor a pagar: {pesos(cuota.saldo)}"]
+    if cuota.numero_recibo_aseguradora:
+        detalle.append(f"N.º de recibo: {cuota.numero_recibo_aseguradora}")
+    if link:
+        detalle.append(f"Puedes pagar en este link: {link}")
     cuerpo = "\n".join(
         [
             f"Hola, {cliente.nombre}:",
             "",
             f"Te recordamos que la cuota {cuota.numero} de {total_cuotas} de tu póliza "
             f"{poliza.numero} de {nombre_ramo} con {poliza.aseguradora.nombre} {cuando}.",
+            "",
+            *detalle,
             "",
             "Si ya la pagaste, ignora este mensaje. Si tienes dudas, comunícate con tu asesor.",
             "",
