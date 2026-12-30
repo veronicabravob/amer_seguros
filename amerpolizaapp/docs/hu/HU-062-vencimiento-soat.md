@@ -6,13 +6,13 @@
 | **Prioridad** | Should |
 | **Depende de** | HU-026 (notificaciones y preferencias del cliente), HU-038 («Para hoy»), HU-050 (riesgos) |
 | **Tipo** | Funcionalidad nueva |
-| **Estado** | **Pendiente de confirmación de AMER** (ver «Preguntas para AMER») |
+| **Estado** | **Confirmada por AMER (29-dic)** — ver «Respuestas de AMER» |
 
 ## Historia
 
 **Como** asesor de AMER
 **quiero** registrar la fecha de vencimiento del SOAT del vehículo asegurado en una póliza de autos
-**para** recordarle al cliente que lo renueve y ofrecerle venderlo.
+**para** recordarle al cliente que se le vence y venderle el SOAT nuevo (AMER vende SOAT).
 
 ## Pedido (07-dic)
 
@@ -33,13 +33,18 @@
 En las colectivas de autos, el vencimiento del SOAT va en cada vehículo (riesgo).
 
 ### CA-2 — Seguimiento
-- «Para hoy» muestra los SOAT que vencen en los **próximos 30 días** y los vencidos (hasta 30
-  días).
-- La lista de pólizas tiene el filtro «SOAT por vencer».
+- **Aviso del mes siguiente:** en la última semana de cada mes, «Para hoy» muestra «SOAT que vencen
+  el mes siguiente» (p. ej. el 28-dic, todos los de enero) para hacer todos los recordatorios.
+- **Aviso semanal:** cada semana, «Para hoy» muestra los SOAT que vencen **esa semana**, para
+  volver a recordarles a esos clientes.
+- La lista de pólizas tiene el filtro «SOAT por vencer» (este mes / mes siguiente / esta semana).
+- **No** se registra la revisión técnico-mecánica.
 
 ### CA-3 — Aviso al cliente
 Si el cliente tiene encendida la preferencia «SOAT por vencer», entra en los recordatorios (por
-correo automático o con el botón de WhatsApp de HU-060), con su propia plantilla.
+correo automático o con el botón de WhatsApp de HU-060), con su propia plantilla: un primer
+recordatorio con la lista del mes siguiente y otro la semana en que vence. La preferencia del
+cliente pasa a llamarse «Avisar SOAT por vencer» (sin tecnomecánica).
 
 ### CA-4 — Renovado
 «Actualizar SOAT» registra la nueva fecha de vencimiento (normalmente un año después) y queda en la
@@ -52,12 +57,12 @@ La exportación de pólizas incluye «Placa» y «Vencimiento SOAT».
 
 `Poliza.placa` y `Poliza.vencimiento_soat`; `RiesgoPoliza.vencimiento_soat`.
 
-## Preguntas para AMER
+## Respuestas de AMER (29-dic)
 
-- **P-1** — ¿AMER vende el SOAT, o sólo quiere recordarlo para ofrecerlo? (Si lo vende, ¿se registra
-  como póliza aparte?)
-- **P-2** — ¿Incluimos también la **revisión técnico-mecánica**? (La preferencia del cliente ya la
-  menciona.) *(Supuesto: sí, con su propia fecha.)*
-- **P-3** — ¿Con cuántos días de anticipación quieren el aviso? *(Supuesto: 30.)*
-- **P-4** — ¿La placa la cargamos como campo propio en las pólizas individuales de autos?
-  *(Supuesto: sí; las ya cargadas se pueden completar al editarlas.)*
+- **P-1** — **AMER vende SOAT**; se recuerda el vencimiento para ofrecerlo y venderlo, y dar mejor
+  servicio. *(Supuesto: el SOAT vendido se registra como una póliza más, de ramo SOAT, como hoy.)*
+- **P-2** — **No** se incluye la revisión técnico-mecánica.
+- **P-3** — Primer aviso al cerrar el mes actual con todos los del mes siguiente, y un recordatorio
+  cada semana para los que vencen esa semana (CA-2).
+- **P-4** — No se preguntó en el cuestionario. *(Supuesto: placa como campo propio en las pólizas
+  individuales de autos; las ya cargadas se completan al editarlas.)*

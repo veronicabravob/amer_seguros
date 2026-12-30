@@ -376,7 +376,8 @@ def detalle(usuario, poliza_id: int) -> dict:
         **base,
         "fecha_expedicion": poliza.fecha_expedicion,
         "renovable": poliza.renovable,
-        "forma_pago": poliza.forma_pago,
+        # HU-059: el texto («Acuerdo de pago»), como la periodicidad.
+        "forma_pago": poliza.get_forma_pago_display(),
         "periodicidad": poliza.get_periodicidad_display() if poliza.periodicidad else None,
         "asesor_id": poliza.asesor_id,
         "vendedor_id": poliza.vendedor_id,

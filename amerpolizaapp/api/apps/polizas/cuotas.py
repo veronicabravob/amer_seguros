@@ -10,6 +10,7 @@
   escribe este módulo.
 """
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
@@ -33,6 +34,11 @@ CENTAVO = Decimal("0.01")
 
 # D2: art. 1066 del Código de Comercio, la prima se paga dentro del mes siguiente.
 DIAS_PLAZO_PAGO = 30
+# HU-059: si el día de pago ya pasó en el mes de la emisión, la primera cuota vence a los 15 días.
+DIAS_PRIMERA_CUOTA = 15
+MAXIMO_CUOTAS = 12
+# HU-059: formas de pago en cuotas (las que llevan número de cuotas y día de pago).
+FORMAS_EN_CUOTAS = (F_PAGO.FINANCIADO, F_PAGO.ACUERDO, F_PAGO.FRACCIONADO)
 MESES_POR_PERIODO = {
     P.ANUAL: 12,
     P.SEMESTRAL: 6,
@@ -114,8 +120,9 @@ def periodicidad_inicial(poliza: Poliza) -> tuple[str, str]:
 
 
 def forma_para(periodicidad: str, inicio: date, fin: date, actual: str | None = None) -> str:
-    """D1: Única (una cuota) → Contado; varias cuotas → Fraccionado. Financiado se conserva."""
-    if actual == F_PAGO.FINANCIADO:
+    """D1: Única (una cuota) → Contado; varias cuotas → Fraccionado. Financiado y Acuerdo de pago
+    (HU-059) se conservan."""
+    if actual in (F_PAGO.FINANCIADO, F_PAGO.ACUERDO):
         return actual
     return F_PAGO.FRACCIONADO if numero_de_cuotas(periodicidad, inicio, fin) > 1 else F_PAGO.CONTADO
 
@@ -123,23 +130,59 @@ def forma_para(periodicidad: str, inicio: date, fin: date, actual: str | None = 
 # --- plan (D2, D3) --------------------------------------------------------------------------
 
 
-def numero_de_cuotas(periodicidad: str, inicio: date, fin: date) -> int:
-    """Única → 1; si no, meses de vigencia entre meses del periodo, redondeado (mínimo 1)."""
+def numero_de_cuotas(periodicidad: str, inicio: date, fin: date, fijo: int | None = None) -> int:
+    """Única → 1; el número acordado (HU-059) si lo hay; si no, meses de vigencia entre meses del
+    periodo, redondeado (mínimo 1)."""
     meses = MESES_POR_PERIODO.get(periodicidad)
     if meses is None:
         return 1
+    if fijo:
+        return fijo
     cociente = Decimal(meses_de_vigencia(inicio, fin)) / Decimal(meses)
     return max(1, int(cociente.quantize(PESO, ROUND_HALF_UP)))
 
 
-def fechas_de_vencimiento(periodicidad: str, inicio: date, fin: date) -> list[date]:
-    """La cuota k vence 30 días después del inicio de su periodo (D2)."""
+def en_el_mes(base: date, meses: int, dia: int) -> date:
+    """El día `dia` del mes que está `meses` después del de `base`; el último si no existe."""
+    primero = sumar_meses(base.replace(day=1), meses)
+    ultimo = calendar.monthrange(primero.year, primero.month)[1]
+    return primero.replace(day=min(dia, ultimo))
+
+
+def fechas_de_vencimiento(
+    periodicidad: str,
+    inicio: date,
+    fin: date,
+    dia_pago: int | None = None,
+    numero: int | None = None,
+) -> list[date]:
+    """Sin día de pago, la cuota k vence 30 días después del inicio de su periodo (D2).
+
+    HU-059: con día de pago, la primera vence ese día del mes del inicio o, si ya pasó, 15 días
+    después del inicio; las demás, ese día cada `meses` (sin quedar antes de la primera).
+    """
     meses = MESES_POR_PERIODO.get(periodicidad, 0)
-    plazo = timedelta(days=DIAS_PLAZO_PAGO)
-    return [
-        sumar_meses(inicio, k * meses) + plazo
-        for k in range(numero_de_cuotas(periodicidad, inicio, fin))
-    ]
+    n = numero_de_cuotas(periodicidad, inicio, fin, numero)
+    if not dia_pago or not meses:
+        plazo = timedelta(days=DIAS_PLAZO_PAGO)
+        return [sumar_meses(inicio, k * meses) + plazo for k in range(n)]
+    primera, base = en_el_mes(inicio, 0, dia_pago), inicio
+    if primera < inicio:
+        primera = inicio + timedelta(days=DIAS_PRIMERA_CUOTA)
+        if en_el_mes(inicio, meses, dia_pago) <= primera:
+            base = primera
+    return [primera] + [en_el_mes(base, k * meses, dia_pago) for k in range(1, n)]
+
+
+def fechas_de(poliza: Poliza) -> list[date]:
+    """Las fechas del plan de la póliza (periodicidad, día de pago y número de cuotas)."""
+    return fechas_de_vencimiento(
+        poliza.periodicidad,
+        poliza.fecha_inicio,
+        poliza.fecha_fin,
+        poliza.dia_pago,
+        poliza.numero_cuotas,
+    )
 
 
 def repartir(total: Decimal, n: int) -> list[Decimal]:
@@ -165,6 +208,24 @@ def plan(total: Decimal, periodicidad: str, inicio: date, fin: date) -> list[tup
     fechas = fechas_de_vencimiento(periodicidad, inicio, fin)
     valores = repartir(total, len(fechas))
     return list(zip(fechas, valores, strict=False))
+
+
+def valores_acordados(poliza: Poliza, n: int) -> list[Decimal] | None:
+    """HU-059: los valores propios de un Acuerdo de pago, si hay uno por cuota; si no, `None`."""
+    valores = poliza.valores_cuotas or []
+    if poliza.forma_pago != F_PAGO.ACUERDO or len(valores) != n:
+        return None
+    return [Decimal(str(v)).quantize(CENTAVO) for v in valores]
+
+
+def ajustar_a(valores: list[Decimal], total: Decimal) -> list[Decimal]:
+    """Los valores con la diferencia hasta `total` en el último; si no alcanza, iguales."""
+    if not valores:
+        return []
+    ultimo = total - sum(valores[:-1], CERO)
+    if ultimo <= CERO:
+        return repartir(total, len(valores))
+    return [*valores[:-1], ultimo]
 
 
 # --- estado (D4) ----------------------------------------------------------------------------
@@ -279,13 +340,26 @@ def _objetivo(poliza: Poliza, conservadas: list[Cuota], pendiente: Decimal) -> l
     """
     if pendiente <= CERO:
         return []
-    ideales = fechas_de_vencimiento(poliza.periodicidad, poliza.fecha_inicio, poliza.fecha_fin)
+    ideales = fechas_de(poliza)
     ocupadas = {c.fecha_vencimiento for c in conservadas}
-    fechas = [f for f in ideales if f not in ocupadas]
+    if poliza.dia_pago or poliza.numero_cuotas:
+        # HU-059 CA-4: en un plan acordado (día de pago o número de cuotas), las cuotas con
+        # abonos son las primeras del plan aunque su fecha sea otra; el pendiente va en las
+        # siguientes y el plan no pasa del número de cuotas.
+        libres = list(range(len(conservadas), len(ideales)))
+    else:
+        # HU-033 D5: las fechas del plan que no ocupa una conservada.
+        libres = [i for i, f in enumerate(ideales) if f not in ocupadas]
+    fechas = [ideales[i] for i in libres]
     if not fechas:
         anexo = _vence_anexo(poliza) if poliza.pk else None
         fechas = [anexo] if anexo else [max([ideales[-1], *ocupadas])]
-    valores = repartir(pendiente, len(fechas))
+        return list(zip(fechas, repartir(pendiente, 1), strict=False))
+    acordados = valores_acordados(poliza, len(ideales))
+    if acordados is None:
+        valores = repartir(pendiente, len(fechas))
+    else:
+        valores = ajustar_a([acordados[i] for i in libres], pendiente)
     return list(zip(fechas, valores, strict=False))
 
 

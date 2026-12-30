@@ -274,6 +274,83 @@ export const PERIODICIDADES: readonly { valor: Periodicidad; texto: string }[] =
   { valor: 'Mensual', texto: 'Mensual' },
 ];
 
+/** HU-059: forma de pago. «Fraccionado» sólo se ofrece si la póliza ya lo tiene. */
+export type FormaPago = 'Contado' | 'Financiado' | 'Acuerdo' | 'Fraccionado';
+
+export const FORMAS_PAGO: readonly { valor: FormaPago; texto: string }[] = [
+  { valor: 'Contado', texto: 'Contado' },
+  { valor: 'Financiado', texto: 'Financiado' },
+  { valor: 'Acuerdo', texto: 'Acuerdo de pago' },
+];
+
+/** Las formas que se ofrecen: las tres de HU-059 y, si la póliza ya la tiene, Fraccionado. */
+export function formasPagoPara(actual: string | null | undefined): readonly { valor: FormaPago; texto: string }[] {
+  return actual === 'Fraccionado' ? [...FORMAS_PAGO, { valor: 'Fraccionado', texto: 'Fraccionado' }] : FORMAS_PAGO;
+}
+
+/** HU-059 RN-3: de 1 a 12 cuotas. */
+export const MAX_CUOTAS = 12;
+export const NUMEROS_DE_CUOTAS: readonly number[] = Array.from({ length: MAX_CUOTAS }, (_, i) => i + 1);
+export const MENSAJE_DIA_PAGO = 'El día de pago va de 1 a 31';
+
+/** HU-059 CA-1: vacío es válido (regla de 30 días); si no, de 1 a 31. */
+export function errorDiaPago(texto: string): string | undefined {
+  if (texto.trim() === '') return undefined;
+  const dia = Number(texto);
+  return Number.isInteger(dia) && dia >= 1 && dia <= 31 ? undefined : MENSAJE_DIA_PAGO;
+}
+
+/** HU-059: Contado paga de una (Única); a plazos no puede ser Única (pasa a Mensual). */
+export function periodicidadParaForma(forma: FormaPago | '', periodicidad: Periodicidad | ''): Periodicidad | '' {
+  if (forma === 'Contado') return 'Unica';
+  if (forma !== '' && (periodicidad === 'Unica' || periodicidad === '')) return 'Mensual';
+  return periodicidad;
+}
+
+/** La forma que corresponde a una periodicidad cuando no se sabe (borradores y renovaciones). */
+export function formaDePeriodicidad(periodicidad: Periodicidad | '' | null | undefined): FormaPago {
+  return !periodicidad || periodicidad === 'Unica' ? 'Contado' : 'Financiado';
+}
+
+/** HU-059: los campos del plan de pago tal como se escriben ('' = sin definir / automático). */
+export type ValoresPlan = {
+  forma_pago: FormaPago | '';
+  periodicidad: Periodicidad | '';
+  /** '' = el que da la vigencia. */
+  numero_cuotas: string;
+  /** '' = la regla de 30 días. */
+  dia_pago: string;
+};
+
+export type CampoPlan = keyof ValoresPlan;
+
+/** Al cambiar la forma o la periodicidad, las dos quedan coherentes (Contado = Única). */
+export function cambiosDePlan(actual: ValoresPlan, campo: CampoPlan, valor: string): Partial<ValoresPlan> {
+  if (campo === 'forma_pago') {
+    const forma = valor as FormaPago;
+    const periodicidad = periodicidadParaForma(forma, actual.periodicidad);
+    return forma === 'Contado'
+      ? { forma_pago: forma, periodicidad, numero_cuotas: '', dia_pago: '' }
+      : { forma_pago: forma, periodicidad };
+  }
+  if (campo === 'periodicidad') {
+    const periodicidad = valor as Periodicidad;
+    if (periodicidad === 'Unica') return { periodicidad, forma_pago: 'Contado', numero_cuotas: '', dia_pago: '' };
+    if (actual.forma_pago === 'Contado') return { periodicidad, forma_pago: 'Financiado' };
+    return { periodicidad };
+  }
+  if (campo === 'dia_pago') return { dia_pago: valor.replace(/\D/g, '').slice(0, 2) };
+  return { [campo]: valor };
+}
+
+/** Acuerdo de pago: «Faltan $ X» / «Sobran $ X» o `null` si las cuotas suman el total. */
+export function diferenciaDeAcuerdo(valores: readonly string[], total: string | number): string | null {
+  const suma = valores.reduce((t, v) => t + (Number(v) || 0), 0);
+  const diferencia = Math.round(Number(total)) - Math.round(suma);
+  if (diferencia === 0) return null;
+  return diferencia > 0 ? `Faltan ${pesos(diferencia)}` : `Sobran ${pesos(-diferencia)}`;
+}
+
 /** HU-033 D6: quién recibió un pago nuevo. */
 export const RECIBIDO_POR: readonly { valor: Exclude<RecibidoPor, 'sin_dato'>; texto: string }[] = [
   { valor: 'amer', texto: 'AMER' },
@@ -315,6 +392,15 @@ export type BitacoraCobro = {
   periodicidad: string | null;
   periodicidad_valor: Periodicidad | null;
   puede_cambiar_periodicidad: boolean;
+  /** HU-059: plan de pago. */
+  forma_pago: FormaPago;
+  dia_pago: number | null;
+  numero_cuotas: number | null;
+  /** Acuerdo de pago con valores propios por cuota; vacío = cuotas iguales. */
+  valores_cuotas: string[];
+  puede_cambiar_plan: boolean;
+  /** «Financiado · Mensual · 10 cuotas · día 16». */
+  plan_texto: string;
   cuotas_vencidas: number;
   saldo_vencido: string;
   cuotas: CuotaCartera[];
@@ -437,6 +523,43 @@ export function registrarPago(polizaId: number, entrada: EntradaPago): Promise<P
 /** HU-033: `PUT /api/polizas/{id}/periodicidad`; devuelve la cartera actualizada. */
 export function cambiarPeriodicidad(polizaId: number, periodicidad: Periodicidad): Promise<BitacoraCobro> {
   return pedir<BitacoraCobro>(`/polizas/${polizaId}/periodicidad`, { metodo: 'PUT', cuerpo: { periodicidad } });
+}
+
+/** HU-059: el cuerpo de la vista previa y del guardado del plan de pago. */
+export type PlanPagoIn = {
+  forma_pago: FormaPago;
+  periodicidad: Periodicidad;
+  numero_cuotas: number | null;
+  dia_pago: number | null;
+  valores_cuotas: string[] | null;
+};
+
+export type CuotaPrevista = {
+  numero: number;
+  fecha_vencimiento: string;
+  valor: string;
+  pagado: string;
+  /** Ya tiene abonos: se conserva tal cual. */
+  conservada: boolean;
+};
+
+export type VistaPreviaPlan = {
+  cuotas: CuotaPrevista[];
+  pagado: string;
+  pendiente: string;
+  /** «Ya hay $ X pagados; el plan nuevo reparte los $ Y pendientes». */
+  aviso: string | null;
+  advertencias: string[];
+};
+
+/** HU-059: `POST /api/polizas/{id}/plan-de-pago/vista-previa` (no guarda). */
+export function vistaPreviaPlan(polizaId: number, plan: PlanPagoIn): Promise<VistaPreviaPlan> {
+  return pedir<VistaPreviaPlan>(`/polizas/${polizaId}/plan-de-pago/vista-previa`, { metodo: 'POST', cuerpo: plan });
+}
+
+/** HU-059: `PUT /api/polizas/{id}/plan-de-pago`; devuelve la cartera actualizada. */
+export function guardarPlanPago(polizaId: number, plan: PlanPagoIn): Promise<BitacoraCobro> {
+  return pedir<BitacoraCobro>(`/polizas/${polizaId}/plan-de-pago`, { metodo: 'PUT', cuerpo: plan });
 }
 
 // --- HU-030: siniestros e historial ---------------------------------------------------------
@@ -581,6 +704,10 @@ export const ETIQUETA_CAMBIO: Record<string, string> = {
   fecha_inicio: 'Inicio de vigencia',
   fecha_fin: 'Fin de vigencia',
   periodicidad: 'Periodicidad',
+  forma_pago: 'Forma de pago',
+  numero_cuotas: 'Número de cuotas',
+  dia_pago: 'Día de pago',
+  valores_cuotas: 'Valores de las cuotas',
   gastos_expedicion: 'Gastos de expedición',
   pct_iva: '% IVA',
 };

@@ -13,7 +13,8 @@ vi.mock('../../../api/expediente', async (importOriginal) => ({
   obtenerBitacoraCobro: vi.fn(),
   registrarGestion: vi.fn(),
   registrarPago: vi.fn(),
-  cambiarPeriodicidad: vi.fn(),
+  vistaPreviaPlan: vi.fn(),
+  guardarPlanPago: vi.fn(),
 }));
 
 const gestion = (extra: Partial<api.GestionCobro> = {}): api.GestionCobro => ({
@@ -59,6 +60,12 @@ const bitacora = (extra: Partial<api.BitacoraCobro> = {}): api.BitacoraCobro => 
   periodicidad: 'Mensual',
   periodicidad_valor: 'Mensual',
   puede_cambiar_periodicidad: false,
+  forma_pago: 'Financiado',
+  dia_pago: null,
+  numero_cuotas: null,
+  valores_cuotas: [],
+  puede_cambiar_plan: false,
+  plan_texto: 'Financiado · Mensual',
   cuotas_vencidas: 0,
   saldo_vencido: '0',
   cuotas: [],
@@ -217,7 +224,8 @@ describe('HU-033 · cartera de la póliza', () => {
     expect(screen.getByTestId('cartera-totales')).toHaveTextContent('$ 140.000');
     expect(screen.getByTestId('cartera-totales')).toHaveTextContent('$ 160.000');
     expect(screen.getByTestId('cobro-cuotas-vencidas')).toHaveTextContent('1 · $ 60.000');
-    expect(screen.getByTestId('cartera-periodicidad-texto')).toHaveTextContent('Periodicidad: Mensual');
+    expect(screen.getByTestId('cartera-plan-texto')).toHaveTextContent('Plan de pago: Financiado · Mensual');
+    expect(screen.queryByTestId('btn-cambiar-plan')).not.toBeInTheDocument();
   });
 
   it('sin valor por cobrar no hay tabla', async () => {
@@ -258,28 +266,113 @@ describe('HU-033 · cartera de la póliza', () => {
     );
   });
 
-  it('quien edita la póliza cambia la periodicidad', async () => {
-    const usuario = userEvent.setup();
-    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ cuotas: plan, puede_cambiar_periodicidad: true }));
-    vi.mocked(api.cambiarPeriodicidad).mockResolvedValue(bitacora());
-    render(<CobrosTab polizaId={7} />);
-    const selector = await screen.findByTestId('cartera-periodicidad');
-    expect(screen.queryByTestId('btn-cambiar-periodicidad')).not.toBeInTheDocument();
-    await usuario.selectOptions(selector, 'Trimestral');
-    await usuario.click(screen.getByTestId('btn-cambiar-periodicidad'));
-    await waitFor(() => expect(api.cambiarPeriodicidad).toHaveBeenCalledWith(7, 'Trimestral'));
-  });
+  describe('HU-059 · plan de pago', () => {
+    const vista = (extra: Partial<api.VistaPreviaPlan> = {}): api.VistaPreviaPlan => ({
+      cuotas: [
+        { numero: 1, fecha_vencimiento: '2026-06-16', valor: '100000.00', pagado: '100000.00', conservada: true },
+        { numero: 2, fecha_vencimiento: '2026-07-16', valor: '545000.00', pagado: '0', conservada: false },
+        { numero: 3, fecha_vencimiento: '2026-08-16', valor: '545000.00', pagado: '0', conservada: false },
+      ],
+      pagado: '100000.00',
+      pendiente: '1090000.00',
+      aviso: 'Ya hay $ 100.000 pagados; el plan nuevo reparte los $ 1.090.000 pendientes',
+      advertencias: [],
+      ...extra,
+    });
 
-  it('un rechazo al cambiar la periodicidad se muestra', async () => {
-    const usuario = userEvent.setup();
-    vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ puede_cambiar_periodicidad: true }));
-    vi.mocked(api.cambiarPeriodicidad).mockRejectedValue(
-      new ApiError(409, { mensaje: 'La póliza está cancelada: su plan de cuotas no cambia' }),
-    );
-    render(<CobrosTab polizaId={7} />);
-    await usuario.selectOptions(await screen.findByTestId('cartera-periodicidad'), 'Anual');
-    await usuario.click(screen.getByTestId('btn-cambiar-periodicidad'));
-    expect(await screen.findByTestId('cartera-error')).toHaveTextContent('cancelada');
+    beforeEach(() => {
+      vi.mocked(api.vistaPreviaPlan).mockReset().mockResolvedValue(vista());
+      vi.mocked(api.guardarPlanPago).mockReset().mockResolvedValue(bitacora());
+    });
+
+    async function abrir(extra: Partial<api.BitacoraCobro> = {}) {
+      const usuario = userEvent.setup();
+      vi.mocked(api.obtenerBitacoraCobro).mockResolvedValue(bitacora({ cuotas: plan, puede_cambiar_plan: true, ...extra }));
+      render(<CobrosTab polizaId={7} />);
+      await usuario.click(await screen.findByTestId('btn-cambiar-plan'));
+      return usuario;
+    }
+
+    it('Contado oculta el número de cuotas y el día; a plazos los muestra', async () => {
+      const usuario = await abrir();
+      expect(screen.getByTestId('plan-numero_cuotas')).toBeInTheDocument();
+      expect(screen.getByTestId('plan-dia_pago')).toBeInTheDocument();
+      await usuario.selectOptions(screen.getByTestId('plan-forma_pago'), 'Contado');
+      expect(screen.getByTestId('plan-periodicidad')).toHaveValue('Unica');
+      expect(screen.queryByTestId('plan-numero_cuotas')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('plan-dia_pago')).not.toBeInTheDocument();
+      await usuario.selectOptions(screen.getByTestId('plan-forma_pago'), 'Acuerdo');
+      expect(screen.getByTestId('plan-periodicidad')).toHaveValue('Mensual');
+      // Fraccionado sólo se ofrece si la póliza ya lo tiene.
+      const formas = within(screen.getByTestId('plan-forma_pago')).getAllByRole('option').map((o) => o.textContent);
+      expect(formas).toEqual(['Contado', 'Financiado', 'Acuerdo de pago']);
+    });
+
+    it('ve las cuotas antes de guardar y guarda el plan', async () => {
+      const usuario = await abrir();
+      await usuario.selectOptions(screen.getByTestId('plan-numero_cuotas'), '3');
+      await usuario.type(screen.getByTestId('plan-dia_pago'), '16');
+      expect(screen.getByTestId('plan-dia_pago-ayuda')).toHaveTextContent('El 16 de cada mes');
+      await usuario.click(screen.getByTestId('plan-ver-cuotas'));
+      const esperado = { forma_pago: 'Financiado', periodicidad: 'Mensual', numero_cuotas: 3, dia_pago: 16, valores_cuotas: null };
+      await waitFor(() => expect(api.vistaPreviaPlan).toHaveBeenCalledWith(7, esperado));
+      expect(await screen.findAllByTestId('plan-cuota')).toHaveLength(3);
+      expect(screen.getAllByTestId('plan-cuota-fecha').map((c) => c.textContent)).toEqual(['16/06/2026', '16/07/2026', '16/08/2026']);
+      expect(screen.getByTestId('plan-cuota-conservada')).toHaveTextContent('Con pagos');
+      expect(screen.getByTestId('plan-aviso')).toHaveTextContent('Ya hay $ 100.000 pagados');
+      await usuario.click(screen.getByTestId('btn-guardar-plan'));
+      await waitFor(() => expect(api.guardarPlanPago).toHaveBeenCalledWith(7, esperado));
+      await waitFor(() => expect(screen.queryByTestId('plan-vista')).not.toBeInTheDocument());
+    });
+
+    it('un día fuera de 1 a 31 no se envía', async () => {
+      const usuario = await abrir();
+      await usuario.type(screen.getByTestId('plan-dia_pago'), '45');
+      await usuario.click(screen.getByTestId('plan-ver-cuotas'));
+      expect(await screen.findByTestId('plan-error-dia_pago')).toHaveTextContent('El día de pago va de 1 a 31');
+      expect(api.vistaPreviaPlan).not.toHaveBeenCalled();
+    });
+
+    it('acuerdo de pago: valores propios por cuota que deben sumar el total', async () => {
+      const usuario = await abrir({ forma_pago: 'Acuerdo', plan_texto: 'Acuerdo de pago · Mensual' });
+      await usuario.click(screen.getByTestId('plan-ver-cuotas'));
+      const campos = await screen.findAllByTestId('plan-cuota-valor');
+      // La cuota con pagos no se edita.
+      expect(campos).toHaveLength(2);
+      expect(screen.getByTestId('plan-suma')).toHaveTextContent('Suma de las cuotas: $ 1.190.000 de $ 1.190.000');
+      await usuario.clear(campos[0]);
+      await usuario.type(campos[0], '445000');
+      expect(screen.getByTestId('plan-suma')).toHaveTextContent('Faltan $ 100.000');
+      await usuario.click(screen.getByTestId('btn-guardar-plan'));
+      expect(await screen.findByTestId('plan-valores_cuotas-error')).toHaveTextContent('faltan $ 100.000');
+      expect(api.guardarPlanPago).not.toHaveBeenCalled();
+      await usuario.clear(campos[1]);
+      await usuario.type(campos[1], '645000');
+      expect(screen.getByTestId('plan-suma')).not.toHaveTextContent('Faltan');
+      await usuario.click(screen.getByTestId('btn-guardar-plan'));
+      await waitFor(() =>
+        expect(api.guardarPlanPago).toHaveBeenCalledWith(
+          7,
+          expect.objectContaining({ forma_pago: 'Acuerdo', valores_cuotas: ['100000', '445000', '645000'] }),
+        ),
+      );
+    });
+
+    it('un rechazo al guardar se muestra junto al campo o arriba', async () => {
+      vi.mocked(api.guardarPlanPago).mockRejectedValue(
+        new ApiError(409, { mensaje: 'La póliza está cancelada: su plan de cuotas no cambia' }),
+      );
+      const usuario = await abrir();
+      await usuario.click(screen.getByTestId('btn-guardar-plan'));
+      expect(await screen.findByTestId('plan-error')).toHaveTextContent('cancelada');
+    });
+
+    it('la póliza que ya es Fraccionado la conserva como opción', async () => {
+      await abrir({ forma_pago: 'Fraccionado' });
+      const formas = within(screen.getByTestId('plan-forma_pago')).getAllByRole('option').map((o) => o.textContent);
+      expect(formas).toContain('Fraccionado');
+      expect(screen.getByTestId('plan-forma_pago')).toHaveValue('Fraccionado');
+    });
   });
 });
 

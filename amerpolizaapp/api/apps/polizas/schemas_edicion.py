@@ -10,6 +10,7 @@ from .schemas import (
     MAXIMO_CONTEO,
     CriterioAgrupacion,
     Dinero,
+    FormaPago,
     Periodicidad,
     Porcentaje,
     TipoColectivo,
@@ -42,6 +43,9 @@ class PolizaEdicionIn(Schema):
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
     periodicidad: Periodicidad | None = None
+    forma_pago: FormaPago | None = Field(None, description="HU-059: Contado, Financiado o Acuerdo")
+    numero_cuotas: int | None = Field(None, ge=1, le=12, description="HU-059: 1 a 12")
+    dia_pago: int | None = Field(None, ge=1, le=31, description="HU-059: 1 a 31")
     prima_neta: Dinero | None = Field(None, description="La prima neta **inicial** (sin anexos)")
     gastos_expedicion: Dinero | None = None
     pct_iva: Porcentaje | None = None
@@ -72,6 +76,9 @@ class ValoresEdicionOut(Schema):
     fecha_inicio: date
     fecha_fin: date
     periodicidad: str | None
+    forma_pago: str = ""
+    numero_cuotas: int | None = None
+    dia_pago: int | None = None
     prima_neta: Decimal = Field(..., description="Prima neta inicial (sin anexos, HU-054)")
     gastos_expedicion: Decimal
     pct_iva: Decimal

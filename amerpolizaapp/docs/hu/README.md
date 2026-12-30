@@ -104,9 +104,9 @@ OpenSpec (`openspec/changes/hu-###-<slug>/`) y en el `test.describe()` de Playwr
 - [HU-057 — La cédula del cliente se pide una sola vez](HU-057-cedula-una-vez.md) *(06-dic)*
 - [HU-058 — El pago completo deja la póliza Pagada](HU-058-pago-completo-al-peso.md) *(11-dic)*
 
-### E13 — Cartera y seguimiento (06 y 07-dic) · *pendiente de confirmación de AMER*
+### E13 — Cartera y seguimiento (06 y 07-dic) · *confirmadas por AMER el 29-dic*
 
-- [HU-059 — Plan de pago: contado o financiado en cuotas con día fijo](HU-059-plan-de-financiacion.md)
+- [HU-059 — Plan de pago: forma de pago, número de cuotas y día de pago](HU-059-plan-de-financiacion.md)
 - [HU-060 — Cuotas por vencer y recordatorio de pago con valor y link](HU-060-recordatorio-de-cobro.md)
 - [HU-061 — Fecha de cierre (adjudicación) en seriedad de la oferta](HU-061-fecha-de-cierre-seriedad.md)
 - [HU-062 — Fecha de vencimiento del SOAT en pólizas de autos](HU-062-vencimiento-soat.md)

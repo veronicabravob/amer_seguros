@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
-from django.core.validators import MaxLengthValidator, MinValueValidator
+from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -103,6 +103,8 @@ class Poliza(ModeloAuditable):
         CONTADO = "Contado", "Contado"
         FINANCIADO = "Financiado", "Financiado"
         FRACCIONADO = "Fraccionado", "Fraccionado"
+        # HU-059: cuotas acordadas con el cliente; sus valores pueden ser distintos.
+        ACUERDO = "Acuerdo", "Acuerdo de pago"
 
     class Periodicidad(models.TextChoices):
         """HU-033 D1: cada cuánto se paga. Única = un solo pago sin importar la vigencia."""
@@ -209,6 +211,22 @@ class Poliza(ModeloAuditable):
     periodicidad = models.CharField(
         "periodicidad del pago", max_length=12, choices=Periodicidad.choices, blank=True
     )
+    # HU-059: el plan acordado. Vacíos = la regla de HU-033 (cuotas según la vigencia, cada una
+    # 30 días después del inicio de su periodo).
+    dia_pago = models.PositiveSmallIntegerField(
+        "día de pago",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(31)],
+    )
+    numero_cuotas = models.PositiveSmallIntegerField(
+        "número de cuotas",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(12)],
+    )
+    # HU-059: sólo en Acuerdo de pago, el valor de cada cuota (texto decimal); vacío = iguales.
+    valores_cuotas = models.JSONField("valores de las cuotas", default=list, blank=True)
 
     # --- campos por tipo (HU-014 CA-3) ------------------------------------------------------
     tipo_colectivo = models.CharField(

@@ -11,7 +11,7 @@ from apps.core import adjuntos
 from apps.core.permisos import requiere_permiso
 from apps.core.schemas import ErrorOut
 
-from . import anexos, archivos, cobros, historial, siniestros
+from . import anexos, archivos, cobros, historial, plan_pago, siniestros
 from .schemas_expediente import (
     AnexoIn,
     AnexoOut,
@@ -25,9 +25,11 @@ from .schemas_expediente import (
     PagoIn,
     PagoOut,
     PeriodicidadIn,
+    PlanPagoIn,
     SiniestroGestionIn,
     SiniestroIn,
     SiniestroOut,
+    VistaPreviaPlanOut,
 )
 
 router = Router(tags=["expediente de la póliza"])
@@ -193,6 +195,31 @@ def cambiar_periodicidad(request, poliza_id: int, data: PeriodicidadIn):
     """Regenera sólo las cuotas sin abonos. Sin edición sobre la póliza → 403; cancelada → 409
     `poliza_cancelada`; periodicidad desconocida → 422. Devuelve la cartera actualizada."""
     cobros.cambiar_periodicidad(request.auth, poliza_id, data.periodicidad, request)
+    return cobros.bitacora(request.auth, poliza_id)
+
+
+@router.post(
+    "/{poliza_id}/plan-de-pago/vista-previa",
+    response={200: VistaPreviaPlanOut, **ERRORES_ESCRITURA},
+    summary="Vista previa del plan de pago (HU-059)",
+)
+@requiere_permiso("cobros.ver")
+def vista_previa_plan(request, poliza_id: int, data: PlanPagoIn):
+    """Las cuotas que resultarían, sin guardar. Exige `cobros.registrar` o editar la póliza
+    (403); cancelada → 409 `poliza_cancelada`; plan inválido → 422 por campo."""
+    return plan_pago.vista_previa(request.auth, poliza_id, data.dict(), request)
+
+
+@router.put(
+    "/{poliza_id}/plan-de-pago",
+    response={200: BitacoraCobroOut, **ERRORES_ESCRITURA},
+    summary="Cambiar el plan de pago (HU-059)",
+)
+@requiere_permiso("cobros.ver")
+def cambiar_plan(request, poliza_id: int, data: PlanPagoIn):
+    """Forma de pago, periodicidad, número de cuotas, día de pago y, en Acuerdo de pago, los
+    valores. Regenera sólo las cuotas sin abonos y devuelve la cartera actualizada."""
+    plan_pago.cambiar(request.auth, poliza_id, data.dict(), request)
     return cobros.bitacora(request.auth, poliza_id)
 
 

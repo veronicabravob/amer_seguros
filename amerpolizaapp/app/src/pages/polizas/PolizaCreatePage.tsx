@@ -41,7 +41,8 @@ import {
   type PolizaExistente,
   type TipoPoliza,
 } from '../../api/emision';
-import { PERIODICIDADES, validarArchivo, type Periodicidad } from '../../api/expediente';
+import { FORMAS_PAGO, PERIODICIDADES, validarArchivo } from '../../api/expediente';
+import CamposPlanPago, { type ValoresPlan } from './CamposPlanPago';
 import { fechaDeDia, liquidarPoliza, porcentaje, type LiquidacionCalculada } from '../../api/polizas';
 import { listarRamos } from '../../api/ramos';
 import { sumaPrimas, type RiesgoFormulario } from '../../api/riesgos';
@@ -323,6 +324,17 @@ export default function PolizaCreatePage() {
       if (!(campo in previos)) return previos;
       const siguientes = { ...previos };
       delete siguientes[campo];
+      return siguientes;
+    });
+  };
+
+  /** HU-059: la forma, la periodicidad, las cuotas y el día cambian juntos. */
+  const cambiarPlan = (cambios: Partial<ValoresPlan>) => {
+    setForm((f) => ({ ...f, ...(cambios as Partial<FormularioPoliza>) }));
+    setSucio(true);
+    setErrores((previos) => {
+      const siguientes = { ...previos };
+      for (const campo of Object.keys(cambios)) delete siguientes[campo as Campo];
       return siguientes;
     });
   };
@@ -958,21 +970,12 @@ export default function PolizaCreatePage() {
                         </span>
                       )}
                     </Campo>
-                    {/* HU-033 D1: de ella salen las cuotas de la cartera. */}
-                    <Campo id="periodicidad" label="Periodicidad del pago" requerido error={errores.periodicidad}>
-                      <select
-                        id="periodicidad"
-                        className="sel"
-                        style={{ height: 42 }}
-                        value={form.periodicidad}
-                        onChange={(e) => cambiar('periodicidad', e.target.value as Periodicidad)}
-                        data-testid="campo-periodicidad"
-                      >
-                        {PERIODICIDADES.map((p) => (
-                          <option key={p.valor} value={p.valor}>{p.texto}</option>
-                        ))}
-                      </select>
-                    </Campo>
+                    {/* HU-033 D1 y HU-059: de aquí salen las cuotas de la cartera. */}
+                    <CamposPlanPago
+                      valores={form}
+                      onCambiar={cambiarPlan}
+                      errores={{ forma_pago: errores.forma_pago, periodicidad: errores.periodicidad, numero_cuotas: errores.numero_cuotas, dia_pago: errores.dia_pago }}
+                    />
                     <Campo id="valor_asegurado" label="Valor asegurado" error={errores.valor_asegurado}>
                       <input
                         id="valor_asegurado"
@@ -1121,6 +1124,7 @@ export default function PolizaCreatePage() {
                       </Fila>
                     )}
                     <Fila etiqueta="Total a pagar" dato="total">{pesos(liquidacion?.total_pagar)}</Fila>
+                    <Fila etiqueta="Plan de pago" dato="plan">{textoDePlan(form)}</Fila>
                     <Fila etiqueta="Vendedor" dato="vendedor">{vendedorElegido?.nombre ?? ''}</Fila>
                     <Fila etiqueta="Observaciones" dato="observaciones">{form.observaciones.trim() || '—'}</Fila>
                   </div>
@@ -1176,6 +1180,16 @@ export default function PolizaCreatePage() {
       )}
     </>
   );
+}
+
+/** HU-059: «Financiado · Mensual · 10 cuotas · día 16» (sin número = el que da la vigencia). */
+function textoDePlan(f: FormularioPoliza): string {
+  const forma = FORMAS_PAGO.find((x) => x.valor === f.forma_pago)?.texto ?? f.forma_pago;
+  if (f.forma_pago === 'Contado') return forma;
+  const partes = [forma, PERIODICIDADES.find((p) => p.valor === f.periodicidad)?.texto ?? f.periodicidad];
+  if (f.numero_cuotas !== '') partes.push(f.numero_cuotas === '1' ? '1 cuota' : `${f.numero_cuotas} cuotas`);
+  if (f.dia_pago !== '') partes.push(`día ${f.dia_pago}`);
+  return partes.join(' · ');
 }
 
 function Campo({

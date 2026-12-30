@@ -5,7 +5,7 @@
 
 import { pedir } from './client';
 import { MENSAJE_EXPEDICION_OBLIGATORIA, MENSAJE_FIN, MENSAJE_OBLIGATORIO, MENSAJE_PRIMA, soloDigitos, porcentajeDe } from './emision';
-import type { Periodicidad } from './expediente';
+import { errorDiaPago, type FormaPago, type Periodicidad } from './expediente';
 import type { PolizaDetalle } from './polizas';
 
 export type ValoresEdicion = {
@@ -31,6 +31,10 @@ export type ValoresEdicion = {
   fecha_inicio: string;
   fecha_fin: string;
   periodicidad: Periodicidad | null;
+  /** HU-059: plan de pago. */
+  forma_pago: FormaPago | null;
+  numero_cuotas: number | null;
+  dia_pago: number | null;
   /** La prima neta inicial (sin anexos, HU-054). */
   prima_neta: string;
   gastos_expedicion: string;
@@ -105,6 +109,12 @@ export type FormularioEdicion = {
   fecha_inicio: string;
   fecha_fin: string;
   periodicidad: Periodicidad | '';
+  /** HU-059: forma de pago; '' sólo si la póliza no la tiene. */
+  forma_pago: FormaPago | '';
+  /** '' = el número que da la vigencia. */
+  numero_cuotas: string;
+  /** '' = 30 días después del inicio del periodo. */
+  dia_pago: string;
   /** Pesos, sólo dígitos. */
   prima_neta: string;
   gastos_expedicion: string;
@@ -147,6 +157,9 @@ export function formularioDeEdicion(e: EdicionPoliza): FormularioEdicion {
     fecha_inicio: v.fecha_inicio,
     fecha_fin: v.fecha_fin,
     periodicidad: v.periodicidad ?? '',
+    forma_pago: v.forma_pago ?? '',
+    numero_cuotas: conteoDe(v.numero_cuotas ?? null),
+    dia_pago: conteoDe(v.dia_pago ?? null),
     prima_neta: pesosDe(v.prima_neta),
     gastos_expedicion: pesosDe(v.gastos_expedicion),
     valor_asegurado: pesosDe(v.valor_asegurado),
@@ -173,6 +186,12 @@ function valorApi(campo: CampoEdicion, f: FormularioEdicion): unknown {
       return f.fecha_expedicion === '' ? null : f.fecha_expedicion;
     case 'periodicidad':
       return f.periodicidad === '' ? null : f.periodicidad;
+    case 'forma_pago':
+      return f.forma_pago === '' ? null : f.forma_pago;
+    // HU-059: con Contado no hay número de cuotas ni día de pago.
+    case 'numero_cuotas':
+    case 'dia_pago':
+      return f.forma_pago === 'Contado' || f[campo].trim() === '' ? null : Number(soloDigitos(f[campo]));
     case 'asegurado_id':
       return f.relacion_asegurado === MISMA_PERSONA ? null : f.asegurado_id;
     default:
@@ -203,6 +222,9 @@ const CAMPOS_API: readonly CampoEdicion[] = [
   'fecha_inicio',
   'fecha_fin',
   'periodicidad',
+  'forma_pago',
+  'numero_cuotas',
+  'dia_pago',
   'prima_neta',
   'gastos_expedicion',
   'valor_asegurado',
@@ -248,6 +270,10 @@ export function validarEdicion(
   if (cambiado('prima_neta')) {
     if (vacio(f.prima_neta)) e.prima_neta = MENSAJE_OBLIGATORIO;
     else if (Number(f.prima_neta) <= 0) e.prima_neta = MENSAJE_PRIMA;
+  }
+  if (cambiado('dia_pago')) {
+    const dia = errorDiaPago(f.dia_pago);
+    if (dia) e.dia_pago = dia;
   }
   if (tipo === 'Individual' && cambiado('riesgo') && vacio(f.riesgo)) e.riesgo = MENSAJE_OBLIGATORIO;
   if (tipo === 'Colectiva' && cambiado('tipo_colectivo') && vacio(f.tipo_colectivo)) e.tipo_colectivo = MENSAJE_OBLIGATORIO;

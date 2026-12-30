@@ -45,6 +45,9 @@ function edicion(extra: Partial<api.EdicionPoliza> = {}, valores: Partial<api.Va
       fecha_inicio: '2026-11-01',
       fecha_fin: '2027-11-01',
       periodicidad: 'Mensual',
+      forma_pago: 'Financiado',
+      numero_cuotas: null,
+      dia_pago: null,
       prima_neta: '1000000.00',
       gastos_expedicion: '0.00',
       pct_iva: '19.00',
@@ -201,6 +204,63 @@ describe('HU-056 · pantalla de edición', () => {
     await waitFor(() => expect(screen.getByTestId('campo-ramo_id')).toHaveValue(''));
     await usuario.click(screen.getByTestId('btn-guardar-edicion'));
     expect(screen.getByTestId('error-ramo_id')).toBeInTheDocument();
+  });
+});
+
+describe('HU-059 · plan de pago en Prima y cobro', () => {
+  it('cambia el número de cuotas y el día de pago', async () => {
+    vi.mocked(api.editarPoliza).mockResolvedValue({} as never);
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findByTestId('campo-numero');
+    expect(screen.getByTestId('campo-forma_pago')).toHaveValue('Financiado');
+    await usuario.selectOptions(screen.getByTestId('campo-numero_cuotas'), '10');
+    await usuario.type(screen.getByTestId('campo-dia_pago'), '16');
+    await usuario.click(screen.getByTestId('btn-guardar-edicion'));
+    await screen.findByTestId('detalle');
+    expect(api.editarPoliza).toHaveBeenCalledWith(7, { numero_cuotas: 10, dia_pago: 16 });
+  });
+
+  it('Contado oculta cuotas y día y pasa la periodicidad a Única', async () => {
+    vi.mocked(api.obtenerEdicion).mockResolvedValue(edicion({}, { numero_cuotas: 6, dia_pago: 5 }));
+    vi.mocked(api.editarPoliza).mockResolvedValue({} as never);
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findByTestId('campo-numero');
+    expect(screen.getByTestId('campo-dia_pago')).toHaveValue('5');
+    await usuario.selectOptions(screen.getByTestId('campo-forma_pago'), 'Contado');
+    expect(screen.queryByTestId('campo-dia_pago')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('campo-numero_cuotas')).not.toBeInTheDocument();
+    expect(screen.getByTestId('campo-periodicidad')).toHaveValue('Unica');
+    await usuario.click(screen.getByTestId('btn-guardar-edicion'));
+    await screen.findByTestId('detalle');
+    expect(api.editarPoliza).toHaveBeenCalledWith(7, {
+      periodicidad: 'Unica',
+      forma_pago: 'Contado',
+      numero_cuotas: null,
+      dia_pago: null,
+    });
+  });
+
+  it('un día de pago fuera de 1 a 31 no se envía', async () => {
+    const usuario = userEvent.setup();
+    montar();
+    await screen.findByTestId('campo-numero');
+    await usuario.type(screen.getByTestId('campo-dia_pago'), '40');
+    await usuario.click(screen.getByTestId('btn-guardar-edicion'));
+    expect(screen.getByTestId('error-dia_pago')).toHaveTextContent('El día de pago va de 1 a 31');
+    expect(api.editarPoliza).not.toHaveBeenCalled();
+  });
+
+  it('el bloqueo de la periodicidad también bloquea la forma, las cuotas y el día', async () => {
+    vi.mocked(api.obtenerEdicion).mockResolvedValue(
+      edicion({ bloqueos: { ...SIN_BLOQUEOS, periodicidad: 'La póliza está cancelada: sólo se corrigen datos' } }),
+    );
+    montar();
+    await screen.findByTestId('campo-numero');
+    for (const campo of ['forma_pago', 'periodicidad', 'numero_cuotas', 'dia_pago']) {
+      expect(screen.getByTestId(`campo-${campo}`)).toBeDisabled();
+    }
   });
 });
 

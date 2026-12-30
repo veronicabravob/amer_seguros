@@ -44,7 +44,7 @@ from apps.core.permisos import verificar_permiso
 from apps.core.services import guardar, registrar_evento
 from apps.usuarios.permisos import puede
 
-from . import cuotas, services
+from . import cuotas, plan_pago, services
 from .models import Cuota, GestionCobro, PagoCobro, Poliza
 
 CERO = Decimal("0")
@@ -240,6 +240,13 @@ def bitacora(usuario, poliza_id: int) -> dict:
         "periodicidad_valor": poliza.periodicidad or None,
         "puede_registrar": puede(usuario, "cobros.registrar"),
         "puede_cambiar_periodicidad": _puede_cambiar_periodicidad(usuario, poliza),
+        # HU-059.
+        "forma_pago": poliza.forma_pago,
+        "dia_pago": poliza.dia_pago,
+        "numero_cuotas": poliza.numero_cuotas,
+        "valores_cuotas": poliza.valores_cuotas or [],
+        "puede_cambiar_plan": plan_pago.puede_cambiar(usuario, poliza),
+        "plan_texto": plan_pago.texto(poliza),
         "cuotas": cuotas.filas(poliza, hoy),
         "gestiones": list(
             poliza.gestiones_cobro.select_related("creado_por").order_by("-creado_en", "-id")

@@ -4,36 +4,40 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { haceCuanto } from '../../../api/clientes';
 import {
-  cambiarPeriodicidad,
   CANALES_COBRO,
   claseDeEstadoCobro,
   claseDeEstadoCuota,
+  diferenciaDeAcuerdo,
   entradasDeBitacora,
+  errorDiaPago,
   erroresDe,
   fechaIso,
   hoyIso,
   MEDIOS_PAGO,
   montoDeEntrada,
+  guardarPlanPago,
   obtenerBitacoraCobro,
-  PERIODICIDADES,
   RECIBIDO_POR,
   registrarGestion,
   registrarPago,
   RESULTADOS_COBRO,
   SIN_ERRORES,
   textoDeEstadoCuota,
+  vistaPreviaPlan,
   type BitacoraCobro,
   type CuotaCartera,
   type EntradaGestion,
   type EntradaPago,
   type ErroresFormulario,
   type PagoCobro,
-  type Periodicidad,
+  type PlanPagoIn,
+  type VistaPreviaPlan,
 } from '../../../api/expediente';
 import { useConsulta } from '../../../api/useConsulta';
 import Modal from '../../../components/ui/Modal';
 import StatusBadge from '../../../components/ui/StatusBadge';
 import { pesos } from '../../../data/helpers';
+import CamposPlanPago, { type ValoresPlan } from '../CamposPlanPago';
 import { AvisoError, EncabezadoPestana, ErrorCampo, PieModal } from './comun';
 
 type Props = { polizaId: number };
@@ -165,62 +169,23 @@ export default function CobrosTab({ polizaId }: Props) {
   );
 }
 
-/** HU-033 — plan de cuotas: periodicidad, tabla de cuotas y totales. */
+/** HU-033 y HU-059 — plan de cuotas: plan de pago, tabla de cuotas y totales. */
 function Cartera({ polizaId, bitacora: b, onCambio }: { polizaId: number; bitacora: BitacoraCobro; onCambio: () => void }) {
-  const [periodicidad, setPeriodicidad] = useState<Periodicidad | ''>(b.periodicidad_valor ?? '');
-  const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const cambio = periodicidad !== '' && periodicidad !== b.periodicidad_valor;
+  const [abierto, setAbierto] = useState(false);
   const suma = (campo: 'valor' | 'pagado' | 'saldo') => b.cuotas.reduce((t, c) => t + Number(c[campo]), 0);
-
-  async function aplicar() {
-    if (periodicidad === '') return;
-    setGuardando(true);
-    setError(null);
-    try {
-      await cambiarPeriodicidad(polizaId, periodicidad);
-      onCambio();
-    } catch (fallo) {
-      const e = erroresDe(fallo);
-      setError(e.general ?? Object.values(e.campos)[0] ?? 'No se pudo cambiar la periodicidad');
-    } finally {
-      setGuardando(false);
-    }
-  }
 
   return (
     <div className="card" style={{ marginBottom: 16 }} data-testid="cartera">
       <EncabezadoPestana titulo="Cartera · plan de cuotas">
-        {b.puede_cambiar_periodicidad ? (
-          <>
-            <label className="hint" htmlFor="cartera-periodicidad">Periodicidad</label>
-            <select
-              id="cartera-periodicidad"
-              className="sel"
-              value={periodicidad}
-              onChange={(e) => setPeriodicidad(e.target.value as Periodicidad)}
-              data-testid="cartera-periodicidad"
-            >
-              {PERIODICIDADES.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}
-            </select>
-            {cambio && (
-              <button className="btn btn-sm" type="button" onClick={aplicar} disabled={guardando} data-testid="btn-cambiar-periodicidad">
-                {guardando ? 'Cambiando…' : 'Cambiar'}
-              </button>
-            )}
-          </>
-        ) : (
-          <span className="hint" data-testid="cartera-periodicidad-texto">Periodicidad: {b.periodicidad ?? '—'}</span>
+        <span className="hint" data-testid="cartera-plan-texto">
+          Plan de pago: {b.plan_texto || b.periodicidad || '—'}
+        </span>
+        {b.puede_cambiar_plan && (
+          <button className="btn btn-sm" type="button" onClick={() => setAbierto(true)} data-testid="btn-cambiar-plan">
+            Cambiar plan de pago
+          </button>
         )}
       </EncabezadoPestana>
-      {error !== null && (
-        <div style={{ padding: '0 20px' }}>
-          <AvisoError mensaje={error} testid="cartera-error" />
-        </div>
-      )}
-      {cambio && (
-        <p className="hint" style={{ padding: '0 20px' }}>Se rehacen sólo las cuotas sin abonos; lo pagado no cambia.</p>
-      )}
       {b.cuotas.length === 0 ? (
         <div className="empty" data-testid="cartera-vacia">Sin valor por cobrar</div>
       ) : (
@@ -263,7 +228,195 @@ function Cartera({ polizaId, bitacora: b, onCambio }: { polizaId: number; bitaco
           </table>
         </div>
       )}
+      {abierto && (
+        <ModalPlanPago
+          polizaId={polizaId}
+          bitacora={b}
+          onCerrar={() => setAbierto(false)}
+          onListo={() => {
+            setAbierto(false);
+            onCambio();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Pesos enteros del API ("350199.60" → "350200") para los campos de valor. */
+const enteros = (valor: string) => String(Math.round(Number(valor)));
+
+/** HU-059 — cambiar la forma de pago, la periodicidad, el número de cuotas y el día de pago. */
+function ModalPlanPago({
+  polizaId,
+  bitacora: b,
+  onCerrar,
+  onListo,
+}: {
+  polizaId: number;
+  bitacora: BitacoraCobro;
+  onCerrar: () => void;
+  onListo: () => void;
+}) {
+  const [plan, setPlan] = useState<ValoresPlan>({
+    forma_pago: b.forma_pago,
+    periodicidad: b.periodicidad_valor ?? '',
+    numero_cuotas: b.numero_cuotas === null ? '' : String(b.numero_cuotas),
+    dia_pago: b.dia_pago === null ? '' : String(b.dia_pago),
+  });
+  /** Acuerdo de pago: el valor de cada cuota del plan, en pesos (vacío = cuotas iguales). */
+  const [valores, setValores] = useState<string[]>(b.valores_cuotas.map(enteros));
+  const [vista, setVista] = useState<VistaPreviaPlan | null>(null);
+  const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
+  const [ocupado, setOcupado] = useState<'vista' | 'guardar' | null>(null);
+  const acuerdo = plan.forma_pago === 'Acuerdo';
+  const diferencia = acuerdo && valores.length > 0 ? diferenciaDeAcuerdo(valores, b.total_pagar) : null;
+
+  function cambiar(cambios: Partial<ValoresPlan>) {
+    setPlan((p) => ({ ...p, ...cambios }));
+    // Otra forma, periodicidad, número o día cambia las cuotas: hay que volver a verlas.
+    setVista(null);
+    setValores([]);
+    setErrores(SIN_ERRORES);
+  }
+
+  function entrada(): PlanPagoIn | null {
+    const dia = plan.forma_pago === 'Contado' ? undefined : errorDiaPago(plan.dia_pago);
+    if (dia) {
+      setErrores({ campos: { dia_pago: dia }, general: null });
+      return null;
+    }
+    if (plan.forma_pago === '' || plan.periodicidad === '') {
+      setErrores({ campos: {}, general: 'Elige la forma de pago y la periodicidad' });
+      return null;
+    }
+    const aPlazos = plan.forma_pago !== 'Contado';
+    return {
+      forma_pago: plan.forma_pago,
+      periodicidad: plan.periodicidad,
+      numero_cuotas: aPlazos && plan.numero_cuotas !== '' ? Number(plan.numero_cuotas) : null,
+      dia_pago: aPlazos && plan.dia_pago !== '' ? Number(plan.dia_pago) : null,
+      valores_cuotas: acuerdo && valores.length > 0 ? valores : null,
+    };
+  }
+
+  async function verCuotas() {
+    const cuerpo = entrada();
+    if (cuerpo === null) return;
+    setOcupado('vista');
+    setErrores(SIN_ERRORES);
+    try {
+      const resultado = await vistaPreviaPlan(polizaId, cuerpo);
+      setVista(resultado);
+      if (acuerdo) setValores(resultado.cuotas.map((c) => enteros(c.valor)));
+    } catch (fallo) {
+      setErrores(erroresDe(fallo));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function guardar() {
+    if (diferencia !== null) {
+      setErrores({ campos: { valores_cuotas: `Las cuotas deben sumar ${pesos(b.total_pagar)}: ${diferencia.toLowerCase()}` }, general: null });
+      return;
+    }
+    const cuerpo = entrada();
+    if (cuerpo === null) return;
+    setOcupado('guardar');
+    setErrores(SIN_ERRORES);
+    try {
+      await guardarPlanPago(polizaId, cuerpo);
+      onListo();
+    } catch (fallo) {
+      setErrores(erroresDe(fallo));
+      setOcupado(null);
+    }
+  }
+
+  const e = errores.campos;
+  const sumaValores = valores.reduce((t, v) => t + (Number(v) || 0), 0);
+  return (
+    <Modal title="Plan de pago" onClose={onCerrar}>
+      {errores.general !== null && <AvisoError mensaje={errores.general} testid="plan-error" />}
+      <div className="fgrid">
+        <CamposPlanPago
+          valores={plan}
+          onCambiar={cambiar}
+          formaActual={b.forma_pago}
+          prefijo="plan-"
+          prefijoError="plan-error-"
+          errores={{ forma_pago: e.forma_pago, periodicidad: e.periodicidad, numero_cuotas: e.numero_cuotas, dia_pago: e.dia_pago }}
+        />
+      </div>
+      <p className="hint" style={{ margin: '10px 0' }}>Lo pagado no cambia: sólo se reparte el saldo pendiente.</p>
+      <button className="btn btn-sm" type="button" onClick={verCuotas} disabled={ocupado !== null} data-testid="plan-ver-cuotas">
+        {ocupado === 'vista' ? 'Calculando…' : 'Ver cuotas'}
+      </button>
+      {vista !== null && (
+        <div style={{ marginTop: 12 }} data-testid="plan-vista">
+          {vista.aviso && <p className="hint" style={{ margin: '0 0 6px' }} data-testid="plan-aviso">{vista.aviso}</p>}
+          {vista.advertencias.map((a) => (
+            <p key={a} className="hint err" style={{ margin: '0 0 6px' }} data-testid="plan-advertencia">{a}</p>
+          ))}
+          <div className="tblwrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Cuota</th>
+                  <th>Vencimiento</th>
+                  <th>Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {vista.cuotas.map((c, i) => (
+                  <tr key={c.numero} data-testid="plan-cuota">
+                    <td className="mono">
+                      {c.numero}/{vista.cuotas.length}
+                      {c.conservada && (
+                        <span className="badge st-vigente" style={{ marginLeft: 6 }} data-testid="plan-cuota-conservada">Con pagos</span>
+                      )}
+                    </td>
+                    <td data-testid="plan-cuota-fecha">{fechaIso(c.fecha_vencimiento)}</td>
+                    <td className="money">
+                      {acuerdo && !c.conservada ? (
+                        <input
+                          className="inp money"
+                          inputMode="numeric"
+                          aria-label={`Valor de la cuota ${c.numero}`}
+                          value={valores[i] === undefined || valores[i] === '' ? '' : Number(valores[i]).toLocaleString('es-CO')}
+                          onChange={(ev) => {
+                            const digitos = ev.target.value.replace(/\D/g, '');
+                            setValores((vs) => vs.map((v, k) => (k === i ? digitos : v)));
+                          }}
+                          data-testid="plan-cuota-valor"
+                        />
+                      ) : (
+                        pesos(c.valor)
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {acuerdo && valores.length > 0 && (
+            <p className={`hint${diferencia ? ' err' : ''}`} style={{ margin: '6px 0 0' }} data-testid="plan-suma">
+              Suma de las cuotas: {pesos(sumaValores)} de {pesos(b.total_pagar)}
+              {diferencia ? ` · ${diferencia}` : ''}
+            </p>
+          )}
+        </div>
+      )}
+      <ErrorCampo id="plan-valores_cuotas" mensaje={e.valores_cuotas} />
+      <PieModal
+        onCancelar={onCerrar}
+        onGuardar={guardar}
+        guardando={ocupado === 'guardar'}
+        texto="Guardar plan"
+        testId="btn-guardar-plan"
+      />
+    </Modal>
   );
 }
 
