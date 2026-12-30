@@ -48,6 +48,7 @@ const RUTAS = [
   '/configuracion/coberturas',
   '/configuracion/motivos',
   '/configuracion/siniestros',
+  '/configuracion/plantillas-cobro', // HU-060
   '/una-ruta-que-no-existe',
 ];
 

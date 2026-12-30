@@ -112,7 +112,7 @@ describe('HU-033 · Por cobrar', () => {
     expect(within(primera).getByTestId('cobro-saldo')).toHaveTextContent('$ 50.000');
     expect(within(primera).getByTestId('cobro-estado')).toHaveTextContent('Vencida');
     expect(within(primera).getByTestId('cobro-mora')).toHaveTextContent('10 días');
-    expect(within(filas[1]).getByTestId('cobro-mora')).toHaveTextContent('—');
+    expect(within(filas[1]).queryByTestId('cobro-mora')).not.toBeInTheDocument();
     expect(screen.getByTestId('chip-cobro-vencida')).toHaveTextContent('2');
     expect(screen.getByTestId('por-cobrar-resumen')).toHaveTextContent('2 cuotas por cobrar');
     expect(screen.getByTestId('por-cobrar-saldo')).toHaveTextContent('$ 2.250.000');

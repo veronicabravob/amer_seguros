@@ -246,7 +246,6 @@ export default function PorCobrarPage() {
                   <th>Valor</th>
                   <th>Saldo</th>
                   <th>Estado de la cuota</th>
-                  <th>Mora</th>
                   <th aria-label="Acciones" />
                 </tr>
               </thead>
@@ -286,13 +285,18 @@ export default function PorCobrarPage() {
                       <div className="cli-doc mono">{c.documento}</div>
                     </td>
                     <td data-testid="cobro-aseguradora">{c.aseguradora}</td>
-                    <td className="nowrap" data-testid="cobro-vence">{fechaDeDia(c.fecha_vencimiento)}</td>
+                    <td>
+                      {/* HU-060: la mora va bajo el vencimiento para que las acciones quepan a 1280 px. */}
+                      <div className="nowrap" data-testid="cobro-vence">{fechaDeDia(c.fecha_vencimiento)}</div>
+                      {c.dias_mora > 0 && (
+                        <div className="cli-doc" data-testid="cobro-mora">{textoDeMora(c.dias_mora)} de mora</div>
+                      )}
+                    </td>
                     <td className="money">{pesos(c.valor)}</td>
                     <td className="money" data-testid="cobro-saldo">{pesos(c.saldo)}</td>
                     <td data-testid="cobro-estado">
                       <StatusBadge label={c.estado} cls={claseDeEstadoCuota(c.estado)} />
                     </td>
-                    <td className="nowrap" data-testid="cobro-mora">{textoDeMora(c.dias_mora)}</td>
                     <td onClick={(e) => e.stopPropagation()}>
                       {registra && (
                         <AccionesCuota
@@ -399,7 +403,8 @@ function AccionesCuota({
 }) {
   const enviado = c.ultimo_recordatorio !== undefined && c.ultimo_recordatorio !== null;
   return (
-    <div style={{ display: 'flex', gap: 6 }}>
+    // Dos columnas para que la tabla quepa a 1280 px sin barra horizontal (HU-033).
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 29px)', gap: 6 }}>
       <button
         className="actbtn"
         type="button"

@@ -320,3 +320,34 @@ def test_hu059_acuerdo_con_una_cuota_pagada_respeta_los_valores(mensual, cobrado
     )
     assert [D(c["valor"]) for c in cuerpo["cuotas"]] == [D("100000"), D("500000"), D("600000")]
     assert cuerpo["cuotas"][0]["estado"] == "Pagada"
+
+
+def test_hu059_la_cuota_pagada_sigue_siendo_la_primera_aunque_venza_despues(
+    mensual,  # noqa: F811
+    cobrador,  # noqa: F811
+    cliente_de,
+):
+    """CA-4: la pagada vence el 15-jul; con el día 13 la primera cuota libre del plan cae el 13-jul.
+
+    Aun así la pagada es la cuota 1 y las nuevas la siguen; volver a sincronizar no cambia nada.
+    """
+    cobros.registrar_pago(
+        cobrador,
+        mensual.pk,
+        {"valor": D("100000"), "fecha": HOY, "recibido_por": "amer", "medio": "efectivo"},
+    )
+
+    respuesta = cliente_de(cobrador).put(
+        f"/api/polizas/{mensual.pk}/plan-de-pago", plan_financiado(numero_cuotas=4, dia_pago=13)
+    )
+
+    assert respuesta.status_code == 200
+    filas = [(c["numero"], c["fecha_vencimiento"], c["estado"]) for c in respuesta.json()["cuotas"]]
+    assert filas == [
+        (1, "2026-07-15", "Pagada"),
+        (2, "2026-07-13", "Pendiente"),
+        (3, "2026-08-13", "Pendiente"),
+        (4, "2026-09-13", "Pendiente"),
+    ]
+    mensual.refresh_from_db()
+    assert not cuotas.sincronizar(mensual).hubo_cambios
